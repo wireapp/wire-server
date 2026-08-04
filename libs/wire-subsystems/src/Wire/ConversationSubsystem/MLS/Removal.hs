@@ -106,7 +106,7 @@ createAndSendRemoveProposals lConvOrSubConv indices qusr cm = Codensity $ \k -> 
               . Log.field "groupId" ("0x" <> hex (unGroupId (cnvmlsGroupId meta)))
           k ()
         Right (SomeKeyPair (_ :: Proxy ss) kp) -> do
-          msgs <- for indices $ \idx -> do
+          pairs <- for indices $ \idx -> do
             let proposal = mkRawMLS (RemoveProposal idx)
             pmsg <-
               liftRandom $
@@ -117,15 +117,16 @@ createAndSendRemoveProposals lConvOrSubConv indices qusr cm = Codensity $ \k -> 
                   (TaggedSenderExternal 0)
                   (FramedContentProposal proposal)
             let msg = mkRawMLS (mkMessage (MessagePublic pmsg))
-            storeProposal
-              (cnvmlsGroupId meta)
-              (cnvmlsEpoch meta)
-              StoredProposal
-                { ref = publicMessageRef cs pmsg,
-                  origin = Just ProposalOriginBackend,
-                  proposal
-                }
-            pure msg
+            pure
+              ( msg,
+                StoredProposal
+                  { ref = publicMessageRef cs pmsg,
+                    origin = Just ProposalOriginBackend,
+                    proposal
+                  }
+              )
+          let (msgs, sps) = unzip pairs
+          storeProposals (cnvmlsGroupId meta) (cnvmlsEpoch meta) (toList sps)
           x <- k ()
           for_ msgs $ flip (propagateMessage qusr Nothing lConvOrSubConv Nothing) cm
           pure x
