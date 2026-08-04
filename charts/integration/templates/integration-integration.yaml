@@ -52,6 +52,10 @@ spec:
       configMap:
         name: "spar"
 
+    - name: "spar-secrets"
+      secret:
+        secretName: "spar"
+
     - name: "federator-config"
       configMap:
         name: "federator"
@@ -247,6 +251,9 @@ spec:
 
     - name: spar-config
       mountPath: /etc/wire/spar/conf
+
+    - name: spar-secrets
+      mountPath: /etc/wire/spar/secrets
 
     - name: federator-config
       mountPath: /etc/wire/federator/conf
