@@ -38,6 +38,7 @@ userKeyStore: {{ if eq $preferredStore "migration-to-postgresql" }}cassandra{{ e
 scimExternalIdsStore: {{ if eq $preferredStore "migration-to-postgresql" }}postgresql{{ else }}{{ $preferredStore }}{{ end }} # spar rejects migration-to-postgresql for scimExternalIds (no data migration)
 {{- /* spar rejects migration-to-postgresql for the SCIM user meta store (no data migration) */}}
 scimUserMetaStore: {{ ternary "postgresql" $preferredStore (eq $preferredStore "migration-to-postgresql") }}
+proposalsStore: {{ if eq $preferredStore "migration-to-postgresql" }}cassandra{{ else }}{{ $preferredStore }}{{ end }} # galley and background-worker reject migration-to-postgresql for proposals (no data migration)
 
 {{- if (eq (env "UPLOAD_XML_S3_BASE_URL") "") }}
 uploadXml: {}

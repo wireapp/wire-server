@@ -50,6 +50,8 @@ import Type.Reflection (typeRep)
 import Wire.API.Connection qualified as Connection
 import Wire.API.MLS.CipherSuite (SignatureSchemeTag)
 import Wire.API.MLS.KeyPackage
+import Wire.API.MLS.Proposal (Proposal, ProposalOrigin, ProposalRef)
+import Wire.API.MLS.Serialisation (RawMLS)
 import Wire.API.OAuth qualified as OAuth
 import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
@@ -101,7 +103,11 @@ tests =
       testRoundTrip @Text @SignatureSchemeTag,
       testRoundTrip @ByteString @KeyPackageRef,
       testRoundTrip @ByteString @KeyPackageData,
-      testRoundTrip @Int32 @ScimUserCreationStatus
+      testRoundTrip @Int32 @ScimUserCreationStatus,
+      testRoundTrip @ByteString @KeyPackageData,
+      testRoundTrip @ByteString @ProposalRef,
+      testRoundTrip @Int32 @ProposalOrigin,
+      testRoundTrip @ByteString @(RawMLS Proposal)
     ]
 
 testRoundTrip ::

@@ -119,6 +119,7 @@ galley:
       userKey: cassandra
       scimExternalIds: cassandra
       scimUserMeta: cassandra
+      proposals: cassandra
 
     settings:
       httpPoolSize: 128
