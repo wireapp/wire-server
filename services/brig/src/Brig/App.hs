@@ -74,7 +74,6 @@ module Brig.App
     disabledFederationVersionsLens,
     enableSFTFederationLens,
     rateLimitEnvLens,
-    amqpJobsPublisherChannelLens,
     postgresMigrationLens,
     initZAuth,
     initLogger,
@@ -236,7 +235,6 @@ data Env = Env
     disabledFederationVersions :: Set Federation.Version,
     enableSFTFederation :: Maybe Bool,
     rateLimitEnv :: RateLimitEnv,
-    amqpJobsPublisherChannel :: MVar Q.Channel,
     postgresMigration :: PostgresMigrationOpts
   }
 
@@ -323,7 +321,6 @@ newEnv opts = do
   idxEnv <- mkIndexEnv opts.elasticsearch lgr (Opt.galley opts) mgr
   rateLimitEnv <- newRateLimitEnv opts.settings.passwordHashingRateLimit
   hasqlPool <- initPostgresPool opts.postgresqlPool opts.postgresql opts.postgresqlPassword
-  amqpJobsPublisherChannel <- Q.mkRabbitMqChannelMVar lgr (Just "brig") opts.rabbitmq
   pubKeyBundle <- loadPublicKeyBundle lgr opts.settings.publicKeyBundle
   pure $!
     Env
@@ -368,7 +365,6 @@ newEnv opts = do
         disabledFederationVersions = allDisabledFederationVersions,
         enableSFTFederation = opts.multiSFT,
         rateLimitEnv,
-        amqpJobsPublisherChannel,
         postgresMigration = opts.postgresMigration
       }
   where
