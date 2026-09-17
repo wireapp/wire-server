@@ -20,6 +20,7 @@
 module Test.MLS where
 
 import API.Brig (claimKeyPackages, deleteClient)
+import API.Common
 import API.Galley
 import qualified API.GalleyInternal as I
 import Data.Bits
@@ -697,6 +698,49 @@ testAddUserPartial = do
   err %. "label" `shouldMatch` "mls-client-mismatch"
 
 -- @END
+
+testRejectUnregisteredClientOfExistingUser :: (HasCallStack) => App ()
+testRejectUnregisteredClientOfExistingUser = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  alice1 <- createMLSClient def alice
+  bob1 <- createMLSClient def bob
+  void $ uploadNewKeyPackage def bob1
+
+  -- First add Bob as a member with a registered client.
+  convId <- createNewGroup def alice1
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  -- This client claims Bob's identity but has never been registered in Brig.
+  ghostBob <- createFakeMLSClient bob
+  (ghostKeyPackage, _) <- generateKeyPackage ghostBob def
+  commit <- createAddCommitWithKeyPackages alice1 convId [(ghostBob, ghostKeyPackage)] Nothing
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 409
+    resp.json %. "label" `shouldMatch` "mls-client-mismatch"
+
+testRejectUnregisteredClientOfNewUser :: (HasCallStack) => App ()
+testRejectUnregisteredClientOfNewUser = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  alice1 <- createMLSClient def alice
+  convId <- createNewGroup def alice1
+
+  -- This client claims Bob's identity but has never been registered in Brig.
+  ghostBob <- createFakeMLSClient bob
+  (ghostKeyPackage, _) <- generateKeyPackage ghostBob def
+  commit <- createAddCommitWithKeyPackages alice1 convId [(ghostBob, ghostKeyPackage)] Nothing
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 409
+    resp.json %. "label" `shouldMatch` "mls-client-mismatch"
+
+-- | Create an MLS client whose identity claims to belong to the given user,
+-- but which is not registered in Brig.
+createFakeMLSClient :: (MakesValue u, HasCallStack) => u -> App ClientIdentity
+createFakeMLSClient u = do
+  (domain, user) <- objQid u
+  client <- randomClientId
+  pure ClientIdentity {domain, user, client}
 
 -- | admin removes user from a conversation but doesn't list all clients
 testRemoveClientsIncomplete :: (HasCallStack) => App ()

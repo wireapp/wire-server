@@ -1,0 +1,1 @@
+Fix MLS commit validation so that adding a client for an existing conversation member requires the client's registration to be verified.
