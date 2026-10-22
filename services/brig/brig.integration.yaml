@@ -194,6 +194,7 @@ postgresMigration:
   notifications: postgresql
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
+  userKey: cassandra
 
 optSettings:
   setActivationTimeout: 4

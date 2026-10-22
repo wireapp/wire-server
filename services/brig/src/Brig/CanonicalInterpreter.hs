@@ -188,6 +188,7 @@ import Wire.UserGroupSubsystem
 import Wire.UserGroupSubsystem.Interpreter
 import Wire.UserKeyStore
 import Wire.UserKeyStore.Cassandra
+import Wire.UserKeyStore.Postgres (interpretUserKeyStoreToPostgres)
 import Wire.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
 import Wire.UserPendingActivationStore qualified as PendingActivation
 import Wire.UserPendingActivationStore.Cassandra (userPendingActivationStoreToCassandra)
@@ -576,6 +577,15 @@ runBrigToIO e (AppT ma) = do
           PostgresqlStorage -> interpretFederationDomainConfigStorePostgres
           -- FUTUREWORK: implement dual write
           MigrationToPostgresql -> error "brig.yaml: postgresMigration.federationDomainConfig: 'migration-to-postgresql' should have been rejected at startup"
+
+      userKeyStoreInterpreter =
+        case e.postgresMigration.userKey of
+          CassandraStorage -> interpretUserKeyStoreCassandra e.casClient
+          -- User keys are not migrated: `migration-to-postgresql` keeps
+          -- using Cassandra.
+          MigrationToPostgresql -> interpretUserKeyStoreCassandra e.casClient
+          PostgresqlStorage -> interpretUserKeyStoreToPostgres
+
   ( either throwM pure
       <=< ( runFinal
               . unsafelyPerformConcurrency
@@ -655,7 +665,7 @@ runBrigToIO e (AppT ma) = do
               . userStoreInterpreter
               . mlsKeyPackageStore
               . interpretMlsKeyPackageSubsystem e.settings.keyPackageMaximumLifetime e.keyPackageLocalLock
-              . interpretUserKeyStoreCassandra e.casClient
+              . userKeyStoreInterpreter
               . interpretRateLimit e.rateLimitEnv
               . interpretBackgroundJobPublisherRabbitMQ e.requestId e.amqpJobsPublisherChannel
               . interpretBackendNotificationQueueAccess (Just backendNotificationQueueEnv)
