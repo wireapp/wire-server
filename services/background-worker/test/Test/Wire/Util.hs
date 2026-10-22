@@ -59,7 +59,8 @@ testEnv = do
             nonce = CassandraStorage,
             connections = CassandraStorage,
             sessions = CassandraStorage,
-            oauthAuthCode = CassandraStorage
+            oauthAuthCode = CassandraStorage,
+            properties = CassandraStorage
           }
   statuses <- newIORef mempty
   backendNotificationMetrics <- mkBackendNotificationMetrics

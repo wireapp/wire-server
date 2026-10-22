@@ -188,6 +188,7 @@ postgresMigration:
   connections: cassandra
   sessions: postgresql
   oauthAuthCode: postgresql
+  properties: postgresql
 
 optSettings:
   setActivationTimeout: 4

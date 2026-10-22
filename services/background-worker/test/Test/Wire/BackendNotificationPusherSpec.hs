@@ -505,7 +505,8 @@ spec = do
                 nonce = CassandraStorage,
                 connections = CassandraStorage,
                 sessions = CassandraStorage,
-                oauthAuthCode = CassandraStorage
+                oauthAuthCode = CassandraStorage,
+                properties = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -579,7 +580,8 @@ spec = do
                 nonce = CassandraStorage,
                 connections = CassandraStorage,
                 sessions = CassandraStorage,
-                oauthAuthCode = CassandraStorage
+                oauthAuthCode = CassandraStorage,
+                properties = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
