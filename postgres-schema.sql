@@ -1793,7 +1793,13 @@ CREATE TABLE public.team (
     status_time timestamp with time zone,
     binding integer NOT NULL,
     binding_time timestamp with time zone,
-    search_visibility integer
+    search_visibility integer,
+    name_time timestamp with time zone,
+    icon_time timestamp with time zone,
+    icon_key_time timestamp with time zone,
+    splash_screen_time timestamp with time zone,
+    deleted boolean DEFAULT false NOT NULL,
+    search_visibility_time timestamp with time zone
 );
 
 
