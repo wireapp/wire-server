@@ -2441,6 +2441,7 @@ galley:
       oauthAuthCode: postgresql
       properties: postgresql
       notifications: postgresql
+      clients: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2452,6 +2453,7 @@ background-worker:
     migrateCustomBackend: false
     migrateNonce: false
     migrateConnections: false
+    migrateClients: false
 ```
 
 #### Migration for existing installations
@@ -2490,6 +2492,7 @@ The current settings and their background-worker flags are:
 - `connections` -> `migrateConnections`
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
+- `clients` -> `migrateClients`
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Gundeck itself now
@@ -2523,6 +2526,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          connections: cassandra
          oauthAuthCode: cassandra
          notifications: cassandra
+         clients: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2535,6 +2539,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateClients: false
    ```
 
    This change should restart the affected pods, and new writes will follow the
@@ -2554,6 +2559,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
        migratePasswordReset: true
        migrateCustomBackend: true
        migrateConnections: true
+       migrateClients: true
    ```
 
    During migration, Cassandra rows are not deleted. Writes and migration share
@@ -2584,6 +2590,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
    - `customBackend`: `wire_custom_backend_migration_finished`
    - `nonce`: `wire_nonce_migration_finished`
    - `connections`: `wire_connections_migration_finished`
+   - `clients`: `wire_clients_migration_finished`
 
 3. Cut over reads and writes to PostgreSQL for the selected migration
    setting(s). This configuration must be used from now on for every new
@@ -2608,6 +2615,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          oauthAuthCode: postgresql
          properties: postgresql
          notifications: postgresql
+         clients: postgresql
    background-worker:
      config:
        migrateConversations: false
@@ -2620,6 +2628,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateClients: false
    ```
 
 **How to run migrations independently or in batches**
@@ -2713,6 +2722,7 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
+migrateClients: false
 
 # migration settings
 migrationOptions:
