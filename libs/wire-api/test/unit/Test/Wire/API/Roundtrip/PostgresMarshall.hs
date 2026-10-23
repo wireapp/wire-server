@@ -48,6 +48,7 @@ import Test.Tasty qualified as T
 import Test.Tasty.QuickCheck
 import Type.Reflection (typeRep)
 import Wire.API.Connection qualified as Connection
+import Wire.API.MLS.CipherSuite (SignatureSchemeTag)
 import Wire.API.OAuth qualified as OAuth
 import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
@@ -60,6 +61,8 @@ import Wire.API.Team.Feature
 import Wire.API.Team.Permission (Permissions)
 import Wire.API.Team.SearchVisibility (TeamSearchVisibility)
 import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
+import Wire.API.User.Client
+import Wire.API.User.Client.Prekey (PrekeyId)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
 import Wire.Arbitrary qualified as Arbitrary ()
 
@@ -88,7 +91,12 @@ tests =
       testRoundTrip @Text @Icon,
       testRoundTrip @Int32 @TeamBinding,
       testRoundTrip @Int32 @TeamStatus,
-      testRoundTrip @Int32 @TeamSearchVisibility
+      testRoundTrip @Int32 @TeamSearchVisibility,
+      testRoundTrip @Int32 @ClientType,
+      testRoundTrip @Int32 @ClientClass,
+      testRoundTrip @Int32 @ClientCapability,
+      testRoundTrip @Int32 @PrekeyId,
+      testRoundTrip @Text @SignatureSchemeTag
     ]
 
 testRoundTrip ::
