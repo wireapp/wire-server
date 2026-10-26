@@ -322,6 +322,7 @@ galley:
       sessions: {{ .Values.sessionsStore }}
       oauthAuthCode: {{ .Values.oauthAuthCodeStore }}
       properties: {{ .Values.propertiesStore }}
+      notifications: {{ .Values.notificationsStore }}
     settings:
       maxConvAndTeamSize: 16
       maxTeamSize: 32
@@ -509,6 +510,15 @@ gundeck:
       tlsCaSecretRef:
         name: "redis-certificate"
         key: "ca.crt"
+    postgresql:
+      host: postgresql
+      port: "5432"
+      user: wire-server
+      dbname: wire-server
+    postgresqlPool:
+      size: 100
+      acquisitionTimeout: 10s
+      idlenessTimeout: 10m
     aws:
       account: "123456789012"
       region: eu-west-1
@@ -525,6 +535,7 @@ gundeck:
     awsKeyId: dummykey
     awsSecretKey: dummysecret
     redisPassword: very-secure-redis-master-password
+    pgPassword: posty-the-gres
     rabbitmq:
       username: {{ .Values.rabbitmqUsername }}
       password: {{ .Values.rabbitmqPassword }}

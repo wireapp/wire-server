@@ -13,6 +13,11 @@ spec:
     - name: "gundeck-config"
       configMap:
         name: "gundeck"
+    {{- if hasKey .Values.gundeck.secrets "pgPassword" }}
+    - name: "gundeck-secrets"
+      secret:
+        secretName: "gundeck"
+    {{- end }}
     {{- if eq (include "useCassandraTLS" .Values.gundeck.config.cassandra) "true" }}
     - name: "gundeck-cassandra"
       secret:
@@ -69,6 +74,10 @@ spec:
       mountPath: "/etc/wire/integration"
     - name: "gundeck-config"
       mountPath: "/etc/wire/gundeck/conf"
+    {{- if hasKey .Values.gundeck.secrets "pgPassword" }}
+    - name: "gundeck-secrets"
+      mountPath: "/etc/wire/gundeck/secrets"
+    {{- end }}
     {{- if eq (include "useCassandraTLS" .Values.gundeck.config.cassandra) "true" }}
     - name: "gundeck-cassandra"
       mountPath: "/etc/wire/gundeck/cassandra"

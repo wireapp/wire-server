@@ -2353,7 +2353,7 @@ server, verification can be turned off by settings `insecureSkipVerifyTls` to
 
 ## Configure PostgreSQL
 
-`brig`, `galley`, and `background-worker` require a PostgreSQL database. The configured user needs to
+`brig`, `galley`, `gundeck`, and `background-worker` require a PostgreSQL database. The configured user needs to
 be able to write data and change the schema (e.g. create and alter tables.)
 
 The internal configuration YAML file format and the Helm charts for `brig` and
@@ -2410,7 +2410,7 @@ The `port` needs to be a number provided as string.
 Besides the password file (`postgresqlPassword`), the fields correspond to
 [libpq-connect
 parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
-The `postgresqlPassword` file is read by `brig`, `galley`, and `background-worker`. Its content is
+The `postgresqlPassword` file is read by `brig`, `galley`, `gundeck`, and `background-worker`. Its content is
 used as `password` field.
 
 ### Using PostgreSQL for storing Cassandra-backed data
@@ -2419,7 +2419,7 @@ used as `password` field.
 
 For new installations, configure `galley.config.postgresMigration` to use
 PostgreSQL for migrated Cassandra-backed data. In the Helm charts, this is the single source
-of truth and is consumed by `galley`, `brig`, and `background-worker`:
+of truth and is consumed by `galley`, `brig`, `background-worker`, and `gundeck`:
 
 ```yaml
 galley:
@@ -2440,6 +2440,7 @@ galley:
       sessions: postgresql
       oauthAuthCode: postgresql
       properties: postgresql
+      notifications: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2490,6 +2491,11 @@ The current settings and their background-worker flags are:
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 
+`notifications` (gundeck NotificationStore) has no background-worker flag yet; its
+tables and migration arrive with the NotificationStore migration. Gundeck itself now
+requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` block
+(including `notifications`) to boot (strict config parsing).
+
 **Migration pattern per migration setting**
 
 1. Prepare the selected migration setting(s) for migration by setting
@@ -2516,6 +2522,7 @@ The current settings and their background-worker flags are:
          nonce: cassandra
          connections: cassandra
          oauthAuthCode: cassandra
+         notifications: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2600,6 +2607,7 @@ The current settings and their background-worker flags are:
          sessions: postgresql
          oauthAuthCode: postgresql
          properties: postgresql
+         notifications: postgresql
    background-worker:
      config:
        migrateConversations: false

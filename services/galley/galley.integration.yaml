@@ -280,3 +280,4 @@ postgresMigration:
   connections: postgresql
   sessions: postgresql
   oauthAuthCode: postgresql
+  notifications: postgresql
