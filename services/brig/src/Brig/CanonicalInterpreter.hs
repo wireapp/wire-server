@@ -150,6 +150,8 @@ import Wire.PropertyStore.Cassandra
 import Wire.PropertyStore.Postgres (interpretPropertyStoreToPostgres)
 import Wire.PropertySubsystem
 import Wire.PropertySubsystem.Interpreter
+import Wire.ProviderServiceStore
+import Wire.ProviderServiceStore.Cassandra
 import Wire.RateLimit
 import Wire.RateLimit.Interpreter
 import Wire.Rpc
@@ -248,6 +250,7 @@ type BrigLowerLevelEffects =
      BlockListStore,
      FederationConfigSubsystem,
      FederationConfigStore,
+     ProviderServiceStore,
      Error AppSubsystemError,
      Error TeamCollaboratorsError,
      ClientStore,
@@ -445,6 +448,8 @@ runBrigToIO e (AppT ma) = do
         CassandraStorage -> interpretBlockListStoreToCassandra e.casClient
         PostgresqlStorage -> interpretBlockListStoreToPostgres
         MigrationToPostgresql -> interpretBlockListStoreToCassandraAndPostgres e.casClient
+
+      providerServiceStore = interpretProviderServiceStoreToCassandra e.casClient
 
       nonceStore = case e.postgresMigration.nonce of
         CassandraStorage -> interpretNonceStoreToCassandra e.casClient
@@ -645,6 +650,7 @@ runBrigToIO e (AppT ma) = do
               . clientStore
               . mapError teamCollaboratorsSubsystemErrorToHttpError
               . mapError appSubsystemErrorToHttpError
+              . providerServiceStore
               . federationDomainConfigStoreInterpreter
               . interpretFederationConfigSubsystem e.settings.federationStrategy (foldMap (remotesMapFromCfgFile . fmap (.federationDomainConfig)) e.settings.federationDomainConfigs)
               . blockListStore
