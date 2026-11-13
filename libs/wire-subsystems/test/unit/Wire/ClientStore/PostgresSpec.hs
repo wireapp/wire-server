@@ -132,11 +132,11 @@ spec = do
 
     it "rejects MigrationToPostgresql with an error naming the config key" $
       case migrationToPostgresqlUnsupported key MigrationToPostgresql of
-        Nothing -> expectationFailure "expected Just error for MigrationToPostgresql"
-        Just err -> err `shouldSatisfy` ("brig.yaml: postgresMigration.clients" `isInfixOf`)
+        Right () -> expectationFailure "expected Left error for MigrationToPostgresql"
+        Left err -> err `shouldSatisfy` ("brig.yaml: postgresMigration.clients" `isInfixOf`)
 
     it "accepts CassandraStorage" $
-      migrationToPostgresqlUnsupported key CassandraStorage `shouldBe` Nothing
+      migrationToPostgresqlUnsupported key CassandraStorage `shouldBe` Right ()
 
     it "accepts PostgresqlStorage" $
-      migrationToPostgresqlUnsupported key PostgresqlStorage `shouldBe` Nothing
+      migrationToPostgresqlUnsupported key PostgresqlStorage `shouldBe` Right ()

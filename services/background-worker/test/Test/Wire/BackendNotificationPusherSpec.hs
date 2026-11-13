@@ -510,7 +510,8 @@ spec = do
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
-                mlsKeyPackages = CassandraStorage
+                mlsKeyPackages = CassandraStorage,
+                federationDomainConfig = PostgresqlStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -589,7 +590,8 @@ spec = do
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
-                mlsKeyPackages = CassandraStorage
+                mlsKeyPackages = CassandraStorage,
+                federationDomainConfig = PostgresqlStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined

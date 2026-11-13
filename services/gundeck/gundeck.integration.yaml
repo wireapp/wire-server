@@ -73,6 +73,7 @@ postgresMigration:
   notifications: postgresql
   clients: postgresql
   mlsKeyPackages: postgresql
+  federationDomainConfig: postgresql
 
 settings:
   httpPoolSize: 1024

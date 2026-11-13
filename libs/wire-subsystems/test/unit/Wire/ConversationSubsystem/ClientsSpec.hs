@@ -170,11 +170,11 @@ spec = do
       $ \key -> do
         it ("rejects MigrationToPostgresql for " <> Text.unpack key) $
           case migrationToPostgresqlUnsupported key MigrationToPostgresql of
-            Nothing -> expectationFailure "expected Just error for MigrationToPostgresql"
-            Just err -> err `shouldSatisfy` (Text.unpack key `isInfixOf`)
+            Right () -> expectationFailure "expected Left error for MigrationToPostgresql"
+            Left err -> err `shouldSatisfy` (Text.unpack key `isInfixOf`)
 
         it ("accepts CassandraStorage for " <> Text.unpack key) $
-          migrationToPostgresqlUnsupported key CassandraStorage `shouldBe` Nothing
+          migrationToPostgresqlUnsupported key CassandraStorage `shouldBe` Right ()
 
         it ("accepts PostgresqlStorage for " <> Text.unpack key) $
-          migrationToPostgresqlUnsupported key PostgresqlStorage `shouldBe` Nothing
+          migrationToPostgresqlUnsupported key PostgresqlStorage `shouldBe` Right ()
