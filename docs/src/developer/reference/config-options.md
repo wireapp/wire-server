@@ -2453,7 +2453,6 @@ background-worker:
     migrateCustomBackend: false
     migrateNonce: false
     migrateConnections: false
-    migrateClients: false
 ```
 
 #### Migration for existing installations
@@ -2553,7 +2552,6 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
-       migrateClients: false
    ```
 
    This change should restart the affected pods, and new writes will follow the
@@ -2573,7 +2571,6 @@ them with the expected schema.
        migratePasswordReset: true
        migrateCustomBackend: true
        migrateConnections: true
-       migrateClients: true
    ```
 
    During migration, Cassandra rows are not deleted. Writes and migration share
@@ -2604,7 +2601,6 @@ them with the expected schema.
    - `customBackend`: `wire_custom_backend_migration_finished`
    - `nonce`: `wire_nonce_migration_finished`
    - `connections`: `wire_connections_migration_finished`
-   - `clients`: `wire_clients_migration_finished`
 
 3. Cut over reads and writes to PostgreSQL for the selected migration
    setting(s). This configuration must be used from now on for every new
@@ -2642,7 +2638,6 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
-       migrateClients: false
    ```
 
 **How to run migrations independently or in batches**
@@ -2736,7 +2731,6 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
-migrateClients: false
 
 # migration settings
 migrationOptions:
