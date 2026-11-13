@@ -112,6 +112,8 @@ galley:
       properties: cassandra
       notifications: cassandra
       clients: cassandra
+      federationDomainConfig: cassandra
+
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000
@@ -1090,6 +1092,10 @@ background-worker:
     # It's important to set `settings.postgresMigration.connections` to `migration-to-postgresql`
     # before starting the migration.
     migrateConnections: false
+    # This will start the migration of federation domain configuration data.
+    # It's important to set `settings.postgresMigration.federationDomainConfig` to `migration-to-postgresql`
+    # before starting the migration.
+    migrateFederationDomainConfig: false
 
     # This will start the migration of custom backends. It's important to set
     # galley's postgresMigration.customBackend to migration-to-postgresql first.

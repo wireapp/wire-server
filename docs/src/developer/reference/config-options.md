@@ -2511,6 +2511,7 @@ cover multiple Cassandra tables, depending on the store.
 
 The current settings and their background-worker flags are:
 
+- `federationDomainConfig` -> `migrateFederationDomainConfig`
 - `conversation` -> `migrateConversations`
 - `conversationCodes` -> `migrateConversationCodes`
 - `teamFeatures` -> `migrateTeamFeatures`
@@ -2587,6 +2588,7 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateFederationDomainConfig: false
    ```
 
    This change should restart the affected pods, and new writes will follow the
@@ -2606,6 +2608,7 @@ them with the expected schema.
        migratePasswordReset: true
        migrateCustomBackend: true
        migrateConnections: true
+       migrateFederationDomainConfig: true
    ```
 
    During migration, Cassandra rows are not deleted. Writes and migration share
@@ -2673,6 +2676,7 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateFederationDomainConfig: false
    ```
 
 **How to run migrations independently or in batches**
@@ -2766,6 +2770,7 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
+migrateFederationDomainConfig: false
 
 # migration settings
 migrationOptions:

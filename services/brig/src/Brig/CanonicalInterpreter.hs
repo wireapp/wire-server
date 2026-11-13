@@ -109,6 +109,7 @@ import Wire.FederationAPIAccess qualified
 import Wire.FederationAPIAccess.Interpreter (FederationAPIAccessConfig (..), interpretFederationAPIAccess)
 import Wire.FederationConfigStore (FederationConfigStore)
 import Wire.FederationConfigStore.Cassandra (interpretFederationConfigStoreCassandra)
+import Wire.FederationConfigStore.Postgres (interpretFederationDomainConfigStorePostgres)
 import Wire.FederationConfigSubsystem (FederationConfigSubsystem)
 import Wire.FederationConfigSubsystem.Interpreter (interpretFederationConfigSubsystem, remotesMapFromCfgFile)
 import Wire.GalleyAPIAccess (GalleyAPIAccess)
@@ -244,6 +245,8 @@ type BrigLowerLevelEffects =
      DomainVerificationChallengeStore,
      NonceStore,
      BlockListStore,
+     FederationConfigSubsystem,
+     FederationConfigStore,
      Error AppSubsystemError,
      Error TeamCollaboratorsError,
      ClientStore,
@@ -283,8 +286,6 @@ type BrigLowerLevelEffects =
      Input InvitationUrlTemplates,
      Input ClientSubsystemConfig,
      GundeckAPIAccess,
-     FederationConfigSubsystem,
-     FederationConfigStore,
      Jwk,
      JwtTools,
      BudgetStore,
@@ -563,6 +564,11 @@ runBrigToIO e (AppT ma) = do
               . interpretConnectionStoreToCassandraAndPostgres
               . raiseUnder2
 
+      federationDomainConfigStoreInterpreter =
+        case e.postgresMigration.federationDomainConfig of
+          CassandraStorage -> interpretFederationConfigStoreCassandra e.casClient
+          PostgresqlStorage -> interpretFederationDomainConfigStorePostgres
+          MigrationToPostgresql -> interpretFederationConfigStoreCassandra e.casClient -- todo: implement dual write
   ( either throwM pure
       <=< ( runFinal
               . unsafelyPerformConcurrency
@@ -593,8 +599,6 @@ runBrigToIO e (AppT ma) = do
               . budgetStoreInterpreter
               . interpretJwtTools
               . interpretJwk
-              . interpretFederationConfigStoreCassandra e.casClient
-              . interpretFederationConfigSubsystem e.settings.federationStrategy (foldMap (remotesMapFromCfgFile . fmap (.federationDomainConfig)) e.settings.federationDomainConfigs)
               . runGundeckAPIAccess e.gundeckEndpoint
               . runInputConst clientSubsystemConfig
               . runInputConst (invitationUrlTemplates e)
@@ -634,6 +638,8 @@ runBrigToIO e (AppT ma) = do
               . clientStore
               . mapError teamCollaboratorsSubsystemErrorToHttpError
               . mapError appSubsystemErrorToHttpError
+              . federationDomainConfigStoreInterpreter
+              . interpretFederationConfigSubsystem e.settings.federationStrategy (foldMap (remotesMapFromCfgFile . fmap (.federationDomainConfig)) e.settings.federationDomainConfigs)
               . blockListStore
               . nonceStore
               . domainVerificationChallengeStore

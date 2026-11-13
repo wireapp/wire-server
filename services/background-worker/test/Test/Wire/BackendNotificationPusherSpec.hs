@@ -509,7 +509,8 @@ spec = do
                 properties = CassandraStorage,
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
-                clients = CassandraStorage
+                clients = CassandraStorage,
+                federationDomainConfig = PostgresqlStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -582,12 +583,18 @@ spec = do
                 budget = CassandraStorage,
                 nonce = CassandraStorage,
                 connections = CassandraStorage,
+<<<<<<< HEAD
                 sessions = CassandraStorage,
                 oauthAuthCode = CassandraStorage,
                 properties = CassandraStorage,
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
                 clients = CassandraStorage
+||||||| parent of 64f213806f (Implement postgres store for federationDomainConfig)
+                connections = CassandraStorage
+=======
+                federationDomainConfig = PostgresqlStorage
+>>>>>>> 64f213806f (Implement postgres store for federationDomainConfig)
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
