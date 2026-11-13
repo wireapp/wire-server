@@ -64,8 +64,7 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
-import Wire.Reporter (Reporter)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
 import Wire.RpcException
@@ -84,6 +83,7 @@ import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
 import Wire.ScimTokenStore.Postgres (interpretScimTokenStoreToPostgres)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
+import Wire.ScimUserMetaStore.Postgres (interpretScimUserMetaStoreToPostgres)
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog, stringLoggerToTinyLog)
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now.IO (nowToIO)
@@ -164,7 +164,15 @@ runSparToIO ctx =
             fromMaybe "unreachable" $
               migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
         PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
-   in runFinal
+      scimUserMetaStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimUserMeta of
+        CassandraStorage -> scimUserMetaStoreToCassandra
+        -- Unreachable: 'validateScimUserMetaStore' rejects this at startup. Fail loudly
+        -- rather than silently reading an empty postgres store.
+        MigrationToPostgresql ->
+          error $
+            fromMaybe "unreachable" $
+              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimUserMeta" MigrationToPostgresql
+        PostgresqlStorage -> interpretScimUserMetaStoreToPostgres   in runFinal
         . embedToFinal @IO
         . nowToIO
         . randomToIO
@@ -185,7 +193,7 @@ runSparToIO ctx =
         . idPToCassandra
         . defaultSsoCodeToCassandra
         . scimTokenStoreInterpreter
-        . scimUserMetaStoreToCassandra
+        . scimUserMetaStoreInterpreter
         . scimExternalIdsStoreInterpreter
         . mapScimSubsystemErrors
         . mapIdPSubsystemErrors

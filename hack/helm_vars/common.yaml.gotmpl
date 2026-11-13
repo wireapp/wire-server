@@ -31,6 +31,7 @@ oauthAuthCodeStore: {{ $preferredStore }}
 scimTokensStore: {{ $scimStore }}
 scimExternalIdsStore: {{ $scimStore }}
 samlUsersStore: {{ $scimStore }}
+scimUserMetaStore: {{ $preferredStore }}
 
 {{- if (eq (env "UPLOAD_XML_S3_BASE_URL") "") }}
 uploadXml: {}
