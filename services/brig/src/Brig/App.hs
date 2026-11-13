@@ -273,9 +273,11 @@ loadEmailTemplates opts = do
 
 newEnv :: Opts -> IO Env
 newEnv opts = do
-  either error pure $ Opt.validatePropertiesStorage opts.postgresMigration.properties
-  maybe (pure ()) error $
-    migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.clients" opts.postgresMigration.clients
+  either error pure $ sequenceA_
+    [ Opt.validatePropertiesStorage opts.postgresMigration.properties
+    , migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.clients" opts.postgresMigration.clients
+    , migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.federationDomainConfig" opts.postgresMigration.federationDomainConfig
+    ]
   Just md5 <- getDigestByName "MD5"
   Just sha256 <- getDigestByName "SHA256"
   Just sha512 <- getDigestByName "SHA512"

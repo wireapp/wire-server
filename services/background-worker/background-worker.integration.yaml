@@ -111,3 +111,4 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  federationDomainConfig: cassandra

@@ -353,8 +353,10 @@ validateOptions o = do
     error "For starting MLS migration, MLS must be included in the supportedProtocol list"
   unless (mlsDefaultProtocol mlsConfig `elem` mlsSupportedProtocols mlsConfig) $
     error "The list 'settings.featureFlags.mls.supportedProtocols' must include the value in the field 'settings.featureFlags.mls.defaultProtocol'"
-  maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.teamStore" ((o ^. O.postgresMigration).teamStore)
-  maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.clients" ((o ^. O.postgresMigration).clients)
+  either error pure $ sequenceA_
+    [ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.teamStore" ((o ^. O.postgresMigration).teamStore)
+    , migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.clients" ((o ^. O.postgresMigration).clients)
+    ]
   conversationCodeURISettings o
 
 createEnv :: Opts -> Logger -> IO Env
