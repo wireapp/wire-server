@@ -27,6 +27,7 @@ module Spar.Options
     scimTokensLocation,
     scimExternalIdsLocation,
     samlUsersLocation,
+    scimUserMetaLocation,
     validateScimStores,
     validateStoreLocation,
     validateScimStoresOrThrow,
@@ -130,7 +131,10 @@ scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
 samlUsersLocation :: Opts -> (Text, StorageLocation)
 samlUsersLocation = storeLocation "samlUsers" (.samlUsers)
 
--- | Rejects SCIM and SAML user store settings spar cannot serve:
+scimUserMetaLocation :: Opts -> (Text, StorageLocation)
+scimUserMetaLocation = storeLocation "scimUserMeta" (.scimUserMeta)
+
+-- | Rejects SCIM, SAML user and SCIM user meta store settings spar cannot serve:
 -- @migration-to-postgresql@ (these stores have no Cassandra -> Postgres data
 -- migration) and
 -- @postgresql@ without a configured @postgresql@ connection.
@@ -138,7 +142,7 @@ validateScimStores :: Opts -> Either String ()
 validateScimStores opts =
   traverse_
     (uncurry (validateStoreLocation opts) . ($ opts))
-    [scimTokensLocation, scimExternalIdsLocation, samlUsersLocation]
+    [scimTokensLocation, scimExternalIdsLocation, samlUsersLocation, scimUserMetaLocation]
 
 -- | Rejects @migration-to-postgresql@ (no data migration exists) and
 -- @postgresql@ when spar has no PostgreSQL connection configured.

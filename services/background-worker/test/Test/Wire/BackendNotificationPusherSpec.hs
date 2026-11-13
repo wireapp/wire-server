@@ -515,7 +515,8 @@ spec = do
                 federationDomainConfig = PostgresqlStorage,
                 scimTokens = CassandraStorage,
                 scimExternalIds = CassandraStorage,
-                samlUsers = CassandraStorage
+                samlUsers = CassandraStorage,
+                scimUserMeta = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -599,7 +600,8 @@ spec = do
                 federationDomainConfig = PostgresqlStorage,
                 scimTokens = CassandraStorage,
                 scimExternalIds = CassandraStorage,
-                samlUsers = CassandraStorage
+                samlUsers = CassandraStorage,
+                scimUserMeta = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
