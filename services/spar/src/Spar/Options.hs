@@ -25,6 +25,7 @@ module Spar.Options
     readOptsFile,
     maxttlAuthreqDiffTime,
     scimExternalIdsLocation,
+    scimUserMetaLocation,
     validateScimStores,
     validateStoreLocation,
     validateScimStoresOrThrow,
@@ -122,12 +123,17 @@ storeLocation key field opts =
 scimExternalIdsLocation :: Opts -> (Text, StorageLocation)
 scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
 
--- | Rejects SCIM external-id store settings spar cannot serve:
--- @migration-to-postgresql@ (the store has no Cassandra -> Postgres data
+scimUserMetaLocation :: Opts -> (Text, StorageLocation)
+scimUserMetaLocation = storeLocation "scimUserMeta" (.scimUserMeta)
+
+-- | Rejects SCIM store settings spar cannot serve:
+-- @migration-to-postgresql@ (these stores have no Cassandra -> Postgres data
 -- migration) and @postgresql@ without a configured @postgresql@ connection.
 validateScimStores :: Opts -> Either String ()
 validateScimStores opts =
-  uncurry (validateStoreLocation opts) (scimExternalIdsLocation opts)
+  traverse_
+    (uncurry (validateStoreLocation opts) . ($ opts))
+    [scimExternalIdsLocation, scimUserMetaLocation]
 
 -- | Rejects @migration-to-postgresql@ (no data migration exists) and
 -- @postgresql@ when spar has no PostgreSQL connection configured.

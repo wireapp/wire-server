@@ -513,7 +513,8 @@ spec = do
                 mlsKeyPackages = CassandraStorage,
                 federationDomainConfig = PostgresqlStorage,
                 userKey = CassandraStorage,
-                scimExternalIds = CassandraStorage
+                scimExternalIds = CassandraStorage,
+                scimUserMeta = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -595,7 +596,8 @@ spec = do
                 mlsKeyPackages = CassandraStorage,
                 federationDomainConfig = PostgresqlStorage,
                 userKey = CassandraStorage,
-                scimExternalIds = CassandraStorage
+                scimExternalIds = CassandraStorage,
+                scimUserMeta = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined

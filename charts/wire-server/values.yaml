@@ -118,6 +118,7 @@ galley:
       federationDomainConfig: cassandra
       userKey: cassandra
       scimExternalIds: cassandra
+      scimUserMeta: cassandra
 
     settings:
       httpPoolSize: 128
