@@ -2475,6 +2475,8 @@ galley:
       clients: postgresql
       mlsKeyPackages: postgresql
       userKey: postgresql
+      scimTokens: postgresql
+      scimExternalIds: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2515,7 +2517,29 @@ in Cassandra.
 `spar` additionally exposes its own `spar.config.postgresMigration` block, using the
 same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
 external ids) are added to it by their respective migration tasks; until then the
-block mirrors the shared defaults and stays on Cassandra.
+block mirrors the shared defaults and stays on Cassandra. For installations that
+use the SCIM token / external-id stores (i.e. any deployment with SCIM
+provisioning), configure them explicitly:
+
+```yaml
+spar:
+  config:
+    postgresMigration:
+      conversation: postgresql
+      conversationCodes: postgresql
+      teamFeatures: postgresql
+      domainRegistration: postgresql
+      user: postgresql
+      blockList: postgresql
+      passwordReset: postgresql
+      customBackend: postgresql
+      budget: postgresql
+      nonce: postgresql
+      connections: postgresql
+      sessions: postgresql
+      scimTokens: postgresql
+      scimExternalIds: postgresql
+```
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
 `spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
@@ -2703,6 +2727,13 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          userKey: postgresql
+         scimTokens: postgresql
+         scimExternalIds: postgresql
+   spar:
+     config:
+       postgresMigration:
+         scimTokens: postgresql
+         scimExternalIds: postgresql
    background-worker:
      config:
        migrateConversations: false

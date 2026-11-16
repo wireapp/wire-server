@@ -120,3 +120,5 @@ postgresMigration:
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
   userKey: cassandra
+  scimTokens: postgresql
+  scimExternalIds: postgresql
