@@ -119,3 +119,5 @@ postgresMigration:
   notifications: postgresql
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
+  scimTokens: postgresql
+  scimExternalIds: postgresql

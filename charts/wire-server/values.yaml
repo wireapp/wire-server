@@ -116,6 +116,8 @@ galley:
       clients: cassandra
       mlsKeyPackages: cassandra
       federationDomainConfig: cassandra
+      scimTokens: cassandra
+      scimExternalIds: cassandra
 
     settings:
       httpPoolSize: 128
@@ -963,6 +965,8 @@ spar:
     #   clients: cassandra
     #   mlsKeyPackages: cassandra
     #   federationDomainConfig: cassandra
+    #   scimTokens: cassandra
+    #   scimExternalIds: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
