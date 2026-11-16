@@ -113,3 +113,5 @@ postgresMigration:
   connections: postgresql
   sessions: postgresql
   oauthAuthCode: postgresql
+  scimTokens: postgresql
+  scimExternalIds: postgresql

@@ -278,3 +278,5 @@ postgresMigration:
   connections: postgresql
   sessions: postgresql
   oauthAuthCode: postgresql
+  scimTokens: cassandra
+  scimExternalIds: cassandra

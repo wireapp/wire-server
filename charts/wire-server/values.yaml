@@ -108,6 +108,8 @@ galley:
       connections: cassandra
       sessions: cassandra
       oauthAuthCode: cassandra
+      scimTokens: cassandra
+      scimExternalIds: cassandra
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000
@@ -910,6 +912,8 @@ spar:
       connections: cassandra
       sessions: cassandra
       oauthAuthCode: cassandra
+      scimTokens: cassandra
+      scimExternalIds: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 

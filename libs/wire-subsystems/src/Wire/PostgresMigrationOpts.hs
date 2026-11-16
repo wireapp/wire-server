@@ -64,7 +64,9 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     nonce :: StorageLocation,
     connections :: StorageLocation,
     sessions :: StorageLocation,
-    oauthAuthCode :: StorageLocation
+    oauthAuthCode :: StorageLocation,
+    scimTokens :: StorageLocation,
+    scimExternalIds :: StorageLocation
   }
   deriving (Show)
 
@@ -84,3 +86,5 @@ instance FromJSON PostgresMigrationOpts where
       <*> o .: "connections"
       <*> o .: "sessions"
       <*> o .: "oauthAuthCode"
+      <*> o .: "scimTokens"
+      <*> o .: "scimExternalIds"
