@@ -110,9 +110,6 @@ import Wire.PostgresMigrationOpts
 import Wire.ProposalStore (ProposalStore)
 import Wire.ProposalStore.Cassandra (interpretProposalStoreToCassandra)
 import Wire.ProposalStore.Postgres (interpretProposalStoreToPostgres)
-import Wire.ProviderServiceStore (ProviderServiceStore)
-import Wire.ProviderServiceStore.Cassandra (interpretProviderServiceStoreToCassandra)
-import Wire.ProviderServiceStore.Postgres (interpretProviderServiceStoreToPostgres)
 import Wire.RateLimit (RateLimit, RateLimitExceeded)
 import Wire.RateLimit.Interpreter (interpretRateLimit)
 import Wire.Rpc
@@ -235,7 +232,6 @@ type BackgroundWorkerEffects =
      UserClientIndexStore,
      TeamFeatureStore,
      UserGroupStore,
-     ProviderServiceStore,
      ProposalStore,
      MLSCommitLockStore,
      Input FanoutLimit,
@@ -336,7 +332,6 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . runInputConst @FanoutLimit (currentFanoutLimit env.maxTeamSize env.maxFanoutSize)
     . interpretMLSCommitLockStoreToCassandra env.cassandraGalley
     . proposalStoreInterpreter
-    . providerServiceStoreInterpreter
     . interpretUserGroupStoreToPostgres
     . interpretTeamFeatureStore
     . userClientIndexStoreInterpreter
@@ -418,12 +413,6 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
       PostgresqlStorage -> interpretProposalStoreToPostgres
       MigrationToPostgresql ->
         error "background-worker.yaml: postgresMigration.proposals: 'migration-to-postgresql' should have been rejected at startup (Wire.BackgroundWorker.Env.mkEnv)"
-    providerServiceStoreInterpreter = case env.postgresMigration.providerService of
-      CassandraStorage -> interpretProviderServiceStoreToCassandra env.cassandraBrig
-      -- The dual-write machinery is gone; the legacy
-      -- @migration-to-postgresql@ value falls back to Cassandra-only storage.
-      MigrationToPostgresql -> interpretProviderServiceStoreToCassandra env.cassandraBrig
-      PostgresqlStorage -> interpretProviderServiceStoreToPostgres
     legalHoldEnv =
       let makeReq fpr url rb = makeVerifiedRequestIO env.logger extEnv fpr url rb
           makeReqFresh fpr url rb = makeVerifiedRequestFreshManagerIO env.logger fpr url rb
