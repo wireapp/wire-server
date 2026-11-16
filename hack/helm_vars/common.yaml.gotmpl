@@ -35,6 +35,8 @@ propertiesStore: {{ if eq $preferredStore "migration-to-postgresql" }}cassandra{
 notificationsStore: {{ $preferredStore }}
 federationDomainConfigStore: {{ $preferredStore }}
 userKeyStore: {{ if eq $preferredStore "migration-to-postgresql" }}cassandra{{ else }}{{ $preferredStore }}{{ end }} # brig rejects migration-to-postgresql for userKey (no data migration)
+scimTokensStore: {{ $preferredStore }}
+scimExternalIdsStore: {{ $preferredStore }}
 
 {{- if (eq (env "UPLOAD_XML_S3_BASE_URL") "") }}
 uploadXml: {}

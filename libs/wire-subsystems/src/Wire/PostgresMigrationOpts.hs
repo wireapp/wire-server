@@ -84,7 +84,9 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     clients :: StorageLocation,
     mlsKeyPackages :: StorageLocation,
     federationDomainConfig :: StorageLocation,
-    userKey :: StorageLocation
+    userKey :: StorageLocation,
+    scimTokens :: StorageLocation,
+    scimExternalIds :: StorageLocation
   }
   deriving (Show)
 
@@ -111,3 +113,5 @@ instance FromJSON PostgresMigrationOpts where
       <*> o .: "mlsKeyPackages"
       <*> o .: "federationDomainConfig"
       <*> o .: "userKey"
+      <*> o .: "scimTokens"
+      <*> o .: "scimExternalIds"

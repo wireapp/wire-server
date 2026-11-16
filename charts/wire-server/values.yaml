@@ -117,6 +117,8 @@ galley:
       mlsKeyPackages: cassandra
       federationDomainConfig: cassandra
       userKey: cassandra
+      scimTokens: cassandra
+      scimExternalIds: cassandra
 
     settings:
       httpPoolSize: 128

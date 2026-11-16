@@ -65,6 +65,7 @@ import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey (PrekeyId)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
+import Wire.API.User.Scim
 import Wire.Arbitrary qualified as Arbitrary ()
 
 tests :: T.TestTree
@@ -99,7 +100,11 @@ tests =
       testRoundTrip @Int32 @PrekeyId,
       testRoundTrip @Text @SignatureSchemeTag,
       testRoundTrip @ByteString @KeyPackageRef,
-      testRoundTrip @ByteString @KeyPackageData
+      testRoundTrip @ByteString @KeyPackageData,
+      testRoundTrip @Text @ScimToken,
+      testRoundTrip @Text @ScimTokenHash,
+      testRoundTrip @Text @ScimTokenLookupKey,
+      testRoundTrip @Int32 @ScimUserCreationStatus
     ]
 
 testRoundTrip ::
