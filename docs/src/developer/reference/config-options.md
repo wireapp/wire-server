@@ -2476,6 +2476,7 @@ galley:
       mlsKeyPackages: postgresql
       scimTokens: postgresql
       scimExternalIds: postgresql
+      samlUsers: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2547,6 +2548,7 @@ spar:
       federationDomainConfig: cassandra
       scimTokens: postgresql
       scimExternalIds: postgresql
+      samlUsers: postgresql
 ```
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
@@ -2736,12 +2738,14 @@ them with the expected schema.
          mlsKeyPackages: cassandra
          scimTokens: postgresql
          scimExternalIds: postgresql
+         samlUsers: postgresql
    spar:
      config:
        postgresMigration:
          # ... all other keys, as in the spar example above
          scimTokens: postgresql
          scimExternalIds: postgresql
+         samlUsers: postgresql
    background-worker:
      config:
        migrateConversations: false

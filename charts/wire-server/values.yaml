@@ -118,6 +118,7 @@ galley:
       federationDomainConfig: cassandra
       scimTokens: cassandra
       scimExternalIds: cassandra
+      samlUsers: cassandra
 
     settings:
       httpPoolSize: 128
@@ -967,6 +968,7 @@ spar:
     #   federationDomainConfig: cassandra
     #   scimTokens: cassandra
     #   scimExternalIds: cassandra
+    #   samlUsers: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 

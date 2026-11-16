@@ -297,3 +297,4 @@ postgresMigration:
   federationDomainConfig: postgresql
   scimTokens: cassandra
   scimExternalIds: cassandra
+  samlUsers: cassandra
