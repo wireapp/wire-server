@@ -17,6 +17,7 @@
 
 module Wire.ScimExternalIdStore.Postgres
   ( interpretScimExternalIdStoreToPostgres,
+    upsertScimExternalId,
   )
 where
 
@@ -41,7 +42,7 @@ interpretScimExternalIdStoreToPostgres = interpret $ \case
   LookupStatus tid veid -> lookupScimExternalIdStatus tid (validScimIdExternal veid)
 
 -- | Upsert a full row; used by the effect interpreter (Insert with @Nothing@,
--- InsertStatus with @Just@). @Nothing@ for the status leaves the stored status
+-- InsertStatus with @Just@) and the migration worker. @Nothing@ for the status leaves the stored status
 -- untouched, like the C* insert.
 upsertScimExternalId :: (PGConstraints r) => TeamId -> Text -> UserId -> Maybe ScimUserCreationStatus -> Sem r ()
 upsertScimExternalId tid eid uid status =
