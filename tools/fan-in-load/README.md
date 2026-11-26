@@ -124,6 +124,23 @@ The larger scenario uses four 32-member teams, 256 devices, and
 online steps above.
 [Larger scenario](scenarios/scenario.larger.json)
 
+### Diagnose disconnects
+
+Keep the Cannon image, memory limit, and PostgreSQL pool fixed across these
+runs. Compare worker socket errors, replay counts, and delivery latency.
+
+| Scenario | Connected devices | Workload |
+|---|---:|---|
+| [Idle sockets](scenarios/scenario.idle-256.json) | 256 | No publishes for three minutes after synchronization |
+| [More devices, light traffic](scenarios/scenario.256-at-1.json) | 256 | 120 events at 1 publish/s |
+| [More devices, double the rate](scenarios/scenario.256-at-2.json) | 256 | 240 events at 2 publishes/s |
+| [Fewer devices, higher rate](scenarios/scenario.64-at-5.json) | 64 | 600 events at 5 publishes/s |
+
+Use the same setup and report commands with a different `RUN_DIR` for
+each scenario. In the idle scenario, run the online producer manifest as
+usual. It holds the measurement window open without publishing. The report
+counts socket errors during that window and fails if any occur.
+
 To compare client latency with Cannon's timings, scrape `/i/metrics` after
 workers are ready and again after delivery drains. Use the Cannon pod that
 handles the workers' sockets.
@@ -163,8 +180,14 @@ collecting the results.
 
 ## Run and collect in Kubernetes
 
-From a shell with Cailleach's Kubernetes credentials and the wire-server Go
-toolchain available, run these commands from this directory.
+Run these commands from this directory. The wrapper can find the kubeconfig
+and login tools through the linked Cailleach checkout. Load Cailleach's
+direnv environment if your credentials are supplied there.
+
+If your checkout is elsewhere, set `CAILLEACH_ROOT` to its absolute path.
+An explicit
+`KUBECONFIG` takes precedence over the checkout's kubeconfig. A configured
+shell with `kubectl` and its credential helper can use `KUBECONFIG` directly.
 
 ```sh
 RUN_DIR=larger-in-cluster ./run-in-cluster scenarios/scenario.larger.json

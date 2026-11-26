@@ -32,6 +32,7 @@ type record struct {
 	Offline     bool      `json:"offline,omitempty"`
 	AckFailed   bool      `json:"ack_failed,omitempty"`
 	ReconnectUS int64     `json:"reconnect_us,omitempty"`
+	IdleSeconds int       `json:"idle_seconds,omitempty"`
 	Error       string    `json:"error,omitempty"`
 }
 
@@ -103,6 +104,7 @@ func (j *journal) progress(label string, summary func(map[string]int, int) strin
 }
 
 type publishOptions struct {
+	IdleSeconds      int    `json:"idle_seconds,omitempty"`
 	Events           int    `json:"events"`
 	Rate             int    `json:"rate"`
 	Lanes            int    `json:"lanes"`
@@ -139,6 +141,13 @@ func produceCommand(flags *flag.FlagSet) func(context.Context) error {
 }
 
 func (options publishOptions) validate() error {
+	if options.IdleSeconds != 0 {
+		if options.IdleSeconds < 0 || int64(options.IdleSeconds) > int64((1<<63-1)/time.Second) ||
+			options.Events != 0 || options.Rate != 0 || options.Offline {
+			return errors.New("idle_seconds requires a positive duration, zero events and rate, and an online phase")
+		}
+		return nil
+	}
 	if options.Events < 1 || options.Rate < 1 || options.Rate > 100000 || options.Lanes < 1 ||
 		options.Lanes > 128 || options.PayloadBytes < 0 || options.PayloadBytes > 1024*1024 ||
 		options.TeamPercent < 0 || options.TeamPercent > 100 || options.HotConversations < 0 ||
@@ -151,6 +160,26 @@ func (options publishOptions) validate() error {
 func runProducer(ctx context.Context, m manifest, options publishOptions, gundeckURL, cannonURL, path string, observe func(record)) error {
 	if err := options.validate(); err != nil {
 		return err
+	}
+	if options.IdleSeconds > 0 {
+		file, err := newOutput(path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		duration := time.Duration(options.IdleSeconds) * time.Second
+		fmt.Fprintf(os.Stderr, "Keeping workers connected for %s without publishing\n", duration)
+		started := time.Now()
+		timer := time.NewTimer(duration)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return json.NewEncoder(file).Encode(record{
+				Type: "idle_complete", RunID: m.RunID, At: started, IdleSeconds: options.IdleSeconds,
+			})
+		}
 	}
 	gundeck, err := newAPI(gundeckURL)
 	if err != nil {

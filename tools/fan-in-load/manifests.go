@@ -37,8 +37,9 @@ type producerTask struct {
 }
 
 type phaseJournal struct {
-	File   string `json:"file"`
-	Events int    `json:"events"`
+	File        string `json:"file"`
+	Events      int    `json:"events"`
+	IdleSeconds int    `json:"idle_seconds,omitempty"`
 }
 
 type reportTask struct {
@@ -63,6 +64,9 @@ func prepareRun(ctx context.Context, config scenario) error {
 	}
 	if run.ConnectParallel < 1 || run.ConnectParallel > 2048 {
 		return errors.New("invalid connect_parallel")
+	}
+	if run.Offline != nil {
+		run.Offline.Offline = true
 	}
 	for _, options := range []*publishOptions{&run.Online, run.Offline} {
 		if options == nil {
@@ -111,7 +115,7 @@ func writeRunManifests(directory string, run execution, m manifest) error {
 	report := reportTask{}
 	writeProducer := func(phase string, options publishOptions, offline bool) error {
 		journal := phase + ".jsonl"
-		report.Producers = append(report.Producers, phaseJournal{journal, options.Events})
+		report.Producers = append(report.Producers, phaseJournal{File: journal, Events: options.Events, IdleSeconds: options.IdleSeconds})
 		task := producerTask{Gundeck: run.Gundeck, Offline: offline, Options: options}
 		if !offline {
 			task.Cannon = run.Cannon
@@ -240,6 +244,9 @@ func runReportTask(ctx context.Context, m manifest, task reportTask, directory, 
 	for i, phase := range task.Producers {
 		if result.Phases[i].Attempts != phase.Events {
 			err = errors.Join(err, fmt.Errorf("%s: expected %d attempts, journal has %d", phase.File, phase.Events, result.Phases[i].Attempts))
+		}
+		if result.Phases[i].IdleSeconds != phase.IdleSeconds {
+			err = errors.Join(err, fmt.Errorf("%s: expected %d idle seconds, journal has %d", phase.File, phase.IdleSeconds, result.Phases[i].IdleSeconds))
 		}
 	}
 	if writeErr := writeJSON(output, result); writeErr != nil {

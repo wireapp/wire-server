@@ -14,11 +14,9 @@ import (
 )
 
 func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
-	for _, dropDelivery := range []bool{false, true} {
-		name := "success"
-		if dropDelivery {
-			name = "timeout"
-		}
+	for _, name := range []string{"success", "timeout", "idle"} {
+		dropDelivery := name == "timeout"
+		idle := name == "idle"
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -30,6 +28,9 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 				case "/i/metrics":
 					_, _ = w.Write([]byte("wire_cannon_fan_in_test 1\n"))
 				case "/i/fan-in/push":
+					if idle {
+						t.Error("idle phase published an event")
+					}
 					select {
 					case <-ready:
 						w.WriteHeader(http.StatusNoContent)
@@ -60,7 +61,7 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if dropDelivery {
+					if dropDelivery || idle {
 						_, _, _ = conn.Read(ctx)
 						return
 					}
@@ -105,6 +106,11 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 				Cannon: server.URL, Gundeck: server.URL, ConnectParallel: 1,
 				Online: publishOptions{Events: 1, Rate: 100, Lanes: 1},
 			}
+			wantDeliveries := 1
+			if idle {
+				run.Online = publishOptions{IdleSeconds: 1}
+				wantDeliveries = 0
+			}
 			if err := writeRunManifests(dir, run, m); err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +122,7 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 			if err := readJSON(filepath.Join(dir, "report.json"), &report); err != nil {
 				t.Fatal(err)
 			}
-			if report.Expected != 1 || (report.Missing == 1) != dropDelivery || report.Duplicate != 0 {
+			if report.Expected != wantDeliveries || (report.IdleSeconds == 1) != idle || (report.Missing == 1) != dropDelivery || report.Duplicate != 0 {
 				t.Fatalf("unexpected report: %+v", report)
 			}
 			for _, name := range []string{"cannon.before.prom", "cannon.after.prom"} {

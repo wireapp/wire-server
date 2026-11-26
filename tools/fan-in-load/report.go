@@ -67,6 +67,8 @@ type runReport struct {
 	ClockSkew        int           `json:"negative_delivery_latency_samples"`
 	FatalErrors      int           `json:"fatal_consumer_errors"`
 	AckFailures      int           `json:"ack_send_errors"`
+	IdleSeconds      int           `json:"idle_seconds,omitempty"`
+	IdleSocketErrors int           `json:"idle_socket_errors,omitempty"`
 	Phases           []phaseReport `json:"producer_phases"`
 	Publish          latency       `json:"publish"`
 	Wake             latency       `json:"wake"`
@@ -78,6 +80,7 @@ type phaseReport struct {
 	Attempts       int     `json:"attempts"`
 	Accepted       int     `json:"accepted"`
 	AttemptsPerSec float64 `json:"attempts_per_second"`
+	IdleSeconds    int     `json:"idle_seconds,omitempty"`
 }
 
 func reportCommand(flags *flag.FlagSet) func(context.Context) error {
@@ -107,7 +110,10 @@ func reportCommand(flags *flag.FlagSet) func(context.Context) error {
 }
 
 func (report runReport) validate() error {
-	if report.PublishAccepted == 0 || report.PublishErrors+report.WakeErrors+report.Missing+report.Unexpected+report.Duplicate+report.FatalErrors+report.AckFailures > 0 {
+	if report.IdleSocketErrors > 0 {
+		return fmt.Errorf("%d socket errors during the idle phase", report.IdleSocketErrors)
+	}
+	if (report.PublishAccepted == 0 && report.IdleSeconds == 0) || report.PublishErrors+report.WakeErrors+report.Missing+report.Unexpected+report.Duplicate+report.FatalErrors+report.AckFailures > 0 {
 		return errors.New("run did not deliver exactly the expected events")
 	}
 	return nil
@@ -151,12 +157,24 @@ func buildReport(ctx context.Context, m manifest, producerPaths, consumerPaths [
 		}
 	}
 	var publishUS, wakeUS []int64
+	var idleStart, idleEnd time.Time
 	for _, path := range producerPaths {
 		phase := phaseReport{Journal: path}
 		var first, last time.Time
 		err := scanJournal(ctx, path, func(row record) error {
 			if row.RunID != m.RunID || row.Stream < 0 || row.Stream >= len(m.Streams) {
 				return errors.New("producer entry does not match the run manifest")
+			}
+			if row.Type == "idle_complete" {
+				if !idleStart.IsZero() || row.At.IsZero() || row.IdleSeconds <= 0 ||
+					int64(row.IdleSeconds) > int64((1<<63-1)/time.Second) {
+					return errors.New("invalid or duplicate idle completion")
+				}
+				idleStart = row.At
+				idleEnd = row.At.Add(time.Duration(row.IdleSeconds) * time.Second)
+				phase.IdleSeconds = row.IdleSeconds
+				result.IdleSeconds = row.IdleSeconds
+				return nil
 			}
 			phase.Attempts++
 			if first.IsZero() || row.At.Before(first) {
@@ -217,6 +235,9 @@ func buildReport(ctx context.Context, m manifest, producerPaths, consumerPaths [
 				return nil
 			case "socket_error":
 				shard.SocketErrors++
+				if !row.At.Before(idleStart) && row.At.Before(idleEnd) {
+					result.IdleSocketErrors++
+				}
 				return nil
 			case "socket_fatal":
 				shard.FatalErrors++
