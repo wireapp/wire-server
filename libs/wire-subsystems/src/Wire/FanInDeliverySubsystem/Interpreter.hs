@@ -35,10 +35,12 @@ import Data.Qualified (Qualified (..))
 import Data.Range
 import Data.Set qualified as Set
 import Data.UUID.V4 qualified as UUID
+import GHC.Clock (getMonotonicTime)
 import Imports
 import Polysemy
 import Polysemy.Error
 import Polysemy.State
+import Prometheus qualified as Prom
 import Wire.API.Event.WebSocketProtocol (AckData (..), EventData (..))
 import Wire.API.MLS.Epoch (Epoch)
 import Wire.API.MLS.Group (GroupId)
@@ -86,7 +88,7 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
     pure sid
   ReadFanInSession sid pageSize -> do
     original <- findSession sid
-    session <- refresh localDomain original
+    session <- observeReadDuration fanInReadRefresh (refresh localDomain original)
     if session.missed
       then do
         save sid session {missedReported = True}
@@ -98,7 +100,7 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
             ordered = Map.keys session.streams
             offset = if null ordered then 0 else session.turn `mod` length ordered
             keys = drop offset ordered <> take offset ordered
-        (updated, events, more) <- fetchStreams capacity session keys
+        (updated, events, more) <- observeReadDuration fanInReadFetch (fetchStreams capacity session keys)
         let marker = not updated.synchronized && not more
         save sid updated {synchronized = updated.synchronized || marker, turn = session.turn + 1}
         pure (events <> [FanInSynchronization | marker])
@@ -135,6 +137,33 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
         pure $ Just (FanInEvent (EventData (queuedNotification push.notificationId (push.json NE.:| [])) tag))
   NotifyFanInSessions request -> notifyFanInSockets request
   CloseFanInSession sid -> modify (Map.delete sid)
+
+observeReadDuration :: (Member (Embed IO) r) => Prom.Histogram -> Sem r a -> Sem r a
+observeReadDuration metric action = do
+  started <- liftIO getMonotonicTime
+  result <- action
+  finished <- liftIO getMonotonicTime
+  liftIO $ Prom.observe metric (finished - started)
+  pure result
+
+fanInLatencyBuckets :: [Double]
+fanInLatencyBuckets = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10]
+
+{-# NOINLINE fanInReadRefresh #-}
+fanInReadRefresh :: Prom.Histogram
+fanInReadRefresh =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_read_refresh_seconds" "Time to refresh a fan-in session's client ownership and stream membership before reading")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInReadFetch #-}
+fanInReadFetch :: Prom.Histogram
+fanInReadFetch =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_read_fetch_seconds" "Time to fetch eligible fan-in streams for one backlog read")
+      fanInLatencyBuckets
 
 findSession :: (DeliveryConstraints r) => FanInSessionId -> Sem r Session
 findSession sid = gets (Map.lookup sid) >>= maybe (throw FanInUnknownSession) pure

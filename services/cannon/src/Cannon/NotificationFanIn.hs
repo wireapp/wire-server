@@ -23,7 +23,7 @@ module Cannon.NotificationFanIn where
 import Cannon.Options qualified as O
 import Cannon.WS qualified as Legacy
 import Control.Concurrent.Async (concurrently_)
-import Control.Concurrent.STM (check)
+import Control.Concurrent.STM (check, retry)
 import Control.Exception (finally, throwIO, try)
 import Data.Aeson qualified as A
 import Data.ByteString qualified as BS
@@ -31,6 +31,7 @@ import Data.Id
 import Data.Map.Strict qualified as Map
 import Data.Range (unsafeRange)
 import Data.Set qualified as Set
+import GHC.Clock (getMonotonicTime)
 import Hasql.Pool (UsageError)
 import Hasql.Pool.Extended qualified as PG
 import Imports
@@ -40,6 +41,7 @@ import Network.WebSockets qualified as WS
 import Polysemy hiding (run)
 import Polysemy.Error hiding (try)
 import Polysemy.State
+import Prometheus qualified as Prom
 import System.Logger qualified as Log
 import Wire.API.Notification.FanIn
 import Wire.FanInAckStore
@@ -60,12 +62,14 @@ import Wire.Rpc
 data FanInSocket = FanInSocket
   { userId :: UserId,
     clientId :: Maybe ClientId,
-    wake :: TVar Bool,
+    wake :: TVar (Maybe ReadRequest),
     transient :: TBQueue FanInPush,
     socket :: WS.Connection
   }
 
-data SocketCommand = ReadBacklog | Forward FanInPush | PeerClosed
+data ReadRequest = ReadRequested | ReadNotified !Double
+
+data SocketCommand = ReadBacklog !ReadRequest | Forward FanInPush | PeerClosed
 
 data FanInRuntime = FanInRuntime
   { pool :: PG.Pool,
@@ -112,6 +116,7 @@ notifySockets runtime request = do
   let recipientClients = Set.fromList [(recipient.userId, recipient.clientId) | recipient <- toList request.recipients]
       recipientUsers = Set.fromList (map fst (Set.toList recipientClients))
       matches entry = maybe (Set.member entry.userId recipientUsers) (\cid -> Set.member (entry.userId, cid) recipientClients) entry.clientId
+  notifiedAt <- getMonotonicTime
   atomically $ do
     sockets <- readTVar runtime.sockets
     for_ (Map.elems sockets) $ \entry ->
@@ -120,7 +125,10 @@ notifySockets runtime request = do
           then do
             full <- isFullTBQueue entry.transient
             unless full (writeTBQueue entry.transient request.push)
-          else writeTVar entry.wake True
+          -- Several notifications can share the same read. Keep the earliest wake-up.
+          else modifyTVar' entry.wake $ \case
+            Just (ReadNotified pendingAt) -> Just (ReadNotified (min pendingAt notifiedAt))
+            _ -> Just (ReadNotified notifiedAt)
 
 notifyFanIn :: O.Opts -> Legacy.Env -> FanInRuntime -> FanInCannonRequest -> IO ()
 notifyFanIn opts env runtime request = void $ runFanIn opts env runtime emptyFanInDeliveryState (notifyFanInSessions request)
@@ -145,12 +153,13 @@ fanInWebSocketApp opts env runtime uid cid pending = do
             void (try @SomeException (run (closeFanInSession sid)))
             void (try @SomeException (WS.sendClose conn ("" :: Text)))
       flip finally close $ WS.withPingPong WS.defaultPingPongOptions conn $ \socket -> do
-        wake <- newTVarIO True
+        wake <- newTVarIO (Just ReadRequested)
         transient <- newTBQueueIO 100
         let entry = FanInSocket uid cid wake transient socket
         atomically $ modifyTVar' runtime.sockets (Map.insert sid entry)
         peerClosed <- newTVarIO False
-        let readMessages = do
+        let requestRead = atomically $ modifyTVar' wake (Just . fromMaybe ReadRequested)
+            readMessages = do
               received <- try @WS.ConnectionException (WS.receiveData socket)
               case received of
                 Left _ -> atomically (writeTVar peerClosed True)
@@ -160,14 +169,29 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                     -- Commit before receiving the next frame, including Close.
                     -- A close handshake therefore cannot overtake an ack.
                     run (handleFanInClientMessage sid message)
-                    atomically (writeTVar wake True)
+                    requestRead
                     readMessages
-            sendBatch = do
-              events <- run (readFanInSession sid (unsafeRange 100))
+            sendBatch readRequest = do
+              requestedAt <- getMonotonicTime
+              (startedAt, events) <- modifyMVar state $ \current -> do
+                startedAt <- getMonotonicTime
+                (updated, events) <- runFanIn opts env runtime current (readFanInSession sid (unsafeRange 100))
+                pure (updated, (startedAt, events))
+              Prom.observe fanInReadLockWait (startedAt - requestedAt)
+              case readRequest of
+                ReadRequested -> pure ()
+                ReadNotified notifiedAt -> Prom.observe fanInWakeToRead (startedAt - notifiedAt)
+              sendStartedAt <- getMonotonicTime
               for_ events (WS.sendBinaryData socket . A.encode)
-              unless (null events) (atomically (writeTVar wake True))
+              sendFinishedAt <- getMonotonicTime
+              unless (null events) $ Prom.observe fanInWebSocketWrite (sendFinishedAt - sendStartedAt)
+              Prom.observe fanInBatchEvents (fromIntegral (length [() | FanInEvent _ <- events]))
+              unless (null events) requestRead
             sendMessages preferTransient = do
-              let backlog = readTVar wake >>= check >> writeTVar wake False >> pure ReadBacklog
+              let backlog = do
+                    readRequest <- readTVar wake >>= maybe retry pure
+                    writeTVar wake Nothing
+                    pure (ReadBacklog readRequest)
                   ephemeral = Forward <$> readTBQueue transient
               command <-
                 atomically $
@@ -175,7 +199,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                     `orElse` (if preferTransient then ephemeral `orElse` backlog else backlog `orElse` ephemeral)
               case command of
                 PeerClosed -> pure ()
-                ReadBacklog -> sendBatch >> sendMessages True
+                ReadBacklog readRequest -> sendBatch readRequest >> sendMessages True
                 Forward push -> do
                   event <- run (deliverFanInTransient sid push)
                   for_ event (WS.sendBinaryData socket . A.encode)
@@ -186,3 +210,38 @@ fanInWebSocketApp opts env runtime uid cid pending = do
         case result of
           Right () -> pure ()
           Left _ -> Log.debug env.logg (Log.msg (Log.val "Fan-in WebSocket closed") . Log.field "user" (idToText uid))
+
+fanInLatencyBuckets :: [Double]
+fanInLatencyBuckets = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10]
+
+{-# NOINLINE fanInWakeToRead #-}
+fanInWakeToRead :: Prom.Histogram
+fanInWakeToRead =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_wake_to_read_seconds" "Time from the earliest pending external wake-up to the start of a session read")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInReadLockWait #-}
+fanInReadLockWait :: Prom.Histogram
+fanInReadLockWait =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_read_lock_wait_seconds" "Time a backlog read waits to acquire the session lock")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInWebSocketWrite #-}
+fanInWebSocketWrite :: Prom.Histogram
+fanInWebSocketWrite =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_websocket_write_seconds" "Time to encode and write a nonempty fan-in read batch to the WebSocket")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInBatchEvents #-}
+fanInBatchEvents :: Prom.Histogram
+fanInBatchEvents =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_read_batch_events" "Notification events in each completed backlog read, including empty reads")
+      [0, 1, 2, 5, 10, 20, 50, 100]
