@@ -1,0 +1,201 @@
+# Fan-in load driver
+
+The driver exercises the notification APIs on a dedicated test backend. One
+process provisions the fixtures, one producer controls the total event rate,
+and one or more consumer processes hold disjoint sets of device WebSockets.
+Workers can run on laptops or as processes inside the namespace.
+[Fan-in notification paths](notification-paths.md) · [Legacy notification paths](legacy-notification-paths.md)
+
+The wire-server Nix development environment includes Go. You can also build
+from this directory with any Go installation at version 1.23 or later.
+
+```sh
+go build -o fan-in-load .
+```
+
+Run the commands below from the directory containing the binary. Use Go's
+`GOOS` and `GOARCH` to build for another platform. Each run gets its own
+directory for manifests and logs.
+
+## Connect to the test backend
+
+For a local smoke run, start these port forwards in separate terminals using
+the backend integration tests kubeconfig. The example targets the Terraform
+preview with one Cannon pod.
+
+```sh
+kubectl -n fan-in-wpb-26311 port-forward service/brig 18082:8080
+kubectl -n fan-in-wpb-26311 port-forward service/gundeck 18084:8080
+kubectl -n fan-in-wpb-26311 port-forward pod/cannon-0 18085:8080
+```
+
+The driver uses private test service endpoints and asserts synthetic user
+identities directly as the integration tests do. Keep those endpoints private.
+Each laptop running consumers needs access to the same Cannon pod and can have
+its own local port forward. For capacity measurements, run workers inside the
+test namespace to avoid measuring the port-forward path and laptop network.
+
+## Provision and run
+
+Edit the scenario once to set the topology, service addresses, and traffic.
+The example provisions two devices across two workers. `members_per_team`
+includes the owner. Each configured conversation is modeled as a synthetic
+MLS epoch stream with a group ID and device membership in Gundeck.
+Conversation sizes cycle through the supplied list, and the seed controls
+member selection. [Example scenario](scenarios/scenario.example.json)
+
+```sh
+export SCENARIO=scenarios/scenario.example.json
+export RUN_DIR=results/smoke-run
+./fan-in-load setup -scenario "$SCENARIO"
+```
+
+Setup provisions the fixtures and writes the manifests to the new directory
+given by `RUN_DIR`. Set the same `RUN_DIR` in each terminal. Run setup once.
+Each worker manifest contains its own devices,
+Cannon address, and journal filename. If workers use different Cannon
+addresses, set `run.worker_cannon` to one URL per shard. Use the same number
+of entries as `shards`.
+
+Start the worker manifests in separate terminals or copy each one to its
+assigned machine. Its journal is written alongside its manifest.
+
+```sh
+./fan-in-load run "$RUN_DIR/online-worker-0.json"
+./fan-in-load run "$RUN_DIR/online-worker-1.json"
+```
+
+Wait for all workers to print `ready`, then start the producer from another
+terminal. The scenario's `team_percent` sets the team-wide event share.
+`hot_conversations` selects the largest conversations, and `hot_percent`
+sets their share of conversation traffic. `lanes` bounds parallel publishing
+across streams and defaults to four. The achieved rate can fall if endpoints
+slow down.
+
+```sh
+./fan-in-load run "$RUN_DIR/online-producer.json"
+```
+
+The producer and workers print progress every five seconds and a final count
+when they stop. The producer shows completed attempts, accepted publishes,
+and errors. Workers show deliveries, syncs, and errors. A reconnect can add
+another sync for a device.
+
+Allow delivery to drain, then stop the workers with Ctrl-C so they close their
+sockets and flush their journals. If the scenario includes an `offline`
+phase, run its producer while the workers are disconnected. Then start the
+catch-up workers and stop each after it prints `ready`.
+
+```sh
+./fan-in-load run "$RUN_DIR/offline-producer.json"
+./fan-in-load run "$RUN_DIR/catch-up-worker-0.json"
+./fan-in-load run "$RUN_DIR/catch-up-worker-1.json"
+```
+
+Copy any remote worker journals into the run directory alongside the report
+manifest. The report manifest already lists every expected journal. Run it to
+save `$RUN_DIR/report.json`. Missing journals are listed by filename.
+
+```sh
+./fan-in-load run "$RUN_DIR/report.manifest.json"
+```
+
+The report checks expected, missing, duplicate, and unexpected deliveries
+per run. It reports achieved publish attempt rate, publish and wake-up
+latency, online delivery and catch-up latency, and connection and
+acknowledgement send errors. For distributed online latency, synchronize
+worker and producer clocks. Compare results per shard and record the worker
+CPU and network utilization separately.
+
+For larger runs, vary connected device count, publish rate, group sizes,
+and payload bytes independently. Increase reconnect pressure by stopping
+and restarting multiple initialized shards together. The online producer
+explicitly sends one wake-up with the stream's recipients to the single
+Cannon pod. The measurements cover Gundeck ingestion, storage, and Cannon
+delivery and acknowledgements. End-user publication through Brig and Galley,
+automatic wake-up fan-out, and client encryption are outside this workload.
+The driver exercises team and synthetic MLS epoch streams. User, individual
+client, and local or remote connection streams are outside its traffic mix.
+
+The larger scenario uses four 32-member teams, 256 devices, and
+160 conversations with 2 to 32 members each. It sends 600 events at
+5 publishes/s over about two minutes, with 1% team-wide traffic. Set
+`SCENARIO=scenarios/scenario.larger.json` and `RUN_DIR=results/larger-run`, then follow the
+online steps above.
+[Larger scenario](scenarios/scenario.larger.json)
+
+To compare client latency with Cannon's timings, scrape `/i/metrics` after
+workers are ready and again after delivery drains. Use the Cannon pod that
+handles the workers' sockets.
+
+```sh
+kubectl --context backend-integration-tests -n fan-in-wpb-26311 \
+  exec fan-in-driver -- wget -qO- http://cannon-0.cannon:8080/i/metrics \
+  | rg '^wire_cannon_fan_in_'
+```
+
+The timing histograms have the
+`wire_cannon_fan_in_` prefix and cover wake-to-read delay, read lock wait,
+membership refresh, fetching streams, and WebSocket writes. Compare the
+increase in each histogram bucket and use `read_batch_events` to count
+reads that returned zero notifications. Wake-to-read already includes
+lock wait. Read and write histograms also include batches triggered by
+catch-up and acknowledgements, so compare their distributions separately.
+
+## Repeat a run
+
+Stop the producer and all workers first. With `RUN_DIR` set to the existing
+run directory, clear the generated journals and report:
+
+```sh
+./fan-in-load clean
+```
+
+Clean preserves the manifests and their fixture IDs and assigns a fresh run
+ID. Start the workers again and wait for `ready` before publishing. Workers
+acknowledge any prior backlog during catch-up and count only events tagged
+with the new run ID. For remote workers, copy the refreshed manifests to
+their machines and remove those workers' previous journals before rerunning.
+
+Run setup with a new `RUN_DIR` when you want fresh fixtures or separate
+results. Remove the fixtures with the disposable test deployment after
+collecting the results.
+
+## Run and collect in Kubernetes
+
+From a shell with Cailleach's Kubernetes credentials and the wire-server Go
+toolchain available, run these commands from this directory.
+
+```sh
+RUN_DIR=larger-in-cluster ./run-in-cluster scenarios/scenario.larger.json
+```
+
+The wrapper stores results in the Git-ignored `results/larger-in-cluster/`
+directory. A bare `RUN_DIR` name is relative to `results/`. You can also pass
+a path, such as `RUN_DIR=results/another-run`.
+
+The wrapper builds the Linux AMD64 driver, starts a temporary non-root pod
+in `fan-in-wpb-26311`, and uses in-cluster service addresses. The driver
+waits for the workers to synchronize, publishes the workload, and checks
+for all expected deliveries before stopping the workers. Readiness is
+bounded to two minutes per phase and delivery drain to one minute per phase.
+The workload has a 30-minute time limit.
+
+To reuse existing fixtures, pass the directory containing their manifests.
+The wrapper copies those manifests and gives the new attempt its own run ID.
+
+```sh
+RUN_DIR=larger-in-cluster-retry ./run-in-cluster results/larger-in-cluster
+```
+
+The wrapper collects the worker and producer journals, report when available,
+runner log, exit code, Cannon metrics, and Cannon pod status before and after
+the run. It also collects results on a failed run and returns the workload
+exit code. If the local connection drops after the workload starts, the pod
+keeps running and holds its results for up to 24 hours after the run. Use
+the same `RUN_DIR` to resume collection. The wrapper removes its temporary pod
+after copying the results.
+
+```sh
+RUN_DIR=larger-in-cluster ./run-in-cluster --collect
+```

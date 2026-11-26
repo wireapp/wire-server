@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
+	for _, dropDelivery := range []bool{false, true} {
+		name := "success"
+		if dropDelivery {
+			name = "timeout"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			ready := make(chan struct{})
+			pending := make(chan push, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/i/metrics":
+					_, _ = w.Write([]byte("wire_cannon_fan_in_test 1\n"))
+				case "/i/fan-in/push":
+					select {
+					case <-ready:
+						w.WriteHeader(http.StatusNoContent)
+					default:
+						t.Error("published before the worker synchronized")
+						w.WriteHeader(http.StatusServiceUnavailable)
+					}
+				case "/i/fan-in":
+					var wake struct{ Push push }
+					if err := json.NewDecoder(r.Body).Decode(&wake); err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					if !dropDelivery {
+						pending <- wake.Push
+					}
+					w.WriteHeader(http.StatusNoContent)
+				case "/v20/events":
+					conn, err := websocket.Accept(w, r, nil)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					defer conn.CloseNow()
+					close(ready)
+					if err := conn.Write(ctx, websocket.MessageBinary, []byte(`{"type":"synchronization"}`)); err != nil {
+						t.Error(err)
+						return
+					}
+					if dropDelivery {
+						_, _, _ = conn.Read(ctx)
+						return
+					}
+					select {
+					case p := <-pending:
+						data, err := json.Marshal(map[string]any{
+							"type": "event",
+							"data": map[string]any{
+								"event":        map[string]any{"id": p.NotificationID, "payload": []any{p.Payload}},
+								"delivery_tag": 1,
+							},
+						})
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						if err := conn.Write(ctx, websocket.MessageBinary, data); err != nil {
+							t.Error(err)
+							return
+						}
+						if _, ack, err := conn.Read(ctx); err != nil || string(ack) != `{"type":"ack","delivery_tag":1,"multiple":false}` {
+							t.Errorf("missing acknowledgement: %s (%v)", ack, err)
+							return
+						}
+						_, _, _ = conn.Read(ctx)
+					case <-ctx.Done():
+						t.Error(ctx.Err())
+					}
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			dir := t.TempDir()
+			m := manifest{
+				RunID: "execute-test", Shards: 1,
+				Devices: []device{{"test-user", "1"}},
+				Streams: []stream{{Kind: "team", ID: "test-team", Devices: []int{0}}},
+			}
+			run := execution{
+				Cannon: server.URL, Gundeck: server.URL, ConnectParallel: 1,
+				Online: publishOptions{Events: 1, Rate: 100, Lanes: 1},
+			}
+			if err := writeRunManifests(dir, run, m); err != nil {
+				t.Fatal(err)
+			}
+			err := executeRun(ctx, dir, 2*time.Second, 2*time.Second)
+			if (err != nil) != dropDelivery {
+				t.Fatalf("unexpected execute result: %v", err)
+			}
+			var report runReport
+			if err := readJSON(filepath.Join(dir, "report.json"), &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Expected != 1 || (report.Missing == 1) != dropDelivery || report.Duplicate != 0 {
+				t.Fatalf("unexpected report: %+v", report)
+			}
+			for _, name := range []string{"cannon.before.prom", "cannon.after.prom"} {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(data) != "wire_cannon_fan_in_test 1\n" {
+					t.Fatalf("missing %s: %q %v", name, data, err)
+				}
+			}
+		})
+	}
+}
