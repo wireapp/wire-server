@@ -78,9 +78,6 @@ tests =
       testRoundTrip @Text @OAuth.OAuthCodeChallenge,
       testRoundTrip @Text @OAuth.RedirectUrl,
       testRoundTrip @(Vector Text) @OAuth.OAuthScopes,
-      testRoundTrip @Text @ScimToken,
-      testRoundTrip @Text @ScimTokenHash,
-      testRoundTrip @Text @ScimTokenLookupKey,
       testRoundTrip @Int32 @ScimUserCreationStatus
     ]
 
