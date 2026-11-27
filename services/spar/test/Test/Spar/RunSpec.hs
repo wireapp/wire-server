@@ -62,5 +62,6 @@ spec = describe "validateScimStores" $ do
           sessions = CassandraStorage,
           oauthAuthCode = CassandraStorage,
           scimTokens = tokens,
-          scimExternalIds = externalIds
+          scimExternalIds = externalIds,
+          samlUsers = CassandraStorage
         }
