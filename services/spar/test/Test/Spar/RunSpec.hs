@@ -87,5 +87,6 @@ spec = describe "validateScimStores" $ do
           mlsKeyPackages = CassandraStorage,
           federationDomainConfig = CassandraStorage,
           scimTokens = tokens,
-          scimExternalIds = externalIds
+          scimExternalIds = externalIds,
+          samlUsers = CassandraStorage
         }
