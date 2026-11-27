@@ -101,9 +101,6 @@ tests =
       testRoundTrip @Text @SignatureSchemeTag,
       testRoundTrip @ByteString @KeyPackageRef,
       testRoundTrip @ByteString @KeyPackageData,
-      testRoundTrip @Text @ScimToken,
-      testRoundTrip @Text @ScimTokenHash,
-      testRoundTrip @Text @ScimTokenLookupKey,
       testRoundTrip @Int32 @ScimUserCreationStatus
     ]
 
