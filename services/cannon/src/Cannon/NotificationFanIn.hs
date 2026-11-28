@@ -24,7 +24,7 @@ import Cannon.Options qualified as O
 import Cannon.WS qualified as Legacy
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (check, retry)
-import Control.Exception (finally, throwIO, try)
+import Control.Exception (evaluate, finally, throwIO, try)
 import Data.Aeson qualified as A
 import Data.ByteString qualified as BS
 import Data.Id
@@ -80,6 +80,10 @@ newFanInRuntime :: O.NotificationFanInPostgres -> IO FanInRuntime
 newFanInRuntime config = do
   pool <- PG.initPostgresPool config.pool config.connection config.password
   sockets <- newTVarIO Map.empty
+  -- Register the histograms before the first scrape, even with no ACKs yet.
+  void (evaluate fanInAckLockWait)
+  void (evaluate fanInAckProcessing)
+  registerFanInDeliveryMetrics
   pure FanInRuntime {pool, sockets}
 
 type FanInApp = Sem '[FanInDeliverySubsystem, State FanInDeliveryState, FanInDeliveryAccess, FanInNotificationStore, FanInAckStore, FanInEpochMembershipStore, Error FanInDeliveryError, Error FanInNotificationStoreError, Error FanInAckStoreError, Error FanInEpochMembershipStoreError, Error UsageError, Error ParseException, Error Wai.Error, Rpc, Embed IO]
@@ -159,6 +163,17 @@ fanInWebSocketApp opts env runtime uid cid pending = do
         atomically $ modifyTVar' runtime.sockets (Map.insert sid entry)
         peerClosed <- newTVarIO False
         let requestRead = atomically $ modifyTVar' wake (Just . fromMaybe ReadRequested)
+            handleClientMessage message = case message of
+              FanInAckFullSync -> run (handleFanInClientMessage sid message)
+              FanInAck _ -> do
+                requestedAt <- getMonotonicTime
+                (startedAt, finishedAt) <- modifyMVar state $ \current -> do
+                  startedAt <- getMonotonicTime
+                  (updated, ()) <- runFanIn opts env runtime current (handleFanInClientMessage sid message)
+                  finishedAt <- getMonotonicTime
+                  pure (updated, (startedAt, finishedAt))
+                Prom.observe fanInAckLockWait (startedAt - requestedAt)
+                Prom.observe fanInAckProcessing (finishedAt - startedAt)
             readMessages = do
               received <- try @WS.ConnectionException (WS.receiveData socket)
               case received of
@@ -168,7 +183,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                   Right message -> do
                     -- Commit before receiving the next frame, including Close.
                     -- A close handshake therefore cannot overtake an ack.
-                    run (handleFanInClientMessage sid message)
+                    handleClientMessage message
                     requestRead
                     readMessages
             sendBatch readRequest = do
@@ -228,6 +243,22 @@ fanInReadLockWait =
   Prom.unsafeRegister $
     Prom.histogram
       (Prom.Info "wire_cannon_fan_in_read_lock_wait_seconds" "Time a backlog read waits to acquire the session lock")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInAckLockWait #-}
+fanInAckLockWait :: Prom.Histogram
+fanInAckLockWait =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_ack_lock_wait_seconds" "Time a successfully handled notification ACK waits to acquire the session lock")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInAckProcessing #-}
+fanInAckProcessing :: Prom.Histogram
+fanInAckProcessing =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_ack_processing_seconds" "Time to handle a successful notification ACK under the session lock, including any PostgreSQL writes")
       fanInLatencyBuckets
 
 {-# NOINLINE fanInWebSocketWrite #-}

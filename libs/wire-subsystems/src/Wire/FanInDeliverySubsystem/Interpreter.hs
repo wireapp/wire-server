@@ -23,9 +23,11 @@ module Wire.FanInDeliverySubsystem.Interpreter
   ( interpretFanInDeliverySubsystem,
     FanInDeliveryState,
     emptyFanInDeliveryState,
+    registerFanInDeliveryMetrics,
   )
 where
 
+import Control.Exception (evaluate)
 import Data.Aeson qualified as A
 import Data.Domain (Domain)
 import Data.Id
@@ -83,12 +85,12 @@ interpretFanInDeliverySubsystem :: forall r. (DeliveryConstraints r) => Domain -
 interpretFanInDeliverySubsystem localDomain = interpret $ \case
   OpenFanInSession uid cid -> do
     sid <- FanInSessionId <$> liftIO UUID.nextRandom
-    session <- refresh localDomain (Session uid cid Map.empty Map.empty 1 False False False 0)
+    session <- refresh localDomain Nothing (Session uid cid Map.empty Map.empty 1 False False False 0)
     modify (Map.insert sid session)
     pure sid
   ReadFanInSession sid pageSize -> do
     original <- findSession sid
-    session <- observeReadDuration fanInReadRefresh (refresh localDomain original)
+    session <- observeDuration fanInReadRefresh (refresh localDomain (Just readRefreshMetrics) original)
     if session.missed
       then do
         save sid session {missedReported = True}
@@ -100,15 +102,15 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
             ordered = Map.keys session.streams
             offset = if null ordered then 0 else session.turn `mod` length ordered
             keys = drop offset ordered <> take offset ordered
-        (updated, events, more) <- observeReadDuration fanInReadFetch (fetchStreams capacity session keys)
+        (updated, events, more) <- observeDuration fanInReadFetch (fetchStreams capacity session keys)
         let marker = not updated.synchronized && not more
         save sid updated {synchronized = updated.synchronized || marker, turn = session.turn + 1}
         pure (events <> [FanInSynchronization | marker])
   HandleFanInClientMessage sid message -> do
     original <- findSession sid
-    session <- refresh localDomain original
     case message of
       FanInAckFullSync -> do
+        session <- refresh localDomain Nothing original
         unless session.missed $ throw FanInUnexpectedFullSyncAck
         states <- for (Map.toList session.streams) $ \(key, state) -> do
           headId <- lastId key
@@ -117,14 +119,15 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
           pure (key, state {cursor = Just boundary})
         save sid session {streams = Map.fromList states, pending = Map.empty, missed = False, missedReported = False, synchronized = False}
       FanInAck ack -> do
+        session <- observeDuration fanInAckRefresh (refresh localDomain (Just ackRefreshMetrics) original)
         when (ack.deliveryTag == 0 || ack.deliveryTag >= session.nextTag) $ throw FanInInvalidDeliveryTag
         -- Old/duplicate tags are harmless; future tags are never accepted.
         unless session.missed $ do
           let marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag == ack.deliveryTag || (ack.multiple && tag <= ack.deliveryTag)}) session.pending
-          remaining <- foldM (commitPrefix session.streams) marked (Map.keys session.streams)
+          remaining <- observeDuration fanInAckPersist (foldM (commitPrefix session.streams) marked (Map.keys session.streams))
           save sid session {pending = remaining}
   DeliverFanInTransient sid push -> do
-    session <- findSession sid >>= refresh localDomain
+    session <- findSession sid >>= refresh localDomain Nothing
     -- Recheck current membership for transient events too. These events do not
     -- consume durable acknowledgement state or the persistent delivery window.
     let allowed = any (targetAllowed localDomain session.streams session.userId) (NE.toList push.targets)
@@ -138,8 +141,8 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
   NotifyFanInSessions request -> notifyFanInSockets request
   CloseFanInSession sid -> modify (Map.delete sid)
 
-observeReadDuration :: (Member (Embed IO) r) => Prom.Histogram -> Sem r a -> Sem r a
-observeReadDuration metric action = do
+observeDuration :: (Member (Embed IO) r) => Prom.Histogram -> Sem r a -> Sem r a
+observeDuration metric action = do
   started <- liftIO getMonotonicTime
   result <- action
   finished <- liftIO getMonotonicTime
@@ -165,16 +168,74 @@ fanInReadFetch =
       (Prom.Info "wire_cannon_fan_in_read_fetch_seconds" "Time to fetch eligible fan-in streams for one backlog read")
       fanInLatencyBuckets
 
+registerFanInDeliveryMetrics :: IO ()
+registerFanInDeliveryMetrics = do
+  void (evaluate fanInReadRefresh)
+  void (evaluate fanInAckRefresh)
+  void (evaluate fanInAckPersist)
+  for_ [readRefreshMetrics, ackRefreshMetrics] $ \metrics -> do
+    void (evaluate metrics.membershipDuration)
+    void (evaluate metrics.cursorDuration)
+
+{-# NOINLINE fanInAckRefresh #-}
+fanInAckRefresh :: Prom.Histogram
+fanInAckRefresh =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_ack_refresh_seconds" "Time to refresh session ownership and stream membership when handling a notification ACK")
+      fanInLatencyBuckets
+
+{-# NOINLINE fanInAckPersist #-}
+fanInAckPersist :: Prom.Histogram
+fanInAckPersist =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_ack_persist_seconds" "Time to find and persist contiguous acknowledged prefixes across the session streams")
+      fanInLatencyBuckets
+
+data RefreshMetrics = RefreshMetrics
+  { membershipDuration :: Prom.Histogram,
+    cursorDuration :: Prom.Histogram
+  }
+
+{-# NOINLINE readRefreshMetrics #-}
+readRefreshMetrics :: RefreshMetrics
+readRefreshMetrics = refreshMetrics "wire_cannon_fan_in_read_refresh"
+
+{-# NOINLINE ackRefreshMetrics #-}
+ackRefreshMetrics :: RefreshMetrics
+ackRefreshMetrics = refreshMetrics "wire_cannon_fan_in_ack_refresh"
+
+refreshMetrics :: Text -> RefreshMetrics
+refreshMetrics prefix =
+  RefreshMetrics
+    { membershipDuration =
+        Prom.unsafeRegister $
+          Prom.histogram
+            (Prom.Info (prefix <> "_membership_seconds") "Time to resolve client ownership and authorized team, connection, and epoch memberships during session refresh")
+            fanInLatencyBuckets,
+      cursorDuration =
+        Prom.unsafeRegister $
+          Prom.histogram
+            (Prom.Info (prefix <> "_cursors_seconds") "Time to load stream heads, initialize cursors, and check cursor retention during session refresh")
+            fanInLatencyBuckets
+    }
+
 findSession :: (DeliveryConstraints r) => FanInSessionId -> Sem r Session
 findSession sid = gets (Map.lookup sid) >>= maybe (throw FanInUnknownSession) pure
 
 save :: (Member (State FanInDeliveryState) r) => FanInSessionId -> Session -> Sem r ()
 save sid session = modify (Map.insert sid session)
 
+refresh :: (DeliveryConstraints r) => Domain -> Maybe RefreshMetrics -> Session -> Sem r Session
+refresh localDomain metrics session = do
+  authorized <- maybe id (observeDuration . (.membershipDuration)) metrics (authorizedStreams localDomain session)
+  maybe id (observeDuration . (.cursorDuration)) metrics (refreshCursors session authorized)
+
 -- Deduplicate shared streams when no client was selected. Deliver each event
 -- once, with acknowledgements advancing all eligible clients' durable cursors.
-refresh :: (DeliveryConstraints r) => Domain -> Session -> Sem r Session
-refresh localDomain session = do
+authorizedStreams :: (DeliveryConstraints r) => Domain -> Session -> Sem r (Map Stream [FanInAckKey])
+authorizedStreams localDomain session = do
   registered <- getFanInClientIds session.userId
   clients <- case session.clientId of
     Just cid -> if cid `elem` registered then pure [cid] else throw FanInClientNotOwned
@@ -191,7 +252,10 @@ refresh localDomain session = do
           <> [(TeamStream tid, [FanInTeamAck uid cid tid | cid <- clients]) | tid <- teams]
           <> epochs
           <> [(if domain == localDomain then LocalStream connected else RemoteStream domain connected, [if domain == localDomain then FanInLocalConnectionAck uid connected else FanInRemoteConnectionAck uid domain connected]) | Qualified connected domain <- connections]
-      authorized = Map.fromListWith (<>) scopes
+  pure (Map.fromListWith (<>) scopes)
+
+refreshCursors :: (DeliveryConstraints r) => Session -> Map Stream [FanInAckKey] -> Sem r Session
+refreshCursors session authorized = do
   states <- for (Map.toList authorized) $ \(key, ackKeys) -> do
     case Map.lookup key session.streams of
       Just state | Set.fromList state.ackKeys == Set.fromList ackKeys -> pure (key, state)
