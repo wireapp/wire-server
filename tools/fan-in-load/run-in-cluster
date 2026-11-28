@@ -49,13 +49,79 @@ kube() {
 }
 
 cannon_status() {
-    kube get pod cannon-0 -o json |
+    kube get pod cannon-0 -o json --request-timeout=20s |
         jq '{captured_at: (now | todate), uid: .metadata.uid, resources: [
             .spec.containers[] | select(.name == "cannon") | .resources
         ], containers: [
-            .status.containerStatuses[] | select(.name == "cannon") |
+            .status.containerStatuses[]? | select(.name == "cannon") |
             {name, image, ready, restartCount, state, lastState}
         ]}'
+}
+
+snapshot_time() {
+    local epoch
+    [[ -f $1 ]] || return 1
+    epoch=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1") || return 1
+    jq -nr --argjson epoch "$epoch" '$epoch | todate'
+}
+
+cannon_logs() {
+    local from=$1 to=$2 output=$3
+    shift 3
+    kube logs pod/cannon-0 -c cannon --timestamps --since-time="$from" --request-timeout=20s "$@" \
+        2>>"$output.stderr" |
+        awk -v start="${from%Z}" -v end="${to%Z}" '
+            { stamp = substr($1, 1, 19) }
+            stamp >= start && stamp <= end
+        ' > "$output"
+}
+
+collect_cannon_diagnostics() {
+    local dir=$1 from to source=metrics
+    local before='{}' after='{}'
+    local before_prom=/dev/null after_prom=/dev/null
+    local log_ok=false previous_ok=false restart_delta=0
+
+    if [[ -s $dir/cannon.before.json ]]; then
+        before=$(jq -c . "$dir/cannon.before.json") || return 1
+    fi
+    if [[ -s $dir/cannon.after.json ]]; then
+        after=$(jq -c . "$dir/cannon.after.json") || return 1
+    fi
+    [[ ! -s $dir/cannon.before.prom ]] || before_prom="$dir/cannon.before.prom"
+    [[ ! -s $dir/cannon.after.prom ]] || after_prom="$dir/cannon.after.prom"
+    if ! from=$(snapshot_time "$dir/cannon.before.prom") || ! to=$(snapshot_time "$dir/cannon.after.prom"); then
+        source=pod_status
+        from=$(jq -r '.captured_at // empty' <<<"$before") || return 1
+        to=$(jq -r '.captured_at // empty' <<<"$after") || return 1
+    fi
+
+    if [[ -n $from && -n $to && $from < $to ]]; then
+        if cannon_logs "$from" "$to" "$dir/cannon.log"; then
+            log_ok=true
+        fi
+        restart_delta=$(jq -nr --argjson before "$before" --argjson after "$after" '
+            if $before.uid != null and $before.uid == $after.uid then
+                ($after.containers[0].restartCount // 0) - ($before.containers[0].restartCount // 0)
+            else 0 end
+        ') || return 1
+        if (( restart_delta > 0 )); then
+            if cannon_logs "$from" "$to" "$dir/cannon.previous.log" --previous; then
+                previous_ok=true
+            fi
+        fi
+    fi
+
+    local current=/dev/null previous=/dev/null
+    [[ $log_ok != true ]] || current="$dir/cannon.log"
+    [[ $previous_ok != true ]] || previous="$dir/cannon.previous.log"
+    jq -n -f "$tools_dir/cannon-diagnostics.jq" \
+        --argjson before "$before" --argjson after "$after" \
+        --arg from "$from" --arg to "$to" --arg source "$source" \
+        --argjson log_ok "$log_ok" --argjson previous_ok "$previous_ok" \
+        --rawfile before_prom "$before_prom" --rawfile after_prom "$after_prom" \
+        --rawfile current "$current" --rawfile previous "$previous" \
+        > "$dir/cannon.diagnostics.json"
 }
 
 parent=$(dirname -- "$RUN_DIR")
@@ -188,6 +254,9 @@ kube exec "$pod" -- tar -cf - -C /work/results . | tar -xf - -C "$stage/collecte
 if ! cannon_status > "$stage/collected/cannon.after.json"; then
     rm -f "$stage/collected/cannon.after.json"
     echo "Cannon status at collection was unavailable." >&2
+fi
+if ! collect_cannon_diagnostics "$stage/collected"; then
+    echo "Cannon diagnostics could not be summarized. The raw results will still be collected." >&2
 fi
 printf '%s\n' "$result" > "$stage/collected/exit-code"
 if [[ -e $RUN_DIR || -L $RUN_DIR ]]; then

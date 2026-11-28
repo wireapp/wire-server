@@ -213,7 +213,38 @@ RUN_DIR=larger-in-cluster-retry ./run-in-cluster results/larger-in-cluster
 
 The wrapper collects the worker and producer journals, report when available,
 runner log, exit code, Cannon metrics, and Cannon pod status before and after
-the run. It also collects results on a failed run and returns the workload
+the run. `cannon.diagnostics.json` records the count and timestamps of observed
+`PongTimeout` log entries, PostgreSQL pool counter deltas, and whether the Cannon
+pod restarted or was replaced. Counter deltas are `null` across restarts or
+replacements and when either counter sample is missing or the counter decreased.
+
+`ack_timings` in the same file summarizes the notification ACK path in Cannon.
+Each timing includes a sample count, a mean in seconds, and the upper edge of
+the p95 histogram bucket. `lock_wait` and `processing` measure successful ACK
+handling. `refresh` measures each completed session refresh, including
+ownership, membership, and retained cursor checks. `persist` measures each
+completed pass that finds and advances contiguous acknowledged cursor prefixes,
+including passes with zero writes. The two phases run within `processing`
+and can have different sample counts.
+
+`ack_timings.refresh_membership` and `ack_timings.refresh_cursors` break down
+ACK refresh. `read_refresh_timings` reports the same breakdown for backlog reads,
+along with total read refresh time. Membership covers client ownership and
+authorized team, connection, and epoch lookups. Cursors covers loading stream
+heads, initializing cursors where needed, and checking retention. These
+histograms each count completed phases.
+
+The percentile is `null` when there are no samples or p95 falls above the
+largest finite bucket. The timings require a Cannon image with the corresponding
+ACK histograms. Missing histograms produce `null` timing values.
+
+`cannon.log` contains the available log lines in the metrics snapshot window.
+When a metrics snapshot is missing, the wrapper uses the pod status timestamps
+if both are available. A restart in the same pod also triggers collection of
+`cannon.previous.log`. Log coverage is best effort and depends on the logs
+Kubernetes still retains.
+
+The wrapper also collects results on a failed run and returns the workload
 exit code. If the local connection drops after the workload starts, the pod
 keeps running and holds its results for up to 24 hours after the run. Use
 the same `RUN_DIR` to resume collection. The wrapper removes its temporary pod
