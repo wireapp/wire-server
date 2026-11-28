@@ -22,6 +22,7 @@ func TestRunManifests(t *testing.T) {
 	settings := execution{
 		Cannon:       "http://cannon:8080",
 		WorkerCannon: []string{"http://localhost:18085", "http://localhost:28085"},
+		AckMultiple:  true,
 		Online:       publishOptions{Events: 1}, Offline: &publishOptions{Events: 1},
 	}
 	if err := writeRunManifests(directory, settings, m); err != nil {
@@ -34,7 +35,7 @@ func TestRunManifests(t *testing.T) {
 	}
 	if worker.Worker == nil || worker.Topology != nil || len(worker.Worker.Devices) != 1 ||
 		worker.Worker.Devices[0] != (indexedDevice{1, m.Devices[1]}) ||
-		worker.Worker.Cannon != settings.WorkerCannon[1] || worker.Output != "catch-up-1.jsonl" {
+		worker.Worker.Cannon != settings.WorkerCannon[1] || !worker.Worker.AckMultiple || worker.Output != "catch-up-1.jsonl" {
 		t.Fatalf("unexpected worker manifest: %+v", worker)
 	}
 	var producer roleManifest

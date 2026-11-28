@@ -66,7 +66,7 @@ func TestSetupPopulatesSharedManifest(t *testing.T) {
 		ConversationSizes: []int{2}, Shards: 2,
 		Run: &execution{
 			Brig: brig.URL, Gundeck: gundeck.URL, Cannon: gundeck.URL,
-			Online: publishOptions{Events: 1, Rate: 1},
+			AckDelayMS: 10, Online: publishOptions{Events: 1, Rate: 1},
 		},
 	})
 	if err != nil {
@@ -74,6 +74,13 @@ func TestSetupPopulatesSharedManifest(t *testing.T) {
 	}
 	if err := run(context.Background(), []string{"setup", "-scenario", config}); err != nil {
 		t.Fatal(err)
+	}
+	var worker roleManifest
+	if err := readJSON(filepath.Join(runDirectory, "online-worker-0.json"), &worker); err != nil {
+		t.Fatal(err)
+	}
+	if worker.Worker == nil || worker.Worker.AckDelayMS != 10 || worker.Worker.AckMultiple {
+		t.Fatalf("expected a worker with delayed single ACKs: %+v", worker.Worker)
 	}
 	var report roleManifest
 	if err := readJSON(filepath.Join(runDirectory, "report.manifest.json"), &report); err != nil {

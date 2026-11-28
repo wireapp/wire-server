@@ -16,6 +16,8 @@ type execution struct {
 	Cannon          string          `json:"cannon"`
 	WorkerCannon    []string        `json:"worker_cannon,omitempty"`
 	ConnectParallel int             `json:"connect_parallel,omitempty"`
+	AckMultiple     bool            `json:"ack_multiple,omitempty"`
+	AckDelayMS      int64           `json:"ack_delay_ms,omitempty"`
 	Online          publishOptions  `json:"online"`
 	Offline         *publishOptions `json:"offline,omitempty"`
 }
@@ -64,6 +66,9 @@ func prepareRun(ctx context.Context, config scenario) error {
 	}
 	if run.ConnectParallel < 1 || run.ConnectParallel > 2048 {
 		return errors.New("invalid connect_parallel")
+	}
+	if err := validateAckDelay(run.AckDelayMS, run.AckMultiple); err != nil {
+		return err
 	}
 	if run.Offline != nil {
 		run.Offline.Offline = true
@@ -131,6 +136,8 @@ func writeRunManifests(directory string, run execution, m manifest) error {
 				cannon = run.WorkerCannon[shard]
 			}
 			task := m.worker(shard, cannon, run.ConnectParallel)
+			task.AckMultiple = run.AckMultiple
+			task.AckDelayMS = run.AckDelayMS
 			journal := fmt.Sprintf("%s-%d.jsonl", phase, shard)
 			report.Consumers = append(report.Consumers, journal)
 			path := filepath.Join(directory, fmt.Sprintf("%s-worker-%d.json", phase, shard))

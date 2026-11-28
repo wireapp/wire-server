@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,7 +129,7 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 			consumerPaths = append(consumerPaths, path)
 			go func() {
 				log := newJournal(file)
-				err := consumeDevice(sessionCtx, m.RunID, indexedDevice{i, m.Devices[i]}, api, i, make(chan struct{}, 1), ready, log)
+				err := consumeDevice(sessionCtx, workerTask{RunID: m.RunID, Shard: i}, indexedDevice{i, m.Devices[i]}, api, make(chan struct{}, 1), ready, log)
 				if flush := log.flush(); err == nil {
 					err = flush
 				}
@@ -201,7 +203,8 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Expected != 4 || report.OfflineRecovered != 2 || report.Missing != 0 || report.Duplicate != 0 || report.Unexpected != 0 {
+	if report.Expected != 4 || report.OfflineRecovered != 2 || report.Missing != 0 || report.Duplicate != 0 || report.Unexpected != 0 ||
+		report.AckFrames != 4 || report.AckedEvents != 4 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	report, err = buildReport(ctx, m, []string{path}, []string{consumerPaths[0], consumerPaths[0]})
@@ -210,5 +213,105 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 	}
 	if report.Missing != 3 || report.Duplicate != 1 {
 		t.Fatalf("expected three missing deliveries and one duplicate: %+v", report)
+	}
+}
+
+func TestAckFlush(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		bursts     [][]int // ACK sizes expected after each burst of events.
+		wait       time.Duration
+		multiple   bool
+		ackDelayMS int64
+	}{
+		{name: "batch size", bursts: [][]int{{maxAckBatchSize}}, wait: time.Hour, multiple: true},
+		{name: "deadline", bursts: [][]int{{1}, {1}}, wait: maxAckBatchWait, multiple: true},
+		{name: "delayed single ACKs", bursts: [][]int{{1, 1}}, ackDelayMS: 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			serverResult := make(chan error, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				serverResult <- func() error {
+					conn, err := websocket.Accept(w, r, nil)
+					if err != nil {
+						return err
+					}
+					defer conn.CloseNow()
+					sent, acknowledged := 0, 0
+					for _, burst := range tc.bursts {
+						end := sent
+						for _, size := range burst {
+							end += size
+						}
+						for sent < end {
+							sent++
+							frame := fmt.Appendf(nil, `{"type":"event","data":{"delivery_tag":%d,"event":{"id":"event-%d","payload":[{"run_id":"fixture"}]}}}`, sent, sent)
+							if err := conn.Write(ctx, websocket.MessageBinary, frame); err != nil {
+								return err
+							}
+						}
+						for _, size := range burst {
+							acknowledged += size
+							kind, ack, err := conn.Read(ctx)
+							if err != nil {
+								return err
+							}
+							if kind != websocket.MessageBinary ||
+								string(ack) != fmt.Sprintf(`{"type":"ack","delivery_tag":%d,"multiple":%t}`, acknowledged, tc.multiple) {
+								return fmt.Errorf("unexpected ACK: %s", ack)
+							}
+						}
+					}
+					return conn.Close(websocket.StatusNormalClosure, "")
+				}()
+			}))
+			defer server.Close()
+			conn, _, err := websocket.Dial(ctx, "ws"+server.URL[len("http"):], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			file, err := os.CreateTemp(t.TempDir(), "journal")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			log := newJournal(file)
+			var batches []int
+			var sentAcks, receivedEvents []time.Time
+			log.observe = func(r record) {
+				switch r.Type {
+				case "ack":
+					batches = append(batches, r.AckEvents)
+					sentAcks = append(sentAcks, r.At)
+				case "delivery":
+					receivedEvents = append(receivedEvents, r.At)
+				}
+			}
+			task := workerTask{RunID: "fixture", AckMultiple: tc.multiple, AckDelayMS: tc.ackDelayMS}
+			err = readSocket(ctx, conn, task, 0, time.Now(), log, tc.wait, func() {})
+			if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+				t.Fatalf("expected normal peer shutdown, got %v", err)
+			}
+			if err := <-serverResult; err != nil {
+				t.Fatal(err)
+			}
+			wantBatches := slices.Concat(tc.bursts...)
+			if !slices.Equal(batches, wantBatches) {
+				t.Fatalf("recorded ACK batch sizes %v, want %v", batches, wantBatches)
+			}
+			if tc.ackDelayMS > 0 {
+				if len(receivedEvents) != len(sentAcks) {
+					t.Fatalf("got %d deliveries and %d single ACKs", len(receivedEvents), len(sentAcks))
+				}
+				for i, at := range receivedEvents {
+					if delay := sentAcks[i].Sub(at); delay < time.Duration(tc.ackDelayMS)*time.Millisecond {
+						t.Errorf("ACK %d sent too early after %v", i+1, delay)
+					}
+				}
+			}
+		})
 	}
 }

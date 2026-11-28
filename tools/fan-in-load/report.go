@@ -44,6 +44,8 @@ type shardReport struct {
 	Duplicate    int     `json:"duplicate"`
 	SocketErrors int     `json:"socket_errors"`
 	AckFailures  int     `json:"ack_send_errors"`
+	AckFrames    int     `json:"ack_frames_sent,omitempty"`
+	AckedEvents  int     `json:"events_acked,omitempty"`
 	FatalErrors  int     `json:"fatal_errors"`
 	Delivery     latency `json:"online_delivery"`
 	CatchUp      latency `json:"offline_catch_up"`
@@ -67,6 +69,8 @@ type runReport struct {
 	ClockSkew        int           `json:"negative_delivery_latency_samples"`
 	FatalErrors      int           `json:"fatal_consumer_errors"`
 	AckFailures      int           `json:"ack_send_errors"`
+	AckFrames        int           `json:"ack_frames_sent,omitempty"`
+	AckedEvents      int           `json:"events_acked,omitempty"`
 	IdleSeconds      int           `json:"idle_seconds,omitempty"`
 	IdleSocketErrors int           `json:"idle_socket_errors,omitempty"`
 	Phases           []phaseReport `json:"producer_phases"`
@@ -229,6 +233,15 @@ func buildReport(ctx context.Context, m manifest, producerPaths, consumerPaths [
 			shard := &result.Shards[row.Shard]
 			switch row.Type {
 			case "consumer_device":
+				return nil
+			case "ack":
+				if row.AckEvents < 1 || row.AckEvents > maxAckBatchSize {
+					return errors.New("invalid ACK event count in consumer journal")
+				}
+				shard.AckFrames++
+				shard.AckedEvents += row.AckEvents
+				result.AckFrames++
+				result.AckedEvents += row.AckEvents
 				return nil
 			case "synchronized":
 				shard.syncUS = append(shard.syncUS, row.ReconnectUS)

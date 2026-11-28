@@ -57,6 +57,20 @@ Cannon address, and journal filename. If workers use different Cannon
 addresses, set `run.worker_cannon` to one URL per shard. Use the same number
 of entries as `shards`.
 
+Set `run.ack_multiple` in the scenario to copy the setting to every worker
+manifest, including catch-up workers. To reuse existing fixtures for an A/B
+run, set `worker.ack_multiple` to `true` in each worker manifest for the
+cumulative run. Omit the field or set it to `false` for one ACK per event.
+In cumulative mode, each connection flushes up to 32 events per ACK after
+at most 10 ms of batching, or earlier at synchronization or graceful
+worker shutdown. The report includes `ack_frames_sent` and `events_acked` from
+successful client writes so you can compare the achieved batch sizes.
+
+With single ACKs, set `worker.ack_delay_ms` to compare immediate ACKs
+with a fixed delay after each event is received. Omit it or set it to `0`
+for immediate ACKs. Set `run.ack_delay_ms` in a scenario to copy the delay
+to all worker manifests when provisioning fixtures.
+
 Start the worker manifests in separate terminals or copy each one to its
 assigned machine. Its journal is written alongside its manifest.
 
