@@ -268,6 +268,7 @@ mkEnv tstOpts opts = do
   cql :: ClientState <- initCassandra opts sparCtxLogger
   sparCtxHasqlPool <- initPostgresPool opts.postgresqlPool opts.postgresql opts.postgresqlPassword
   validateScimStoresOrThrow opts.postgresMigration
+  validateSamlUserStoreOrThrow opts.postgresMigration
   let brig = mkVersionedRequest tstOpts.brig
       galley = mkVersionedRequest tstOpts.galley
       spar = mkVersionedRequest tstOpts.spar
