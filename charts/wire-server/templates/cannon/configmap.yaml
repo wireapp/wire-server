@@ -5,6 +5,7 @@ data:
     logFormat: {{ .config.logFormat }}
     logLevel: {{ .config.logLevel }}
     logNetStrings: {{ .config.logNetStrings }}
+    fanInAckBatchSize: {{ .config.fanInAckBatchSize }}
 
     cannon:
       host: 0.0.0.0

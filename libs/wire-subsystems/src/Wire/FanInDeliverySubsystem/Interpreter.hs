@@ -118,7 +118,10 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
           for_ state.ackKeys $ \ackKey -> advanceFanInAck ackKey boundary
           pure (key, state {cursor = Just boundary})
         save sid session {streams = Map.fromList states, pending = Map.empty, missed = False, missedReported = False, synchronized = False}
-      FanInAck ack -> acknowledge localDomain sid original ack
+      FanInAck ack -> acknowledge localDomain sid original (ack NE.:| [])
+  AcknowledgeFanInBatch sid acks -> do
+    session <- findSession sid
+    acknowledge localDomain sid session acks
   DeliverFanInTransient sid push -> do
     session <- findSession sid >>= refresh localDomain Nothing
     -- Recheck current membership for transient events too. These events do not
@@ -318,11 +321,13 @@ emit key (session, events) notification = do
       pending = Map.insert tag (Pending key notification.fanInNotificationId False) session.pending
   pure (session {pending, nextTag = tag + 1}, events <> [event])
 
-acknowledge :: (DeliveryConstraints r) => Domain -> FanInSessionId -> Session -> AckData -> Sem r ()
-acknowledge localDomain sid session ack = do
-  when (ack.deliveryTag == 0 || ack.deliveryTag >= session.nextTag) $ throw FanInInvalidDeliveryTag
-  unless session.missed $ do
-    let marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag == ack.deliveryTag || (ack.multiple && tag <= ack.deliveryTag)}) session.pending
+acknowledge :: (DeliveryConstraints r) => Domain -> FanInSessionId -> Session -> NE.NonEmpty AckData -> Sem r ()
+acknowledge localDomain sid session acks = do
+  let (validAcks, invalidAcks) = span (\ack -> ack.deliveryTag > 0 && ack.deliveryTag < session.nextTag) (NE.toList acks)
+  unless (session.missed || null validAcks) $ do
+    let cumulativeTag = foldl' (\latest ack -> if ack.multiple then max latest ack.deliveryTag else latest) 0 validAcks
+        tags = Set.fromList (map (.deliveryTag) validAcks)
+        marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag <= cumulativeTag || Set.member tag tags}) session.pending
         byStream = Map.foldrWithKey (\tag entry -> Map.insertWith (<>) entry.stream [(tag, entry)]) Map.empty marked
         -- Tags are in ascending order within each stream. A later ACK can
         -- mark a delivery without advancing its cursor past an earlier gap.
@@ -343,6 +348,9 @@ acknowledge localDomain sid session ack = do
         -- A changed set of ACK keys invalidates every delivery for that
         -- stream. If access returns, read again from the durable cursor.
         save sid session {streams = Map.withoutKeys session.streams revoked, pending = Map.filter (\entry -> Set.notMember entry.stream revoked) remaining}
+  -- The socket closes on an invalid tag. Preserve durable progress from ACKs
+  -- that arrived before it, as in the single-message path.
+  unless (null invalidAcks) $ throw FanInInvalidDeliveryTag
 
 commitPrefix :: (Member FanInAckStore r) => Map Stream [FanInAckKey] -> Map Word64 Pending -> (Stream, NE.NonEmpty (Word64, Pending)) -> Sem r (Map Word64 Pending)
 commitPrefix authorized entries (key, prefix) = do

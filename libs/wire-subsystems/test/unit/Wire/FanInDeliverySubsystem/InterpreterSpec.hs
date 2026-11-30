@@ -127,6 +127,32 @@ spec = describe "Fan-in delivery" $ do
     snd <$> result `shouldBe` Right [nid 2, nid 3, nid 4, nid 5]
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
     Map.lookup (FanInClientAck uid cid) model.acks `shouldBe` Just (nid 4)
+  it "coalesces single ACKs across streams while preserving gaps" $ do
+    (model, result) <- runScenario initial $ do
+      sid <- openFanInSession uid (Just cid)
+      addRows (U uid) [2, 3, 4]
+      addRows (C uid cid) [5, 6]
+      _ <- readFanInSession sid (unsafeRange 100)
+      modify @Model (\m -> m {lookups = []})
+      acknowledgeFanInBatch sid (AckData 2 False :| [AckData 5 False])
+      blockedLookups <- gets @Model lookups
+      acknowledgeFanInBatch sid (AckData 1 False :| [AckData 4 False])
+      committedLookups <- gets @Model lookups
+      closeFanInSession sid
+      reopened <- openFanInSession uid (Just cid)
+      replay <- readFanInSession reopened (unsafeRange 100)
+      pure (blockedLookups, committedLookups, eventIds replay)
+    snd <$> result `shouldBe` Right ([], [ClientLookup], [nid 4])
+    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
+    Map.lookup (FanInClientAck uid cid) model.acks `shouldBe` Just (nid 6)
+  it "persists valid ACKs before an invalid tag and discards later ACKs" $ do
+    (model, result) <- runScenario initial $ do
+      sid <- openFanInSession uid (Just cid)
+      addRows (U uid) [2, 3]
+      _ <- readFanInSession sid (unsafeRange 100)
+      acknowledgeFanInBatch sid (AckData 1 False :| [AckData 99 False, AckData 2 False])
+    either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
+    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
   it "rejects future delivery tags without advancing durable cursors" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)

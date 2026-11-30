@@ -26,6 +26,7 @@ library
     Cannon.App
     Cannon.Dict
     Cannon.NotificationFanIn
+    Cannon.NotificationFanIn.Inbox
     Cannon.Options
     Cannon.RabbitMq
     Cannon.RabbitMqConsumerApp
@@ -205,6 +206,7 @@ test-suite cannon-tests
   other-modules:
     Paths_cannon
     Test.Cannon.Dict
+    Test.Cannon.FanInInbox
     Test.Cannon.Options
 
   hs-source-dirs:     test

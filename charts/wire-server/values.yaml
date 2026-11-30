@@ -551,6 +551,7 @@ cannon:
     logLevel: Info
     logFormat: StructuredJSON
     logNetStrings: false
+    fanInAckBatchSize: 1
     rabbitmq:
       host: rabbitmq
       port: 5672

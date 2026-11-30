@@ -17,7 +17,7 @@
 
 module Test.Cannon.Options (tests) where
 
-import Cannon.Options (Opts)
+import Cannon.Options (Opts (..))
 import Data.Aeson qualified as A
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Yaml qualified as YAML
@@ -31,7 +31,7 @@ tests =
     [ testCase ("parses " <> path) $ do
         value <- YAML.decodeFileThrow @IO @A.Value path
         case A.fromJSON @Opts value of
-          A.Success _ -> pure ()
+          A.Success opts -> opts._optsFanInAckBatchSize @?= 1
           A.Error err -> assertFailure err
     | path <- ["cannon.integration.yaml", "cannon2.integration.yaml"]
     ]

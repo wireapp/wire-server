@@ -37,6 +37,7 @@ module Cannon.Options
     rabbitMqMaxChannels,
     notificationTTL,
     notificationFanInPostgres,
+    fanInAckBatchSize,
     brig,
     galley,
     federationDomain,
@@ -52,6 +53,7 @@ module Cannon.Options
   )
 where
 
+import Cannon.NotificationFanIn.Inbox (maxAckBatchSize)
 import Cassandra.Options (CassandraOpts)
 import Control.Lens (makeFields)
 import Data.Aeson
@@ -136,6 +138,7 @@ instance FromJSON NotificationFanInPostgres where
 data Opts = Opts
   { _optsCannon :: !Cannon,
     _optsNotificationFanInPostgres :: !NotificationFanInPostgres,
+    _optsFanInAckBatchSize :: !Int,
     _optsBrig :: !Endpoint,
     _optsGalley :: !Endpoint,
     _optsFederationDomain :: !Domain,
@@ -160,6 +163,8 @@ makeFields ''Opts
 
 validateOpts :: Opts -> IO ()
 validateOpts opts = do
+  unless (opts._optsFanInAckBatchSize >= 1 && opts._optsFanInAckBatchSize <= maxAckBatchSize) $
+    fail "fanInAckBatchSize must be between 1 and 100"
   when (opts._optsRabbitMqMaxConnections <= 0) $ do
     fail "rabbitMqMaxConnections must be strictly positive"
   when (opts._optsRabbitMqMaxChannels <= 0) $ do
@@ -170,6 +175,7 @@ instance FromJSON Opts where
     Opts
       <$> o .: "cannon"
       <*> o .: "notificationFanInPostgres"
+      <*> o .:? "fanInAckBatchSize" .!= 1
       <*> o .: "brig"
       <*> o .: "galley"
       <*> o .: "federationDomain"

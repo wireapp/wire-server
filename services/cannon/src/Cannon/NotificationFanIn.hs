@@ -20,14 +20,16 @@
 -- database reads never hold its lock.
 module Cannon.NotificationFanIn where
 
+import Cannon.NotificationFanIn.Inbox
 import Cannon.Options qualified as O
 import Cannon.WS qualified as Legacy
-import Control.Concurrent.Async (concurrently_)
-import Control.Concurrent.STM (check, retry)
-import Control.Exception (evaluate, finally, throwIO, try)
+import Control.Concurrent.Async (concurrently)
+import Control.Concurrent.STM (retry)
+import Control.Exception (catch, evaluate, finally, throwIO, try)
 import Data.Aeson qualified as A
 import Data.ByteString qualified as BS
 import Data.Id
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Range (unsafeRange)
 import Data.Set qualified as Set
@@ -38,8 +40,9 @@ import Imports
 import Network.HTTP.Types (status400, status403, status500, statusCode)
 import Network.Wai.Utilities.Error qualified as Wai
 import Network.WebSockets qualified as WS
+import Network.WebSockets.Connection qualified as WS
 import Polysemy hiding (run)
-import Polysemy.Error hiding (try)
+import Polysemy.Error hiding (catch, try)
 import Polysemy.State
 import Prometheus qualified as Prom
 import System.Logger qualified as Log
@@ -71,6 +74,8 @@ data ReadRequest = ReadRequested | ReadNotified !Double
 
 data SocketCommand = ReadBacklog !ReadRequest | Forward FanInPush | PeerClosed
 
+data InputEnd = PeerDisconnected | PeerClose WS.Message | InvalidClientMessage
+
 data FanInRuntime = FanInRuntime
   { pool :: PG.Pool,
     sockets :: TVar (Map FanInSessionId FanInSocket)
@@ -83,6 +88,7 @@ newFanInRuntime config = do
   -- Register the histograms before the first scrape, even with no ACKs yet.
   void (evaluate fanInAckLockWait)
   void (evaluate fanInAckProcessing)
+  void (evaluate fanInAckBatchMessages)
   registerFanInDeliveryMetrics
   pure FanInRuntime {pool, sockets}
 
@@ -142,6 +148,20 @@ drainFanIn runtime = do
   sockets <- readTVarIO runtime.sockets
   for_ (Map.elems sockets) $ \entry -> void (try @SomeException (WS.sendClose entry.socket ("server shutdown" :: Text)))
 
+receiveClientInput :: WS.Connection -> IO (Either InputEnd FanInClientMessage)
+receiveClientInput socket =
+  WS.receive socket >>= \case
+    WS.DataMessage _ _ _ message ->
+      pure $ either (const (Left InvalidClientMessage)) Right (A.eitherDecode (WS.fromDataMessage message))
+    close@(WS.ControlMessage (WS.Close _ _)) -> pure (Left (PeerClose close))
+    WS.ControlMessage (WS.Pong _) -> do
+      void $ tryPutMVar (WS.connectionHeartbeat socket) ()
+      WS.connectionOnPong (WS.connectionOptions socket)
+      receiveClientInput socket
+    WS.ControlMessage (WS.Ping payload) -> do
+      WS.send socket (WS.ControlMessage (WS.Pong payload))
+      receiveClientInput socket
+
 fanInWebSocketApp :: O.Opts -> Legacy.Env -> FanInRuntime -> UserId -> Maybe ClientId -> WS.ServerApp
 fanInWebSocketApp opts env runtime uid cid pending = do
   state <- newMVar emptyFanInDeliveryState
@@ -155,37 +175,42 @@ fanInWebSocketApp opts env runtime uid cid pending = do
       let close = do
             atomically $ modifyTVar' runtime.sockets (Map.delete sid)
             void (try @SomeException (run (closeFanInSession sid)))
-            void (try @SomeException (WS.sendClose conn ("" :: Text)))
+            sentClose <- readIORef (WS.connectionSentClose conn)
+            unless sentClose $ void (try @SomeException (WS.sendClose conn ("" :: Text)))
       flip finally close $ WS.withPingPong WS.defaultPingPongOptions conn $ \socket -> do
         wake <- newTVarIO (Just ReadRequested)
         transient <- newTBQueueIO 100
         let entry = FanInSocket uid cid wake transient socket
         atomically $ modifyTVar' runtime.sockets (Map.insert sid entry)
-        peerClosed <- newTVarIO False
+        inbox <- newInbox
         let requestRead = atomically $ modifyTVar' wake (Just . fromMaybe ReadRequested)
-            handleClientMessage message = case message of
-              FanInAckFullSync -> run (handleFanInClientMessage sid message)
-              FanInAck _ -> do
-                requestedAt <- getMonotonicTime
-                (startedAt, finishedAt) <- modifyMVar state $ \current -> do
-                  startedAt <- getMonotonicTime
-                  (updated, ()) <- runFanIn opts env runtime current (handleFanInClientMessage sid message)
-                  finishedAt <- getMonotonicTime
-                  pure (updated, (startedAt, finishedAt))
-                Prom.observe fanInAckLockWait (startedAt - requestedAt)
-                Prom.observe fanInAckProcessing (finishedAt - startedAt)
-            readMessages = do
-              received <- try @WS.ConnectionException (WS.receiveData socket)
-              case received of
-                Left _ -> atomically (writeTVar peerClosed True)
-                Right incomingBytes -> case A.eitherDecode @FanInClientMessage incomingBytes of
-                  Left _ -> WS.sendCloseCode socket 1008 ("Invalid fan-in message" :: Text) >> throwIO (Wai.mkError status400 "invalid-fan-in-message" "Invalid fan-in message")
-                  Right message -> do
-                    -- Commit before receiving the next frame, including Close.
-                    -- A close handshake therefore cannot overtake an ack.
-                    handleClientMessage message
-                    requestRead
-                    readMessages
+            handleAckBatch first = do
+              requestedAt <- getMonotonicTime
+              (startedAt, finishedAt, batchSize) <- modifyMVar state $ \current -> do
+                startedAt <- getMonotonicTime
+                -- Include ACKs that arrived while we were waiting for the lock.
+                acks <- atomically (takeAckBatch opts._optsFanInAckBatchSize inbox first)
+                (updated, ()) <- runFanIn opts env runtime current (acknowledgeFanInBatch sid acks)
+                finishedAt <- getMonotonicTime
+                pure (updated, (startedAt, finishedAt, NE.length acks))
+              Prom.observe fanInAckLockWait (startedAt - requestedAt)
+              Prom.observe fanInAckProcessing (finishedAt - startedAt)
+              Prom.observe fanInAckBatchMessages (fromIntegral batchSize)
+            receiveMessages = do
+              received <- try @WS.ConnectionException (receiveClientInput socket)
+              case either (const (Left PeerDisconnected)) id received of
+                Left end -> atomically (finishInbox inbox end)
+                Right message -> atomically (writeMessage inbox message) >> receiveMessages
+            processMessages = do
+              next <- atomically (readInput inbox)
+              case next of
+                Right message -> do
+                  case message of
+                    FanInAck ack -> handleAckBatch ack
+                    FanInAckFullSync -> run (handleFanInClientMessage sid FanInAckFullSync)
+                  requestRead
+                  processMessages
+                Left end -> pure end
             sendBatch readRequest = do
               requestedAt <- getMonotonicTime
               (startedAt, events) <- modifyMVar state $ \current -> do
@@ -210,7 +235,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                   ephemeral = Forward <$> readTBQueue transient
               command <-
                 atomically $
-                  (readTVar peerClosed >>= check >> pure PeerClosed)
+                  (PeerClosed <$ waitForEnd inbox)
                     `orElse` (if preferTransient then ephemeral `orElse` backlog else backlog `orElse` ephemeral)
               case command of
                 PeerClosed -> pure ()
@@ -219,9 +244,21 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                   event <- run (deliverFanInTransient sid push)
                   for_ event (WS.sendBinaryData socket . A.encode)
                   sendMessages False
-        -- Wait for the reader to commit every acknowledgement preceding Close.
-        -- Exceptions still cancel both workers and the bracket closes the socket.
-        result <- try @SomeException (concurrently_ readMessages (sendMessages False))
+            sendUntilClosed =
+              sendMessages False `catch` \(err :: WS.ConnectionException) -> do
+                -- A write racing with peer shutdown must let queued ACKs finish.
+                closed <- atomically ((True <$ waitForEnd inbox) `orElse` pure False)
+                unless closed (throwIO err)
+        result <- try @SomeException $ do
+          (_, (end, ())) <- concurrently receiveMessages (concurrently processMessages sendUntilClosed)
+          -- Finish earlier ACKs and stop sending events before replying to Close.
+          case end of
+            PeerDisconnected -> pure ()
+            PeerClose closeMessage -> do
+              sentClose <- readIORef (WS.connectionSentClose socket)
+              unless sentClose (WS.send socket closeMessage)
+            InvalidClientMessage ->
+              WS.sendCloseCode socket 1008 ("Invalid fan-in message" :: Text) >> throwIO (Wai.mkError status400 "invalid-fan-in-message" "Invalid fan-in message")
         case result of
           Right () -> pure ()
           Left _ -> Log.debug env.logg (Log.msg (Log.val "Fan-in WebSocket closed") . Log.field "user" (idToText uid))
@@ -250,7 +287,7 @@ fanInAckLockWait :: Prom.Histogram
 fanInAckLockWait =
   Prom.unsafeRegister $
     Prom.histogram
-      (Prom.Info "wire_cannon_fan_in_ack_lock_wait_seconds" "Time a successfully handled notification ACK waits to acquire the session lock")
+      (Prom.Info "wire_cannon_fan_in_ack_lock_wait_seconds" "Time a successfully handled notification ACK batch waits to acquire the session lock")
       fanInLatencyBuckets
 
 {-# NOINLINE fanInAckProcessing #-}
@@ -258,8 +295,16 @@ fanInAckProcessing :: Prom.Histogram
 fanInAckProcessing =
   Prom.unsafeRegister $
     Prom.histogram
-      (Prom.Info "wire_cannon_fan_in_ack_processing_seconds" "Time to handle a successful notification ACK under the session lock, including any PostgreSQL writes")
+      (Prom.Info "wire_cannon_fan_in_ack_processing_seconds" "Time to handle a successful notification ACK batch under the session lock, including any PostgreSQL writes")
       fanInLatencyBuckets
+
+{-# NOINLINE fanInAckBatchMessages #-}
+fanInAckBatchMessages :: Prom.Histogram
+fanInAckBatchMessages =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info "wire_cannon_fan_in_ack_batch_messages" "Number of WebSocket ACK messages in each successfully handled batch")
+      [1, 2, 4, 8, 16, 32, 64, 100]
 
 {-# NOINLINE fanInWebSocketWrite #-}
 fanInWebSocketWrite :: Prom.Histogram

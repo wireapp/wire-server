@@ -250,6 +250,16 @@ The percentile is `null` when there are no samples or p95 falls above the
 largest finite bucket. The timings require a Cannon image with the corresponding
 ACK histograms. Missing histograms produce `null` timing values.
 
+Cannon's `fanInAckBatchSize` defaults to `1`. For the server-side batching
+comparison, keep workers on immediate single ACKs and set
+`cannon.config.fanInAckBatchSize` to `32` in the Helm values. Cannon reads the
+setting on startup. Both settings use the same socket reader and bounded
+queue. Cannon processes ACKs already queued when it acquires the session
+lock, up to the configured size, with no batching timer. Compare
+`ack_batching` in the diagnostics for completed batches, ACK frames processed,
+and mean frames per batch. With batching enabled, `lock_wait` and
+`processing` each record one sample per completed batch.
+
 `cannon.log` contains the available log lines in the metrics snapshot window.
 When a metrics snapshot is missing, the wrapper uses the pod status timestamps
 if both are available. A restart in the same pod also triggers collection of

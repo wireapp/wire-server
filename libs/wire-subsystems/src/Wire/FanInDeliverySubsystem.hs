@@ -21,10 +21,12 @@
 module Wire.FanInDeliverySubsystem where
 
 import Data.Id
+import Data.List.NonEmpty (NonEmpty)
 import Data.Range
 import Data.UUID (UUID)
 import Imports
 import Polysemy
+import Wire.API.Event.WebSocketProtocol (AckData)
 import Wire.API.Notification.FanIn
 
 data FanInDeliverySubsystem m a where
@@ -40,6 +42,8 @@ data FanInDeliverySubsystem m a where
   -- | Validate delivery tags; persist only contiguous acknowledged prefixes per
   -- stream. Full-sync acknowledgements reinitialize the session's cursors.
   HandleFanInClientMessage :: FanInSessionId -> FanInClientMessage -> FanInDeliverySubsystem m ()
+  -- | Apply ordinary ACKs received on one socket, preserving gaps per stream.
+  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty AckData -> FanInDeliverySubsystem m ()
   -- | Wake persistent sessions or forward transient payloads as appropriate.
   NotifyFanInSessions :: FanInCannonRequest -> FanInDeliverySubsystem m ()
   DeliverFanInTransient :: FanInSessionId -> FanInPush -> FanInDeliverySubsystem m (Maybe FanInServerMessage)

@@ -22,6 +22,7 @@ import Data.Metrics.Test (pathsConsistencyCheck)
 import Data.Metrics.Types (treeLookup)
 import Imports
 import Test.Cannon.Dict qualified as D
+import Test.Cannon.FanInInbox qualified as FanInInbox
 import Test.Cannon.Options qualified as Options
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -44,5 +45,6 @@ main =
           treeLookup paths ["events"] @?= Just "/events"
           treeLookup paths ["await"] @?= Just "/await",
         Options.tests,
+        FanInInbox.tests,
         D.tests
       ]

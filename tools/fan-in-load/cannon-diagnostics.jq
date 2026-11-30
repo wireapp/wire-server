@@ -11,6 +11,20 @@ def counter_delta($before; $after):
   if $before != null and $after != null and $after >= $before
   then $after - $before else null end;
 
+def ack_batching($before; $after; $comparable):
+  "wire_cannon_fan_in_ack_batch_messages" as $name |
+  (if $comparable then
+    counter_delta(counter($before; $name + "_count"); counter($after; $name + "_count"))
+   else null end) as $batches |
+  (if $comparable then
+    counter_delta(counter($before; $name + "_sum"); counter($after; $name + "_sum"))
+   else null end) as $frames |
+  {
+    batches: $batches,
+    ack_frames: $frames,
+    mean_frames_per_batch: (if $batches > 0 and $frames != null then $frames / $batches else null end)
+  };
+
 def histogram_buckets($text; $name):
   [
     $text | split("\n")[] | select(startswith($name + "_bucket{")) |
@@ -85,6 +99,7 @@ def histogram_delta($before; $after; $name; $comparable):
     refresh_cursors: histogram_delta($before_prom; $after_prom; "wire_cannon_fan_in_ack_refresh_cursors_seconds"; $comparable),
     persist: histogram_delta($before_prom; $after_prom; "wire_cannon_fan_in_ack_persist_seconds"; $comparable)
   },
+  ack_batching: ack_batching($before_prom; $after_prom; $comparable),
   read_refresh_timings: {
     total: histogram_delta($before_prom; $after_prom; "wire_cannon_fan_in_read_refresh_seconds"; $comparable),
     membership: histogram_delta($before_prom; $after_prom; "wire_cannon_fan_in_read_refresh_membership_seconds"; $comparable),
