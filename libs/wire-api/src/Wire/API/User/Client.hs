@@ -103,6 +103,7 @@ import Deriving.Swagger
   )
 import Imports
 import Wire.API.MLS.CipherSuite
+import Wire.API.MLS.KeyRotation (MLSKeyRotation)
 import Wire.API.Routes.MultiVerb
 import Wire.API.Routes.Version
 import Wire.API.Routes.Versioned
@@ -874,11 +875,25 @@ data UpdateClient = UpdateClient
     updateClientLabel :: Maybe Text,
     -- | see haddocks for 'ClientCapability'
     updateClientCapabilities :: Maybe ClientCapabilityList,
-    updateClientMLSPublicKeys :: MLSPublicKeys
+    updateClientMLSPublicKeys :: MLSPublicKeys,
+    -- | Proofs allowing 'updateClientMLSPublicKeys' to replace registered
+    -- keys, see "Wire.API.MLS.KeyRotation"
+    updateClientMLSKeyRotations :: Map SignatureSchemeTag MLSKeyRotation
   }
   deriving stock (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform UpdateClient)
   deriving (FromJSON, ToJSON, Swagger.ToSchema) via Schema UpdateClient
+
+-- | Rotations are left out: they need key packages signed with the generated
+-- keys.
+instance Arbitrary UpdateClient where
+  arbitrary =
+    UpdateClient
+      <$> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> pure mempty
 
 defUpdateClient :: UpdateClient
 defUpdateClient =
@@ -887,7 +902,8 @@ defUpdateClient =
       updateClientLastKey = Nothing,
       updateClientLabel = Nothing,
       updateClientCapabilities = Nothing,
-      updateClientMLSPublicKeys = mempty
+      updateClientMLSPublicKeys = mempty,
+      updateClientMLSKeyRotations = mempty
     }
 
 updateClientSchema :: Maybe Version -> ValueSchema NamedSwaggerDoc UpdateClient
@@ -923,6 +939,25 @@ updateClientSchema mVersion =
               (capabilitiesSchema mVersion)
           )
       <*> updateClientMLSPublicKeys .= mlsPublicKeysFieldSchema
+      <*> updateClientMLSKeyRotations .= rotations
+  where
+    -- only in the versions served by the "update-client" route, and only
+    -- serialised when non-empty
+    rotations :: ObjectSchema SwaggerDoc (Map SignatureSchemeTag MLSKeyRotation)
+    rotations = case mVersion of
+      Just _ -> pure mempty
+      Nothing ->
+        fromMaybe mempty
+          <$> (\m -> m <$ guard (not (Map.null m)))
+            .= maybe_
+              ( optFieldWithDocModifier
+                  "mls_key_rotations"
+                  ( description
+                      ?~ "Mapping from signature scheme to a proof of possession of the registered and the new key. \
+                         \Required to replace a registered key with the one given in mls_public_keys."
+                  )
+                  (map_ schema)
+              )
 
 instance ToSchema UpdateClient where
   schema = updateClientSchema Nothing
