@@ -1,0 +1,1 @@
+Refactor federation domain config store into subsystem and store with better separation of concerns.
