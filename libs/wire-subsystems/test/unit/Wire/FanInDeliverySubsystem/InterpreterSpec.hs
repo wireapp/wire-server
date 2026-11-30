@@ -47,6 +47,9 @@ import Wire.FanInNotificationStore
 data Scope = U UserId | C UserId ClientId | T TeamId | E GroupId Epoch | L UserId | R Domain UserId
   deriving stock (Eq, Ord, Show)
 
+data Lookup = ClientLookup | TeamLookup | ConnectionLookup | EpochLookup | CursorLookup
+  deriving stock (Eq, Show)
+
 data Model = Model
   { rows :: Map Scope [FanInNotification],
     heads :: Map Scope NotificationId,
@@ -55,7 +58,8 @@ data Model = Model
     clients :: [ClientId],
     teams :: [TeamId],
     connections :: [Qualified UserId],
-    epochs :: Map ClientId [FanInEpochRef]
+    epochs :: Map ClientId [FanInEpochRef],
+    lookups :: [Lookup]
   }
 
 type TestEffects = '[FanInDeliverySubsystem, State FanInDeliveryState, FanInDeliveryAccess, FanInNotificationStore, FanInAckStore, FanInEpochMembershipStore, Error FanInDeliveryError, State Model, Embed IO]
@@ -91,12 +95,17 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
       _ <- readFanInSession sid (unsafeRange 100)
+      modify @Model (\m -> m {lookups = []})
       handleFanInClientMessage sid (FanInAck (AckData 2 False))
       cursorBefore <- gets @Model (Map.lookup (FanInUserAck uid cid) . acks)
+      blockedLookups <- gets @Model lookups
       handleFanInClientMessage sid (FanInAck (AckData 1 False))
       cursorAfter <- gets @Model (Map.lookup (FanInUserAck uid cid) . acks)
-      pure (cursorBefore, cursorAfter)
-    snd <$> result `shouldBe` Right (Just (nid 1), Just (nid 3))
+      committedLookups <- gets @Model lookups
+      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      duplicateLookups <- gets @Model lookups
+      pure (cursorBefore, cursorAfter, blockedLookups, committedLookups, duplicateLookups)
+    snd <$> result `shouldBe` Right (Just (nid 1), Just (nid 3), [], [ClientLookup], [ClientLookup])
   it "replays unacknowledged events after a reconnect" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
@@ -202,6 +211,22 @@ spec = describe "Fan-in delivery" $ do
     snd <$> result `shouldBe` Right ([nid 2], [])
     Map.lookup (FanInTeamAck uid cid tid) model.acks `shouldBe` Just (nid 0)
 
+  it "advances authorized streams and replays revoked deliveries if access returns before the next read" $ do
+    let tid = Id UUID.nil
+    (model, result) <- runScenario initial {teams = [tid]} $ do
+      sid <- openFanInSession uid (Just cid)
+      addRows (U uid) [2]
+      addRows (T tid) [3]
+      sent <- readFanInSession sid (unsafeRange 100)
+      modify @Model (\m -> m {teams = []})
+      handleFanInClientMessage sid (FanInAck (AckData 2 True))
+      modify @Model (\m -> m {teams = [tid]})
+      replay <- readFanInSession sid (unsafeRange 100)
+      pure (eventIds sent, eventIds replay)
+    snd <$> result `shouldBe` Right ([nid 2, nid 3], [nid 3])
+    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
+    Map.lookup (FanInTeamAck uid cid tid) model.acks `shouldBe` Just (nid 0)
+
   it "reads retained epoch streams and advances only the owning client's epoch cursor" $ do
     let gid = GroupId "group"
         epoch = Epoch 7
@@ -210,9 +235,11 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (E gid epoch) [2, 3]
       received <- readFanInSession sid (unsafeRange 100)
+      modify @Model (\m -> m {lookups = []})
       handleFanInClientMessage sid (FanInAck (AckData 2 True))
-      pure (eventIds received)
-    snd <$> result `shouldBe` Right [nid 2, nid 3]
+      ackLookups <- gets @Model (reverse . lookups)
+      pure (eventIds received, ackLookups)
+    snd <$> result `shouldBe` Right ([nid 2, nid 3], [ClientLookup, EpochLookup])
     Map.lookup (FanInEpochAck uid cid gid epoch) model.acks `shouldBe` Just (nid 3)
     Map.lookup (FanInEpochAck uid (ClientId 2) gid epoch) model.acks `shouldBe` Nothing
   it "reads local and remote connection streams, then drops blocked connections" $ do
@@ -259,20 +286,20 @@ runScenario model = runM . runState model . runError . fakeEpochs . fakeAcks . f
 
 fakeAccess :: (Member (State Model) r) => InterpreterFor FanInDeliveryAccess r
 fakeAccess = interpret $ \case
-  GetFanInClientIds _ -> gets @Model clients
-  GetFanInTeamIds _ -> gets @Model teams
-  GetFanInAcceptedConnections _ -> gets @Model connections
+  GetFanInClientIds _ -> recordLookup ClientLookup >> gets @Model clients
+  GetFanInTeamIds _ -> recordLookup TeamLookup >> gets @Model teams
+  GetFanInAcceptedConnections _ -> recordLookup ConnectionLookup >> gets @Model connections
   NotifyFanInSockets _ -> pure ()
 
 fakeEpochs :: (Member (State Model) r) => InterpreterFor FanInEpochMembershipStore r
 fakeEpochs = interpret $ \case
-  GetFanInEpochsForClient _ client -> gets @Model (Map.findWithDefault [] client . epochs)
+  GetFanInEpochsForClient _ client -> recordLookup EpochLookup >> gets @Model (Map.findWithDefault [] client . epochs)
   _ -> error "Delivery unexpectedly wrote epoch membership"
 
 fakeAcks :: (Member (State Model) r) => InterpreterFor FanInAckStore r
 fakeAcks = interpret $ \case
-  GetFanInAck key -> gets @Model (Map.lookup key . acks)
-  HasFanInEmptyCursor value -> gets @Model (elem value . markers)
+  GetFanInAck key -> recordLookup CursorLookup >> gets @Model (Map.lookup key . acks)
+  HasFanInEmptyCursor value -> recordLookup CursorLookup >> gets @Model (elem value . markers)
   CreateFanInEmptyCursor -> modify @Model (\m -> m {markers = nid 0 : m.markers}) >> pure (nid 0)
   InitializeFanInAck key value -> do
     modify @Model (\m -> m {acks = Map.insertWith (\_ old -> old) key value m.acks})
@@ -302,18 +329,21 @@ fakeNotifications = interpret $ \case
   GetFanInRemoteConnectionNotificationPage d u n size -> page (R d u) n size
   _ -> error "Delivery unexpectedly appended a notification"
   where
-    lastFor key = gets @Model (Map.lookup key . heads)
-    has key value = gets @Model (\m -> any ((== value) . fanInNotificationId) (Map.findWithDefault [] key m.rows))
+    lastFor key = recordLookup CursorLookup >> gets @Model (Map.lookup key . heads)
+    has key value = recordLookup CursorLookup >> gets @Model (\m -> any ((== value) . fanInNotificationId) (Map.findWithDefault [] key m.rows))
     page key cursor size = do
       notifications <- gets @Model (filter (\n -> maybe True (< n.fanInNotificationId) cursor) . Map.findWithDefault [] key . rows)
       let limit = fromIntegral (fromRange size)
       pure $ FanInNotificationPage (take limit notifications) (length notifications > limit)
 
+recordLookup :: (Member (State Model) r) => Lookup -> Sem r ()
+recordLookup lookupType = modify @Model (\m -> m {lookups = lookupType : m.lookups})
+
 addRows :: (Member (State Model) r) => Scope -> [Word32] -> Sem r ()
 addRows key values = modify @Model $ \m -> m {rows = Map.insertWith (flip (<>)) key (map notification values) m.rows, heads = Map.insertWith max key (nid (maximum values)) m.heads}
 
 initial :: Model
-initial = Model (Map.singleton (U uid) [notification 1]) (Map.singleton (U uid) (nid 1)) [] Map.empty [cid] [] [] Map.empty
+initial = Model (Map.singleton (U uid) [notification 1]) (Map.singleton (U uid) (nid 1)) [] Map.empty [cid] [] [] Map.empty []
 
 uid :: UserId
 uid = Id UUID.nil

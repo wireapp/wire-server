@@ -235,18 +235,16 @@ replacements and when either counter sample is missing or the counter decreased.
 `ack_timings` in the same file summarizes the notification ACK path in Cannon.
 Each timing includes a sample count, a mean in seconds, and the upper edge of
 the p95 histogram bucket. `lock_wait` and `processing` measure successful ACK
-handling. `refresh` measures each completed session refresh, including
-ownership, membership, and retained cursor checks. `persist` measures each
-completed pass that finds and advances contiguous acknowledged cursor prefixes,
-including passes with zero writes. The two phases run within `processing`
-and can have different sample counts.
+handling. `refresh` and `refresh_membership` measure access checks for streams
+whose cursors can advance. ACKs that cannot advance a cursor skip those checks.
+`persist` measures the pass that writes cursor advances and removes their
+acknowledged deliveries from the pending set.
 
-`ack_timings.refresh_membership` and `ack_timings.refresh_cursors` break down
-ACK refresh. `read_refresh_timings` reports the same breakdown for backlog reads,
-along with total read refresh time. Membership covers client ownership and
-authorized team, connection, and epoch lookups. Cursors covers loading stream
-heads, initializing cursors where needed, and checking retention. These
-histograms each count completed phases.
+`read_refresh_timings` breaks down backlog read refresh by phase. Membership
+covers client ownership and authorized team, connection, and epoch lookups.
+Cursors covers loading stream heads, initializing cursors where needed, and
+checking retention. Older Cannon images also report cursor checks under
+`ack_timings.refresh_cursors`.
 
 The percentile is `null` when there are no samples or p95 falls above the
 largest finite bucket. The timings require a Cannon image with the corresponding

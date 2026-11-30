@@ -118,14 +118,7 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
           for_ state.ackKeys $ \ackKey -> advanceFanInAck ackKey boundary
           pure (key, state {cursor = Just boundary})
         save sid session {streams = Map.fromList states, pending = Map.empty, missed = False, missedReported = False, synchronized = False}
-      FanInAck ack -> do
-        session <- observeDuration fanInAckRefresh (refresh localDomain (Just ackRefreshMetrics) original)
-        when (ack.deliveryTag == 0 || ack.deliveryTag >= session.nextTag) $ throw FanInInvalidDeliveryTag
-        -- Old/duplicate tags are harmless; future tags are never accepted.
-        unless session.missed $ do
-          let marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag == ack.deliveryTag || (ack.multiple && tag <= ack.deliveryTag)}) session.pending
-          remaining <- observeDuration fanInAckPersist (foldM (commitPrefix session.streams) marked (Map.keys session.streams))
-          save sid session {pending = remaining}
+      FanInAck ack -> acknowledge localDomain sid original ack
   DeliverFanInTransient sid push -> do
     session <- findSession sid >>= refresh localDomain Nothing
     -- Recheck current membership for transient events too. These events do not
@@ -173,16 +166,16 @@ registerFanInDeliveryMetrics = do
   void (evaluate fanInReadRefresh)
   void (evaluate fanInAckRefresh)
   void (evaluate fanInAckPersist)
-  for_ [readRefreshMetrics, ackRefreshMetrics] $ \metrics -> do
-    void (evaluate metrics.membershipDuration)
-    void (evaluate metrics.cursorDuration)
+  void (evaluate fanInAckMembership)
+  void (evaluate readRefreshMetrics.membershipDuration)
+  void (evaluate readRefreshMetrics.cursorDuration)
 
 {-# NOINLINE fanInAckRefresh #-}
 fanInAckRefresh :: Prom.Histogram
 fanInAckRefresh =
   Prom.unsafeRegister $
     Prom.histogram
-      (Prom.Info "wire_cannon_fan_in_ack_refresh_seconds" "Time to refresh session ownership and stream membership when handling a notification ACK")
+      (Prom.Info "wire_cannon_fan_in_ack_refresh_seconds" "Time to recheck access to streams with an acknowledged prefix ready for persistence")
       fanInLatencyBuckets
 
 {-# NOINLINE fanInAckPersist #-}
@@ -190,7 +183,7 @@ fanInAckPersist :: Prom.Histogram
 fanInAckPersist =
   Prom.unsafeRegister $
     Prom.histogram
-      (Prom.Info "wire_cannon_fan_in_ack_persist_seconds" "Time to find and persist contiguous acknowledged prefixes across the session streams")
+      (Prom.Info "wire_cannon_fan_in_ack_persist_seconds" "Time to persist contiguous acknowledged prefixes for authorized streams")
       fanInLatencyBuckets
 
 data RefreshMetrics = RefreshMetrics
@@ -200,26 +193,26 @@ data RefreshMetrics = RefreshMetrics
 
 {-# NOINLINE readRefreshMetrics #-}
 readRefreshMetrics :: RefreshMetrics
-readRefreshMetrics = refreshMetrics "wire_cannon_fan_in_read_refresh"
-
-{-# NOINLINE ackRefreshMetrics #-}
-ackRefreshMetrics :: RefreshMetrics
-ackRefreshMetrics = refreshMetrics "wire_cannon_fan_in_ack_refresh"
-
-refreshMetrics :: Text -> RefreshMetrics
-refreshMetrics prefix =
+readRefreshMetrics =
   RefreshMetrics
-    { membershipDuration =
-        Prom.unsafeRegister $
-          Prom.histogram
-            (Prom.Info (prefix <> "_membership_seconds") "Time to resolve client ownership and authorized team, connection, and epoch memberships during session refresh")
-            fanInLatencyBuckets,
+    { membershipDuration = membershipMetric "wire_cannon_fan_in_read_refresh_membership_seconds",
       cursorDuration =
         Prom.unsafeRegister $
           Prom.histogram
-            (Prom.Info (prefix <> "_cursors_seconds") "Time to load stream heads, initialize cursors, and check cursor retention during session refresh")
+            (Prom.Info "wire_cannon_fan_in_read_refresh_cursors_seconds" "Time to load stream heads, initialize cursors, and check cursor retention during session refresh")
             fanInLatencyBuckets
     }
+
+{-# NOINLINE fanInAckMembership #-}
+fanInAckMembership :: Prom.Histogram
+fanInAckMembership = membershipMetric "wire_cannon_fan_in_ack_refresh_membership_seconds"
+
+membershipMetric :: Text -> Prom.Histogram
+membershipMetric name =
+  Prom.unsafeRegister $
+    Prom.histogram
+      (Prom.Info name "Time to resolve client ownership and membership for the relevant fan-in streams")
+      fanInLatencyBuckets
 
 findSession :: (DeliveryConstraints r) => FanInSessionId -> Sem r Session
 findSession sid = gets (Map.lookup sid) >>= maybe (throw FanInUnknownSession) pure
@@ -229,20 +222,20 @@ save sid session = modify (Map.insert sid session)
 
 refresh :: (DeliveryConstraints r) => Domain -> Maybe RefreshMetrics -> Session -> Sem r Session
 refresh localDomain metrics session = do
-  authorized <- maybe id (observeDuration . (.membershipDuration)) metrics (authorizedStreams localDomain session)
+  authorized <- maybe id (observeDuration . (.membershipDuration)) metrics (authorizedStreams localDomain Nothing session)
   maybe id (observeDuration . (.cursorDuration)) metrics (refreshCursors session authorized)
 
 -- Deduplicate shared streams when no client was selected. Deliver each event
 -- once, with acknowledgements advancing all eligible clients' durable cursors.
-authorizedStreams :: (DeliveryConstraints r) => Domain -> Session -> Sem r (Map Stream [FanInAckKey])
-authorizedStreams localDomain session = do
+authorizedStreams :: (DeliveryConstraints r) => Domain -> Maybe (Set Stream) -> Session -> Sem r (Map Stream [FanInAckKey])
+authorizedStreams localDomain selected session = do
   registered <- getFanInClientIds session.userId
   clients <- case session.clientId of
     Just cid -> if cid `elem` registered then pure [cid] else throw FanInClientNotOwned
     Nothing -> pure registered
-  teams <- getFanInTeamIds session.userId
-  connections <- getFanInAcceptedConnections session.userId
-  epochs <- fmap concat $ for clients $ \cid -> do
+  teams <- if needs isTeam then getFanInTeamIds session.userId else pure []
+  connections <- if needs isConnection then getFanInAcceptedConnections session.userId else pure []
+  epochs <- fmap concat $ for (if needs isEpoch then clients else []) $ \cid -> do
     refs <- getFanInEpochsForClient session.userId cid
     pure [(EpochStream ref.fanInEpochRefGroupId ref.fanInEpochRefEpoch, [FanInEpochAck session.userId cid ref.fanInEpochRefGroupId ref.fanInEpochRefEpoch]) | ref <- refs]
   let uid = session.userId
@@ -252,7 +245,17 @@ authorizedStreams localDomain session = do
           <> [(TeamStream tid, [FanInTeamAck uid cid tid | cid <- clients]) | tid <- teams]
           <> epochs
           <> [(if domain == localDomain then LocalStream connected else RemoteStream domain connected, [if domain == localDomain then FanInLocalConnectionAck uid connected else FanInRemoteConnectionAck uid domain connected]) | Qualified connected domain <- connections]
-  pure (Map.fromListWith (<>) scopes)
+      authorized = Map.fromListWith (<>) scopes
+  pure (maybe authorized (Map.restrictKeys authorized) selected)
+  where
+    needs matches = maybe True (any matches) selected
+    isTeam TeamStream {} = True
+    isTeam _ = False
+    isConnection LocalStream {} = True
+    isConnection RemoteStream {} = True
+    isConnection _ = False
+    isEpoch EpochStream {} = True
+    isEpoch _ = False
 
 refreshCursors :: (DeliveryConstraints r) => Session -> Map Stream [FanInAckKey] -> Sem r Session
 refreshCursors session authorized = do
@@ -315,16 +318,37 @@ emit key (session, events) notification = do
       pending = Map.insert tag (Pending key notification.fanInNotificationId False) session.pending
   pure (session {pending, nextTag = tag + 1}, events <> [event])
 
--- Persist only the contiguous acknowledged prefix within each stream, even
--- when tags from independent streams are interleaved or acked out of order.
-commitPrefix :: (DeliveryConstraints r) => Map Stream StreamState -> Map Word64 Pending -> Stream -> Sem r (Map Word64 Pending)
-commitPrefix states entries key = do
-  let prefix = takeWhile (\(_, p) -> p.acknowledged) [(tag, p) | (tag, p) <- Map.toAscList entries, p.stream == key]
-  case reverse prefix of
-    [] -> pure entries
-    (_, latest) : _ -> do
-      for_ (Map.lookup key states) $ \state -> for_ state.ackKeys $ \ackKey -> advanceFanInAck ackKey latest.notificationId
-      pure $ foldr (Map.delete . fst) entries prefix
+acknowledge :: (DeliveryConstraints r) => Domain -> FanInSessionId -> Session -> AckData -> Sem r ()
+acknowledge localDomain sid session ack = do
+  when (ack.deliveryTag == 0 || ack.deliveryTag >= session.nextTag) $ throw FanInInvalidDeliveryTag
+  unless session.missed $ do
+    let marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag == ack.deliveryTag || (ack.multiple && tag <= ack.deliveryTag)}) session.pending
+        byStream = Map.foldrWithKey (\tag entry -> Map.insertWith (<>) entry.stream [(tag, entry)]) Map.empty marked
+        -- Tags are in ascending order within each stream. A later ACK can
+        -- mark a delivery without advancing its cursor past an earlier gap.
+        prefixes = Map.mapMaybe (NE.nonEmpty . takeWhile (\(_, entry) -> entry.acknowledged)) byStream
+    if Map.null prefixes
+      then save sid session {pending = marked}
+      else do
+        authorized <-
+          observeDuration fanInAckRefresh $
+            observeDuration fanInAckMembership $
+              authorizedStreams localDomain (Just (Map.keysSet prefixes)) session
+        let stillAuthorized key = case (Map.lookup key session.streams, Map.lookup key authorized) of
+              (Just original, Just current) -> Set.fromList original.ackKeys == Set.fromList current
+              _ -> False
+            (valid, invalid) = Map.partitionWithKey (\key _ -> stillAuthorized key) prefixes
+            revoked = Map.keysSet invalid
+        remaining <- observeDuration fanInAckPersist (foldM (commitPrefix authorized) marked (Map.toList valid))
+        -- A changed set of ACK keys invalidates every delivery for that
+        -- stream. If access returns, read again from the durable cursor.
+        save sid session {streams = Map.withoutKeys session.streams revoked, pending = Map.filter (\entry -> Set.notMember entry.stream revoked) remaining}
+
+commitPrefix :: (Member FanInAckStore r) => Map Stream [FanInAckKey] -> Map Word64 Pending -> (Stream, NE.NonEmpty (Word64, Pending)) -> Sem r (Map Word64 Pending)
+commitPrefix authorized entries (key, prefix) = do
+  let (_, latest) = NE.last prefix
+  for_ (Map.findWithDefault [] key authorized) $ \ackKey -> advanceFanInAck ackKey latest.notificationId
+  pure (foldr (Map.delete . fst) entries prefix)
 
 lastId :: (Member FanInNotificationStore r) => Stream -> Sem r (Maybe NotificationId)
 lastId = \case
