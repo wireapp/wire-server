@@ -37,6 +37,7 @@ import Data.Qualified
 import Data.Set ((\\))
 import Data.Set qualified as Set
 import Data.Time.Clock
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Imports hiding ((\\))
 import Polysemy
 import Polysemy.Error
@@ -46,6 +47,11 @@ import System.Logger.Message
 import Wire.API.Federation.API
 import Wire.API.Federation.API.Brig as FederatedBrig
 import Wire.API.Federation.Error
+import Wire.API.MLS.CipherSuite
+import Wire.API.MLS.Credential (mkClientIdentity)
+import Wire.API.MLS.KeyPackage (KeyPackageData (..), kpRef)
+import Wire.API.MLS.KeyRotation
+import Wire.API.MLS.Serialisation (RawMLS (..))
 import Wire.API.Push.V2 qualified as V2
 import Wire.API.Team.LegalHold
 import Wire.API.Team.LegalHold.Internal
@@ -69,6 +75,8 @@ import Wire.EmailSubsystem qualified as Email
 import Wire.Events as Events
 import Wire.FederationAPIAccess
 import Wire.GalleyAPIAccess as GalleyAPIAccess
+import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem, validateKeyPackageLifetime)
+import Wire.MlsKeyPackageSubsystem qualified as Mls
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
 import Wire.Sem.Logger qualified as Log
@@ -79,7 +87,8 @@ import Wire.Util
 
 data ClientSubsystemConfig = ClientSubsystemConfig
   { userMaxPermClients :: Int,
-    consumableNotificationsEnabled :: Bool
+    consumableNotificationsEnabled :: Bool,
+    keyPackageMaximumLifetime :: Maybe NominalDiffTime
   }
 
 runClientSubsystem ::
@@ -96,7 +105,8 @@ runClientSubsystem ::
     Member DeleteQueue r,
     Member (Input ClientSubsystemConfig) r,
     Member (Error FederationError) r,
-    Member (Concurrency 'Unsafe) r
+    Member (Concurrency 'Unsafe) r,
+    Member MlsKeyPackageSubsystem r
   ) =>
   InterpreterFor AuthenticationSubsystem (UserSubsystem ': r) ->
   InterpreterFor UserSubsystem r ->
@@ -418,6 +428,9 @@ publishLegalHoldClientRequested targetUser (LegalHoldClientRequest _requester la
 updateClient ::
   ( Member NotificationSubsystem r,
     Member ClientStore r,
+    Member MlsKeyPackageSubsystem r,
+    Member Now.Now r,
+    Member (Input (Local ())) r,
     Member (Error ClientError) r,
     Member (Input ClientSubsystemConfig) r
   ) =>
@@ -426,8 +439,12 @@ updateClient ::
   Data.UpdateClient ->
   Sem r ()
 updateClient uid cid req = do
-  conf <- input
+  conf <- input @ClientSubsystemConfig
   client <- ClientStore.lookupClient uid cid >>= maybe (throw ClientNotFound) pure
+  -- validate all key rotations, and apply them before writing anything else,
+  -- so that a rotation lost to a concurrent one leaves the client unchanged
+  rotations <- validateKeyRotations conf.keyPackageMaximumLifetime uid client req
+  traverse_ (rotateMLSKey uid cid) rotations
   for_ req.updateClientLabel $ ClientStore.updateLabel uid cid . Just
   for_ req.updateClientCapabilities $ \caps -> do
     if client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList
@@ -442,10 +459,96 @@ updateClient uid cid req = do
       prekeys = lk ++ req.updateClientPrekeys
   unless (all checkPrekeyBundle prekeys) $ throw (ClientDataError MalformedPrekeys)
   ClientStore.updatePrekeys uid cid prekeys
-  mErr <- ClientStore.addMLSPublicKeys uid cid (Map.assocs req.updateClientMLSPublicKeys)
+  -- keys which are already registered are accepted, so that requests can be retried
+  let newKeys =
+        Map.differenceWith
+          (\key registered -> key <$ guard (key /= registered))
+          (req.updateClientMLSPublicKeys `Map.difference` req.updateClientMLSKeyRotations)
+          client.clientMLSPublicKeys
+  mErr <- ClientStore.addMLSPublicKeys uid cid (Map.assocs newKeys)
   case mErr of
     Just DuplicateMLSPublicKey -> throw (ClientDataError MLSPublicKeyDuplicate)
     Nothing -> pure ()
+
+-- | A validated rotation of the MLS signature key of a client.
+data ValidatedKeyRotation = ValidatedKeyRotation
+  { scheme :: SignatureSchemeTag,
+    registeredKey :: ByteString,
+    newKey :: ByteString,
+    cipherSuite :: CipherSuiteTag,
+    keyPackage :: KeyPackageData
+  }
+
+validateKeyRotations ::
+  ( Member Now.Now r,
+    Member (Input (Local ())) r,
+    Member (Error ClientError) r
+  ) =>
+  Maybe NominalDiffTime ->
+  UserId ->
+  Client ->
+  Data.UpdateClient ->
+  Sem r [ValidatedKeyRotation]
+validateKeyRotations maxLifetime uid client req = do
+  quid <- tUntagged <$> qualifyLocal uid
+  now <- utcTimeToPOSIXSeconds <$> Now.get
+  let identity = mkClientIdentity quid client.clientId
+      rotationError = throw . ClientDataError . MLSKeyRotationError
+  for (Map.assocs req.updateClientMLSKeyRotations) $ \(scheme, rotation) -> do
+    newKey <-
+      maybe (rotationError "The new key of a key rotation is missing from mls_public_keys") pure $
+        Map.lookup scheme req.updateClientMLSPublicKeys
+    registeredKey <-
+      maybe (rotationError "No key is registered for the signature scheme of a key rotation") pure $
+        Map.lookup scheme client.clientMLSPublicKeys
+    (cipherSuite, lifetime) <-
+      either (rotationError . keyRotationErrorText) pure $
+        validateKeyRotationKeyPackage identity scheme newKey rotation
+    either rotationError pure $
+      validateKeyPackageLifetime now maxLifetime lifetime
+    -- On a retry, the new key is already registered, and the signature, made
+    -- with the replaced key, cannot be checked anymore. Skipping it is safe:
+    -- the key package is still checked to be signed with the new key, which
+    -- is then the registered one.
+    unless (registeredKey == newKey) $
+      either (rotationError . keyRotationErrorText) pure $
+        verifyKeyRotationSignature cipherSuite registeredKey rotation
+    pure
+      ValidatedKeyRotation
+        { scheme,
+          registeredKey,
+          newKey,
+          cipherSuite,
+          keyPackage = KeyPackageData rotation.keyPackage.raw
+        }
+
+rotateMLSKey ::
+  ( Member ClientStore r,
+    Member MlsKeyPackageSubsystem r,
+    Member (Error ClientError) r
+  ) =>
+  UserId ->
+  ClientId ->
+  ValidatedKeyRotation ->
+  Sem r ()
+rotateMLSKey uid cid rotation = do
+  replaced <-
+    if rotation.registeredKey == rotation.newKey
+      then pure False
+      else
+        ClientStore.replaceMLSPublicKey uid cid rotation.scheme rotation.registeredKey rotation.newKey >>= \case
+          Right () -> pure True
+          -- a concurrent identical request replaced the key
+          Left current | current == Just rotation.newKey -> pure False
+          Left _ ->
+            throw . ClientDataError $
+              MLSKeyRotationError "The registered key changed concurrently"
+  -- The key package is only stored by the request replacing the key: on a
+  -- retry, it might have been claimed already. If it is lost (e.g. on a
+  -- failure right after the replacement), the client uploads new ones.
+  when replaced $
+    Mls.insertMlsKeyPackages uid cid [(kpRef rotation.cipherSuite rotation.keyPackage, rotation.cipherSuite, rotation.keyPackage)]
+  Mls.deleteMlsKeyPackagesNotSignedBy uid cid rotation.scheme rotation.newKey
 
 ---------------------------------------------------------------------------------------
 -- Prekeys

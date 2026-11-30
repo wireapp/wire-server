@@ -489,7 +489,8 @@ defaultClientSubsystemConfig :: ClientSubsystemConfig
 defaultClientSubsystemConfig =
   ClientSubsystemConfig
     { userMaxPermClients = 7,
-      consumableNotificationsEnabled = False
+      consumableNotificationsEnabled = False,
+      keyPackageMaximumLifetime = Nothing
     }
 
 inputEffectsInterpreters ::

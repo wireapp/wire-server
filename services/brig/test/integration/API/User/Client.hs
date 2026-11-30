@@ -1282,8 +1282,13 @@ testMLSPublicKeyUpdate brig = do
   putClient brig uid c.clientId keys !!! const 200 === statusCode
   c' <- responseJsonError =<< getClient brig uid c.clientId <!! const 200 === statusCode
   liftIO $ clientMLSPublicKeys c' @?= keys
-  -- adding the key again should fail
-  putClient brig uid c.clientId keys !!! const 400 === statusCode
+  -- adding the same key again is accepted, so that requests can be retried
+  putClient brig uid c.clientId keys !!! const 200 === statusCode
+  -- replacing the key without a rotation should fail
+  let otherKeys = Map.fromList [(Ed25519, "Z29vZGJ5ZSB3b3JsZA==")]
+  putClient brig uid c.clientId otherKeys !!! const 400 === statusCode
+  c'' <- responseJsonError =<< getClient brig uid c.clientId <!! const 200 === statusCode
+  liftIO $ clientMLSPublicKeys c'' @?= keys
 
 testMissingClient :: Brig -> Http ()
 testMissingClient brig = do

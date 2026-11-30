@@ -27,6 +27,7 @@ module Wire.API.MLS.KeyPackage
     keyPackageIdentity,
     kpRef,
     kpRef',
+    rawKeyPackageSchema,
     KeyPackageTBS (..),
     KeyPackageRef (..),
     sanIdentity,

@@ -54,5 +54,16 @@ data ClientStore m a where
   -- MLS
   AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
+  -- | Replace the MLS public key of a client if it is the expected one.
+  -- Otherwise, returns the key which is registered.
+  ReplaceMLSPublicKey ::
+    UserId ->
+    ClientId ->
+    SignatureSchemeTag ->
+    -- | expected key
+    ByteString ->
+    -- | new key
+    ByteString ->
+    ClientStore m (Either (Maybe ByteString) ())
 
 makeSem ''ClientStore

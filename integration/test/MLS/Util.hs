@@ -30,7 +30,11 @@ import Control.Monad.Codensity
 import Control.Monad.Cont
 import Control.Monad.Reader
 import Control.Monad.Trans.Maybe
+import Crypto.Error (throwCryptoErrorIO)
+import qualified Crypto.PubKey.Ed25519 as Ed25519
 import qualified Data.Aeson as Aeson
+import Data.Bits (shiftR, (.|.))
+import qualified Data.ByteArray as BA
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64 as Base64
 import qualified Data.ByteString.Char8 as B8
@@ -1240,3 +1244,77 @@ withMLSStateReset :: App a -> App a
 withMLSStateReset f = do
   mlsState <- getMLSState
   f <* modifyMLSState (const mlsState)
+
+-- | The fields of an update-client request rotating the MLS signature key of
+-- a client.
+data MLSKeyRotation = MLSKeyRotation
+  { publicKeys :: Value,
+    rotations :: Value,
+    keyPackageRef :: String
+  }
+
+-- | Generate a new signature key for a client, and a rotation to it signed
+-- with its current key. Only Ed25519 is supported.
+rotateMLSKey :: (HasCallStack) => Ciphersuite -> ClientIdentity -> App MLSKeyRotation
+rotateMLSKey suite cid = do
+  currentKey <- mlsSigningKey suite cid
+  rotateMLSKeySignedWith suite cid currentKey
+
+-- | Like 'rotateMLSKey', but sign the rotation with the given key.
+rotateMLSKeySignedWith :: (HasCallStack) => Ciphersuite -> ClientIdentity -> Ed25519.SecretKey -> App MLSKeyRotation
+rotateMLSKeySignedWith suite cid signingKey = do
+  let scheme = csSignatureScheme suite
+  scheme `shouldMatch` "ed25519"
+  -- without a keystore for the scheme, mls-test-cli initialises a new one,
+  -- with a new key
+  gs <- getClientGroupState cid
+  setClientGroupState cid gs {keystore = Map.delete scheme gs.keystore}
+  (kp, ref) <- generateKeyPackage cid suite
+  newKey <- mlscli Nothing suite cid ["public-key"] Nothing
+  let signature =
+        Ed25519.sign signingKey (Ed25519.toPublic signingKey) $
+          mlsSignContent (B8.pack "KeyRotation") kp
+      b64 = T.decodeUtf8 . Base64.encode
+  pure
+    MLSKeyRotation
+      { publicKeys = object [scheme .= b64 newKey],
+        rotations =
+          object
+            [ scheme
+                .= object
+                  [ "key_package" .= b64 kp,
+                    "signature" .= b64 (BA.convert signature)
+                  ]
+            ],
+        keyPackageRef = ref
+      }
+
+-- | The current Ed25519 signature key of a client, read from its mls-test-cli
+-- keystore, where the key pair is the first item of the "self" entry.
+mlsSigningKey :: (HasCallStack) => Ciphersuite -> ClientIdentity -> App Ed25519.SecretKey
+mlsSigningKey suite cid = do
+  gs <- getClientGroupState cid
+  store <-
+    maybe (assertFailure "no keystore for the ciphersuite") pure $
+      Map.lookup (csSignatureScheme suite) gs.keystore
+  storeJSON :: Value <- either assertFailure pure (Aeson.eitherDecodeStrict store)
+  -- "c2VsZg==" is "self" in base64
+  privateKey <- storeJSON %. "c2VsZg==.0.private" & asList >>= traverse asInt
+  liftIO . throwCryptoErrorIO . Ed25519.secretKey $ BS.pack (map fromIntegral privateKey)
+
+-- | The content signed by SignWithLabel, as defined by RFC 9420.
+mlsSignContent :: ByteString -> ByteString -> ByteString
+mlsSignContent sigLabel content =
+  mlsOpaque (B8.pack "MLS 1.0 " <> sigLabel) <> mlsOpaque content
+  where
+    mlsOpaque bs = mlsVarInt (BS.length bs) <> bs
+    mlsVarInt n
+      | n < 0x40 = BS.pack [fromIntegral n]
+      | n < 0x4000 = BS.pack [0x40 .|. fromIntegral (n `shiftR` 8), fromIntegral n]
+      | otherwise =
+          BS.pack
+            [ 0x80 .|. fromIntegral (n `shiftR` 24),
+              fromIntegral (n `shiftR` 16),
+              fromIntegral (n `shiftR` 8),
+              fromIntegral n
+            ]

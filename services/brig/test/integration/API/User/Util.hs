@@ -209,7 +209,7 @@ putClient brig uid c keys =
     brig
       . paths ["clients", toByteString' c]
       . zUser uid
-      . json (UpdateClient [] Nothing Nothing Nothing keys)
+      . json (UpdateClient [] Nothing Nothing Nothing keys mempty)
 
 getClientCapabilities :: Brig -> UserId -> ClientId -> (MonadHttp m) => m ResponseLBS
 getClientCapabilities brig u c =

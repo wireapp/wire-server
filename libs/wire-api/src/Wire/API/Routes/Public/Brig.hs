@@ -1051,6 +1051,8 @@ type UserClientAPI =
                :> From 'V8
                :> CanThrow 'MalformedPrekeys
                :> CanThrow 'MLSDuplicatePublicKey
+               :> CanThrow 'MLSProtocolError
+               :> CanThrow 'MLSNotEnabled
                :> ZUser
                :> "clients"
                :> CaptureClientId "client"
