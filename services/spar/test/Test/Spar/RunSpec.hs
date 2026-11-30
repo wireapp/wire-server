@@ -60,6 +60,7 @@ spec = describe "rejectScimStoreMigration" $ do
           nonce = CassandraStorage,
           connections = CassandraStorage,
           sessions = CassandraStorage,
+          oauthAuthCode = CassandraStorage,
           scimTokens = tokens,
           scimExternalIds = externalIds
         }
