@@ -64,7 +64,8 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)import Wire.Reporter (Reporter)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
+import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
 import Wire.RpcException
@@ -172,7 +173,8 @@ runSparToIO ctx =
           error $
             fromMaybe "unreachable" $
               migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimUserMeta" MigrationToPostgresql
-        PostgresqlStorage -> interpretScimUserMetaStoreToPostgres   in runFinal
+        PostgresqlStorage -> interpretScimUserMetaStoreToPostgres
+   in runFinal
         . embedToFinal @IO
         . nowToIO
         . randomToIO
