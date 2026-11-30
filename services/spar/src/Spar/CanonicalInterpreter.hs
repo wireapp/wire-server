@@ -66,7 +66,6 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -135,18 +134,14 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx =
-  -- MigrationToPostgresql is rejected for the SCIM stores at startup
-  -- ('Spar.Run.rejectScimStoreMigration'); the branches below are a fallback.
   let scimTokenStoreInterpreter =
-        case (sparCtxOpts ctx).postgresMigration.scimTokens of
-          CassandraStorage -> scimTokenStoreToCassandra
-          MigrationToPostgresql -> interpretScimTokenStoreToPostgres
-          PostgresqlStorage -> interpretScimTokenStoreToPostgres
+        case ctx.sparCtxScimStoreBackends.tokens of
+          ScimStoreCassandra -> scimTokenStoreToCassandra
+          ScimStorePostgres -> interpretScimTokenStoreToPostgres
       scimExternalIdsStoreInterpreter =
-        case (sparCtxOpts ctx).postgresMigration.scimExternalIds of
-          CassandraStorage -> scimExternalIdStoreToCassandra
-          MigrationToPostgresql -> interpretScimExternalIdStoreToPostgres
-          PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
+        case ctx.sparCtxScimStoreBackends.externalIds of
+          ScimStoreCassandra -> scimExternalIdStoreToCassandra
+          ScimStorePostgres -> interpretScimExternalIdStoreToPostgres
    in runFinal
         . embedToFinal @IO
         . nowToIO
