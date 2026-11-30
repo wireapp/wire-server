@@ -7,7 +7,7 @@
   "conversation_sizes": [2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32],
   "shards": 2,
   "run": {
-    "ack_multiple": true,
+    "ack_multiple": false,
     "brig": "http://127.0.0.1:18082",
     "gundeck": "http://127.0.0.1:18084",
     "cannon": "http://127.0.0.1:18085",
