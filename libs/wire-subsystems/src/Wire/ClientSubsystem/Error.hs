@@ -33,6 +33,8 @@ data ClientDataError
   | ClientMissingAuth
   | MalformedPrekeys
   | MLSPublicKeyDuplicate
+  | MLSKeyRotationInvalid
+  | MLSKeyRotationConflict
   | MLSNotEnabled
   | KeyPackageDecodingError
   | InvalidKeyPackageRef
@@ -80,6 +82,8 @@ clientDataErrorToHttpError = \case
   ClientMissingAuth -> StdError (errorToWai @'E.MissingAuth)
   MalformedPrekeys -> StdError (errorToWai @'E.MalformedPrekeys)
   MLSPublicKeyDuplicate -> StdError (errorToWai @'E.MLSDuplicatePublicKey)
+  MLSKeyRotationInvalid -> StdError (errorToWai @'E.MLSInvalidKeyRotation)
+  MLSKeyRotationConflict -> StdError (errorToWai @'E.MLSKeyRotationConflict)
   KeyPackageDecodingError -> StdError (errorToWai @'E.KeyPackageDecodingError)
   InvalidKeyPackageRef -> StdError (errorToWai @'E.InvalidKeyPackageRef)
   MLSNotEnabled -> StdError (errorToWai @'E.MLSNotEnabled)

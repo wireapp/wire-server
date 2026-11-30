@@ -20,12 +20,16 @@ module Wire.ClientSubsystem.Interpreter
     ClientError (..),
     ClientDataError (..),
     ClientSubsystemConfig (..),
+    KeyRotationRefusal (..),
+    KeyRotationCheck (..),
+    checkMLSKeyRotationProof,
   )
 where
 
 import Control.Monad
 import Data.Bifunctor
 import Data.ByteString.Conversion
+import Data.ByteString.Lazy qualified as LBS
 import Data.Default
 import Data.Domain
 import Data.Id
@@ -46,6 +50,9 @@ import System.Logger.Message
 import Wire.API.Federation.API
 import Wire.API.Federation.API.Brig as FederatedBrig
 import Wire.API.Federation.Error
+import Wire.API.MLS.CipherSuite (SignatureSchemeTag, csSignatureScheme, signatureSchemeName)
+import Wire.API.MLS.Credential (ClientIdentity, mkClientIdentity)
+import Wire.API.MLS.KeyRotation
 import Wire.API.Push.V2 qualified as V2
 import Wire.API.Team.LegalHold
 import Wire.API.Team.LegalHold.Internal
@@ -58,7 +65,7 @@ import Wire.API.UserMap
 import Wire.AuthenticationSubsystem (AuthenticationSubsystem)
 import Wire.AuthenticationSubsystem qualified as Authentication
 import Wire.AuthenticationSubsystem.Error
-import Wire.ClientStore (ClientStore, DuplicateMLSPublicKey (..))
+import Wire.ClientStore (ClientStore, DuplicateMLSPublicKey (..), MLSPublicKeyChange (..))
 import Wire.ClientStore qualified as ClientStore
 import Wire.ClientSubsystem (ClientSubsystem (..), ReAuthPolicy (..))
 import Wire.ClientSubsystem.Error
@@ -69,6 +76,7 @@ import Wire.EmailSubsystem qualified as Email
 import Wire.Events as Events
 import Wire.FederationAPIAccess
 import Wire.GalleyAPIAccess as GalleyAPIAccess
+import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem, deleteMlsKeyPackagesNotSignedWith)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
 import Wire.Sem.Logger qualified as Log
@@ -96,7 +104,8 @@ runClientSubsystem ::
     Member DeleteQueue r,
     Member (Input ClientSubsystemConfig) r,
     Member (Error FederationError) r,
-    Member (Concurrency 'Unsafe) r
+    Member (Concurrency 'Unsafe) r,
+    Member MlsKeyPackageSubsystem r
   ) =>
   InterpreterFor AuthenticationSubsystem (UserSubsystem ': r) ->
   InterpreterFor UserSubsystem r ->
@@ -419,33 +428,182 @@ updateClient ::
   ( Member NotificationSubsystem r,
     Member ClientStore r,
     Member (Error ClientError) r,
-    Member (Input ClientSubsystemConfig) r
+    Member (Input ClientSubsystemConfig) r,
+    Member (Input (Local ())) r,
+    Member TinyLog r,
+    Member MlsKeyPackageSubsystem r
   ) =>
   UserId ->
   ClientId ->
   Data.UpdateClient ->
   Sem r ()
 updateClient uid cid req = do
-  conf <- input
+  conf <- input @ClientSubsystemConfig
   client <- ClientStore.lookupClient uid cid >>= maybe (throw ClientNotFound) pure
-  for_ req.updateClientLabel $ ClientStore.updateLabel uid cid . Just
-  for_ req.updateClientCapabilities $ \caps -> do
-    if client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList
-      then do
-        -- first set up the notification queues then save the data is more robust than the other way around
-        let addedCapabilities = caps.fromClientCapabilityList \\ client.clientCapabilities.fromClientCapabilityList
-        when (conf.consumableNotificationsEnabled && ClientSupportsConsumableNotifications `Set.member` addedCapabilities) $ do
-          setupConsumableNotifications uid cid
-        ClientStore.updateCapabilities uid cid . Just $ caps
-      else throw ClientCapabilitiesCannotBeRemoved
+  -- Check the whole request before writing anything, so that it is never
+  -- partially applied by a refusal. The update is idempotent, so that a client
+  -- can retry it after an infrastructure failure, which can interrupt the
+  -- writes, or leave the outcome of the key changes unknown to the client.
+  luid <- qualifyLocal uid
+  rotations <-
+    Map.traverseWithKey
+      (checkMLSKeyRotation luid cid req.updateClientMLSPublicKeys)
+      req.updateClientMLSKeyRotations
+  addedKeys <- fmap catMaybes . for (Map.assocs (req.updateClientMLSPublicKeys `Map.difference` rotations)) $ \(scheme, new) ->
+    ClientStore.lookupMLSPublicKey uid cid scheme >>= \case
+      Nothing -> pure (Just (scheme, new))
+      Just current
+        -- already registered, e.g. by an earlier attempt of this update
+        | LBS.toStrict current == new -> pure Nothing
+        | otherwise -> throw (ClientDataError MLSPublicKeyDuplicate)
   let lk = maybeToList (unpackLastPrekey <$> req.updateClientLastKey)
       prekeys = lk ++ req.updateClientPrekeys
   unless (all checkPrekeyBundle prekeys) $ throw (ClientDataError MalformedPrekeys)
+  for_ req.updateClientCapabilities $ \caps -> do
+    unless (client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList) $
+      throw ClientCapabilitiesCannotBeRemoved
+    -- Set up the notification queues first: this is harmless if the update
+    -- fails afterwards, and the capability is only stored below.
+    let addedCapabilities = caps.fromClientCapabilityList \\ client.clientCapabilities.fromClientCapabilityList
+    when (conf.consumableNotificationsEnabled && ClientSupportsConsumableNotifications `Set.member` addedCapabilities) $
+      setupConsumableNotifications uid cid
+  -- All key changes are applied atomically, each on the condition that the
+  -- key is still the one checked above: a concurrent change makes them all
+  -- fail.
+  let changes =
+        [MLSPublicKeyChange {scheme, expected = Just old, new} | (scheme, RotateKey old new) <- Map.assocs rotations]
+          <> [MLSPublicKeyChange {scheme, expected = Nothing, new} | (scheme, new) <- addedKeys]
+  applied <- ClientStore.setMLSPublicKeys uid cid changes
+  unless applied $ do
+    Log.info $
+      logClient uid cid
+        . msg (val "MLS public keys of the client changed concurrently, update refused")
+    -- Without a key replaced (rotations already applied produce no change),
+    -- only a key added concurrently can make it fail.
+    throw . ClientDataError $
+      if all (isNothing . (.expected)) changes then MLSPublicKeyDuplicate else MLSKeyRotationConflict
+  for_ (Map.assocs rotations) $ \(scheme, rotation) -> do
+    Log.info $
+      logClient uid cid
+        . field "signature_scheme" (signatureSchemeName scheme)
+        . msg
+          ( val $ case rotation of
+              RotateKey {} -> "MLS public key of the client rotated"
+              KeyAlreadyRotated {} -> "MLS public key of the client already rotated"
+          )
+    -- Key packages signed with a replaced key would be rejected when used.
+    -- They are deleted right away, before the label, capabilities and prekeys
+    -- are written, and again on a retry, as those signed with the new key are
+    -- kept. If the key was replaced again in the meantime, they are left to
+    -- that rotation.
+    current <- ClientStore.lookupMLSPublicKey uid cid scheme
+    when (fmap LBS.toStrict current == Just (rotationKey rotation)) $
+      for_ (filter ((== scheme) . csSignatureScheme) [minBound ..]) $ \suite ->
+        deleteMlsKeyPackagesNotSignedWith uid cid suite (rotationKey rotation)
+  for_ req.updateClientCapabilities $ ClientStore.updateCapabilities uid cid . Just
+  for_ req.updateClientLabel $ ClientStore.updateLabel uid cid . Just
   ClientStore.updatePrekeys uid cid prekeys
-  mErr <- ClientStore.addMLSPublicKeys uid cid (Map.assocs req.updateClientMLSPublicKeys)
-  case mErr of
-    Just DuplicateMLSPublicKey -> throw (ClientDataError MLSPublicKeyDuplicate)
-    Nothing -> pure ()
+
+logClient :: UserId -> ClientId -> Msg -> Msg
+logClient uid cid =
+  field "user" (idToText uid)
+    . field "client" (clientToText cid)
+
+-- | Why a proof of possession for a key rotation was refused. The client only
+-- gets a generic error; the reason is logged.
+data KeyRotationRefusal
+  = -- | no key given in mls_public_keys for the signature scheme of the proof
+    KeyRotationMissingKey
+  | KeyRotationInvalid MLSKeyRotationError
+  | -- | the key package is for another signature scheme
+    KeyRotationSchemeMismatch
+  | -- | the key package is signed with another key than the one given
+    KeyRotationKeyMismatch
+  | KeyRotationNoRegisteredKey
+  deriving stock (Eq, Show)
+
+-- | What a valid proof of possession of the registered and the new key
+-- allows.
+data KeyRotationCheck
+  = -- | replace the registered (first) key with the new (second) one
+    RotateKey ByteString ByteString
+  | -- | the new key is already registered: an earlier attempt of the update
+    -- applied the rotation
+    KeyAlreadyRotated ByteString
+  deriving stock (Eq, Show)
+
+rotationKey :: KeyRotationCheck -> ByteString
+rotationKey = \case
+  RotateKey _ new -> new
+  KeyAlreadyRotated new -> new
+
+-- | Check a proof of possession allowing the key given in mls_public_keys
+-- for a signature scheme to replace the registered key.
+--
+-- When the new key is already registered, the proof of possession of the old
+-- key cannot be checked anymore, and is not needed: nothing changes.
+checkMLSKeyRotationProof ::
+  ClientIdentity ->
+  MLSPublicKeys ->
+  SignatureSchemeTag ->
+  -- | registered key
+  Maybe ByteString ->
+  MLSKeyRotation ->
+  Either KeyRotationRefusal KeyRotationCheck
+checkMLSKeyRotationProof identity keys scheme registered rotation = do
+  new <- maybe (Left KeyRotationMissingKey) Right (Map.lookup scheme keys)
+  (cs, kpKey) <- first KeyRotationInvalid $ validateKeyRotationKeyPackage identity rotation.keyPackage
+  unless (csSignatureScheme cs == scheme) $ Left KeyRotationSchemeMismatch
+  unless (kpKey == new) $ Left KeyRotationKeyMismatch
+  case registered of
+    Nothing -> Left KeyRotationNoRegisteredKey
+    Just old
+      | old == new -> pure (KeyAlreadyRotated new)
+      | otherwise -> do
+          first KeyRotationInvalid $ verifyKeyRotationSignature cs identity old new rotation.signature
+          pure (RotateKey old new)
+
+-- | A short description of a refusal: the details of an invalid key package
+-- come from the request, and are not logged.
+refusalReason :: KeyRotationRefusal -> Text
+refusalReason = \case
+  KeyRotationMissingKey -> "no new key in mls_public_keys"
+  KeyRotationInvalid (KeyRotationInvalidKeyPackage _) -> "invalid key package"
+  KeyRotationInvalid KeyRotationNotX509 -> "not an x509 credential"
+  -- not reached: a rotation to the registered key is already applied
+  KeyRotationInvalid KeyRotationSameKey -> "new key is the registered key"
+  KeyRotationInvalid KeyRotationInvalidSignature -> "invalid signature"
+  KeyRotationSchemeMismatch -> "key package for another signature scheme"
+  KeyRotationKeyMismatch -> "key package signed with another key"
+  KeyRotationNoRegisteredKey -> "no registered key"
+
+-- | Check the proof of possession (see "Wire.API.MLS.KeyRotation") allowing
+-- the key given for a signature scheme to replace the registered one, and
+-- return the registered and the new key.
+checkMLSKeyRotation ::
+  ( Member ClientStore r,
+    Member (Error ClientError) r,
+    Member TinyLog r
+  ) =>
+  Local UserId ->
+  ClientId ->
+  MLSPublicKeys ->
+  SignatureSchemeTag ->
+  MLSKeyRotation ->
+  Sem r KeyRotationCheck
+checkMLSKeyRotation luid cid keys scheme rotation = do
+  let identity = mkClientIdentity (tUntagged luid) cid
+  registered <- ClientStore.lookupMLSPublicKey (tUnqualified luid) cid scheme
+  either refuse pure $
+    checkMLSKeyRotationProof identity keys scheme (LBS.toStrict <$> registered) rotation
+  where
+    refuse reason = do
+      Log.info $
+        logClient (tUnqualified luid) cid
+          . field "signature_scheme" (signatureSchemeName scheme)
+          . field "reason" (refusalReason reason)
+          . msg (val "MLS key rotation refused")
+      throw (ClientDataError MLSKeyRotationInvalid)
 
 ---------------------------------------------------------------------------------------
 -- Prekeys

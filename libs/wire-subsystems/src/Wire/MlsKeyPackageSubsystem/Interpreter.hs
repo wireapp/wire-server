@@ -33,7 +33,7 @@ import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.LeafNode
 import Wire.API.MLS.Serialisation
 import Wire.MlsKeyPackageStore qualified as Store
-import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), validateKeyPackageLifetime)
+import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), signedWith, validateKeyPackageLifetime)
 
 -- FUTUREWORK: This should not depend on IO as this forces all unit-tests into IO as well.
 interpretMlsKeyPackageSubsystem :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r, Member Resource r) => Maybe NominalDiffTime -> C.MVar () -> InterpreterFor MlsKeyPackageSubsystem r
@@ -45,6 +45,7 @@ interpretMlsKeyPackageSubsystem configuredLifetime lock = interpret $ \case
   CountMlsKeyPackages u c s -> countMlsKeyPackages configuredLifetime u c s
   DeleteMlsKeyPackages u c s rs -> deleteMlsKeyPackages u c s rs
   DeleteAllMlsKeyPackages u c ss -> deleteAllMlsKeyPackages u c ss
+  DeleteMlsKeyPackagesNotSignedWith u c s key -> deleteMlsKeyPackagesNotSignedWith u c s key
 
 insertMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
 insertMlsKeyPackages u c ps = Store.insertKeyPackages u c ps
@@ -130,6 +131,12 @@ deleteMlsKeyPackages u c s rs = Store.deleteKeyPackages u c s rs
 
 deleteAllMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [CipherSuiteTag] -> Sem r ()
 deleteAllMlsKeyPackages u c ss = Store.deleteAllKeyPackages u c ss
+
+deleteMlsKeyPackagesNotSignedWith :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> CipherSuiteTag -> ByteString -> Sem r ()
+deleteMlsKeyPackagesNotSignedWith u c s key = do
+  rows <- Store.lookupKeyPackages u c s
+  let stale = [ref | (ref, packageData) <- rows, not (signedWith key packageData)]
+  unless (null stale) $ Store.deleteKeyPackages u c s stale
 
 -- | Fetch all unclaimed non-expired key packages for a given client and delete
 -- from the database those that have expired.

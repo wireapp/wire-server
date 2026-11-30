@@ -25,6 +25,7 @@ import Cassandra as C hiding (Client)
 import Cassandra qualified as C
 import Cassandra.Settings as C hiding (Client)
 import Control.Error (atMay)
+import Control.Monad.Catch qualified as Catch
 import Control.Monad.Random (randomRIO)
 import Data.ByteString.Conversion (toByteString)
 import Data.ByteString.Lazy qualified as LBS
@@ -46,7 +47,7 @@ import Wire.API.User.Auth
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
-import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..))
+import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..), MLSPublicKeyChange (..), changeApplied)
 import Wire.ClientStore.DynamoDB
 import Wire.Sem.Logger qualified as Log
 import Wire.Sem.Metrics (Metrics)
@@ -85,8 +86,8 @@ interpretClientStoreCassandra env =
       UpdatePrekeys uid cid prekeys -> runCasClient $ updatePrekeysImpl uid cid prekeys
       ClaimPrekey uid cid -> claimPrekeyImpl uid cid
       -- MLS
-      AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
+      SetMLSPublicKeys uid cid changes -> setMLSPublicKeysImpl uid cid changes
 
 runCasClient :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => C.Client a -> Sem r a
 runCasClient action = do
@@ -301,6 +302,44 @@ addMLSPublicKey u c ss pk = do
           throw DuplicateMLSPublicKey
     _ -> pure ()
 
+-- | One conditional batch: the keys of a user are in a single partition, so
+-- the changes are applied atomically, all or none, and concurrent changes
+-- cannot both succeed.
+setMLSPublicKeysImpl ::
+  (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) =>
+  UserId ->
+  ClientId ->
+  [MLSPublicKeyChange] ->
+  Sem r Bool
+setMLSPublicKeysImpl _ _ [] = pure True
+setMLSPublicKeysImpl u c changes = runCasClient $ do
+  outcome <- Catch.tryJust (\e -> e <$ guard (lwtOutcomeUnknown e)) $ case changes of
+    -- a single change, as when registering the key of a client, needs no batch
+    [change] -> case change.expected of
+      Nothing -> trans (prepared insertMLSPublicKeysQuery) (lwt (insertParams change))
+      Just old -> trans (prepared updateMLSPublicKeyQuery) (lwt (updateParams change old))
+    _ -> transBatch LocalQuorum LocalSerialConsistency (map statement changes)
+  case outcome of
+    Right (row : _) -> pure $ C.fromRow 0 row == Right (Just True)
+    Right [] -> pure False
+    -- The write may or may not have been applied: a serial read of the keys
+    -- tells whether it was (the changes are atomic). Otherwise, it may still
+    -- be pending, or have been superseded, so the error is rethrown: as the
+    -- update is idempotent, the client can retry it.
+    Left e -> do
+      applied <- fmap and . for changes $ \change ->
+        changeApplied change
+          <$> ((LBS.toStrict . fromBlob . runIdentity) <$$> query1 selectMLSPublicKey (paramsSerial (u, c, change.scheme)))
+      if applied then pure True else Catch.throwM e
+  where
+    blob = Blob . LBS.fromStrict
+    lwt p = (params LocalQuorum p) {serialConsistency = Just LocalSerialConsistency}
+    insertParams change = (u, c, change.scheme, blob change.new)
+    updateParams change old = (blob change.new, u, c, change.scheme, blob old)
+    statement change = case change.expected of
+      Nothing -> BatchQuery insertMLSPublicKeysQuery (insertParams change)
+      Just old -> BatchQuery updateMLSPublicKeyQuery (updateParams change old)
+
 -------------------------------------------------------------------------------
 -- Queries
 
@@ -361,8 +400,16 @@ selectMLSPublicKeys = "SELECT sig_scheme, key from mls_public_keys where user = 
 selectMLSPublicKeysByUser :: PrepQuery R (Identity UserId) (ClientId, SignatureSchemeTag, Blob)
 selectMLSPublicKeysByUser = "SELECT client, sig_scheme, key from mls_public_keys where user = ?"
 
+updateMLSPublicKeyQuery :: QueryString W (Blob, UserId, ClientId, SignatureSchemeTag, Blob) Row
+updateMLSPublicKeyQuery =
+  "UPDATE mls_public_keys SET key = ? \
+  \WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?"
+
 insertMLSPublicKeys :: PrepQuery W (UserId, ClientId, SignatureSchemeTag, Blob) Row
-insertMLSPublicKeys =
+insertMLSPublicKeys = prepared insertMLSPublicKeysQuery
+
+insertMLSPublicKeysQuery :: QueryString W (UserId, ClientId, SignatureSchemeTag, Blob) Row
+insertMLSPublicKeysQuery =
   "INSERT INTO mls_public_keys (user, client, sig_scheme, key) \
   \VALUES (?, ?, ?, ?) IF NOT EXISTS"
 

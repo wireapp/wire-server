@@ -29,6 +29,19 @@ import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
 
+-- | A conditional change of the key of a signature scheme.
+data MLSPublicKeyChange = MLSPublicKeyChange
+  { scheme :: SignatureSchemeTag,
+    -- | the current key, 'Nothing' if there is none
+    expected :: Maybe ByteString,
+    new :: ByteString
+  }
+  deriving stock (Eq, Show)
+
+-- | Whether a change is applied, given the current key of its scheme.
+changeApplied :: MLSPublicKeyChange -> Maybe ByteString -> Bool
+changeApplied change current = current == Just change.new
+
 data DuplicateMLSPublicKey = DuplicateMLSPublicKey
 
 data ClientStore m a where
@@ -52,7 +65,10 @@ data ClientStore m a where
   UpdatePrekeys :: UserId -> ClientId -> [UncheckedPrekeyBundle] -> ClientStore m ()
   ClaimPrekey :: UserId -> ClientId -> ClientStore m (Maybe ClientPrekey)
   -- MLS
-  AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
+  -- | Set the keys of several signature schemes atomically, each only if its
+  -- current key is still the expected one ('Nothing' for no key). Returns
+  -- whether the keys were set: either all of them are, or none.
+  SetMLSPublicKeys :: UserId -> ClientId -> [MLSPublicKeyChange] -> ClientStore m Bool
 
 makeSem ''ClientStore
