@@ -58,6 +58,26 @@ cannon_status() {
         ]}'
 }
 
+sample_cannon_cpu() {
+    local output=$1
+    kube get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/$namespace/pods/cannon-0" --request-timeout=5s |
+        jq -ce '
+            . as $sample |
+            .containers[]? | select(.name == "cannon") |
+            .usage.cpu | select(type == "string") as $cpu |
+            select(($sample.timestamp | type) == "string" and ($sample.window | type) == "string") |
+            {
+                timestamp: $sample.timestamp,
+                window: $sample.window,
+                cpu: $cpu,
+                millicores: (
+                    $cpu | capture("^(?<value>[0-9]+(?:\\.[0-9]+)?)(?<unit>[num]?)$") |
+                    (.value | tonumber) / ({"n": 1000000, "u": 1000, "m": 1, "": 0.001}[.unit])
+                ) // null
+            }
+        ' >> "$output"
+}
+
 snapshot_time() {
     local epoch
     [[ -f $1 ]] || return 1
@@ -121,6 +141,7 @@ collect_cannon_diagnostics() {
         --argjson log_ok "$log_ok" --argjson previous_ok "$previous_ok" \
         --rawfile before_prom "$before_prom" --rawfile after_prom "$after_prom" \
         --rawfile current "$current" --rawfile previous "$previous" \
+        --slurpfile cpu_samples "$dir/cannon.cpu.jsonl" \
         > "$dir/cannon.diagnostics.json"
 }
 
@@ -231,6 +252,9 @@ POD
 fi
 
 last_progress=
+cpu_samples="$stage/cannon.cpu.jsonl"
+: > "$cpu_samples"
+next_cpu_sample=$SECONDS
 while :; do
     # The script inside single quotes runs in the driver pod.
     # shellcheck disable=SC2016
@@ -240,17 +264,26 @@ while :; do
         else echo "waiting for workload"; fi')
     if [[ $update =~ ^exit=([0-9]+)$ ]]; then
         result=${BASH_REMATCH[1]}
+        sample_cannon_cpu "$cpu_samples" 2>>"$stage/cannon.cpu.stderr" || true
         break
     fi
     if [[ $update != "$last_progress" ]]; then
         printf '%s\n' "$update" >&2
         last_progress=$update
     fi
+    if (( SECONDS >= next_cpu_sample )); then
+        sample_cannon_cpu "$cpu_samples" 2>>"$stage/cannon.cpu.stderr" || true
+        next_cpu_sample=$((SECONDS + 15))
+    fi
     sleep 5
 done
 
 mkdir "$stage/collected"
 kube exec "$pod" -- tar -cf - -C /work/results . | tar -xf - -C "$stage/collected"
+mv -- "$cpu_samples" "$stage/collected/"
+if [[ -s $stage/cannon.cpu.stderr ]]; then
+    mv -- "$stage/cannon.cpu.stderr" "$stage/collected/"
+fi
 if ! cannon_status > "$stage/collected/cannon.after.json"; then
     rm -f "$stage/collected/cannon.after.json"
     echo "Cannon status at collection was unavailable." >&2

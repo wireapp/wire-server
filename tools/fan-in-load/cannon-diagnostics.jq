@@ -25,6 +25,19 @@ def ack_batching($before; $after; $comparable):
     mean_frames_per_batch: (if $batches > 0 and $frames != null then $frames / $batches else null end)
   };
 
+def cpu_usage($samples; $from; $to):
+  [
+    $samples[] |
+    select($from != "" and $to != "" and .millicores != null
+           and .timestamp[0:19] >= $from[0:19] and .timestamp[0:19] <= $to[0:19])
+  ] | unique_by(.timestamp) |
+  {
+    sample_count: length,
+    mean_millicores: (if length > 0 then map(.millicores) | add / length else null end),
+    peak_sample_millicores: (map(.millicores) | max),
+    last_sample: (last // null)
+  };
+
 def histogram_buckets($text; $name):
   [
     $text | split("\n")[] | select(startswith($name + "_bucket{")) |
@@ -81,6 +94,7 @@ def histogram_delta($before; $after; $name; $comparable):
     restarts_after: $restarts_after,
     restart_delta: $restart_delta
   },
+  cpu_usage: cpu_usage(($ARGS.named.cpu_samples // []); $from; $to),
   pong_timeouts: {
     log_coverage: (
       if ($log_ok or $previous_ok) | not then "unavailable"

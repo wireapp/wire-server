@@ -232,6 +232,15 @@ the run. `cannon.diagnostics.json` records the count and timestamps of observed
 pod restarted or was replaced. Counter deltas are `null` across restarts or
 replacements and when either counter sample is missing or the counter decreased.
 
+The wrapper samples CPU usage for the Cannon container through Kubernetes
+approximately every 15 seconds while monitoring the run and once when it
+finishes. `cannon.cpu.jsonl` retains each sample's timestamp and measurement
+window. The `cpu_usage` summary reports the mean and highest sampled usage
+in millicores, using distinct samples timestamped within the run window.
+These are rolling samples. If the Kubernetes Metrics API is unavailable,
+the wrapper still collects the remaining results. A wrapper interruption
+discards its unsaved CPU samples. Resumed collection records any new samples.
+
 `ack_timings` in the same file summarizes the notification ACK path in Cannon.
 Each timing includes a sample count, a mean in seconds, and the upper edge of
 the p95 histogram bucket. `lock_wait` and `processing` measure successful ACK
