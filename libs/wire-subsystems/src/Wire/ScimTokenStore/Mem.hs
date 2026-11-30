@@ -19,7 +19,6 @@
 
 module Wire.ScimTokenStore.Mem
   ( scimTokenStoreToMem,
-    scimTokenStoreToMemState,
   )
 where
 
@@ -33,14 +32,8 @@ import Wire.ScimTokenStore
 scimTokenStoreToMem ::
   Sem (ScimTokenStore ': r) a ->
   Sem r (Map ScimToken ScimTokenInfo, a)
-scimTokenStoreToMem = runState mempty . scimTokenStoreToMemState . raiseUnder
-
--- | Like 'scimTokenStoreToMem', but keeps the tokens in an ambient 'State'.
-scimTokenStoreToMemState ::
-  (Member (State (Map ScimToken ScimTokenInfo)) r) =>
-  InterpreterFor ScimTokenStore r
-scimTokenStoreToMemState =
-  interpret $ \case
+scimTokenStoreToMem = (runState mempty .) $
+  reinterpret $ \case
     Insert st sti -> modify $ M.insert st sti
     Lookup st -> gets $ M.lookup st
     LookupByTeam tid -> gets $ filter ((== tid) . (.stiTeam)) . M.elems

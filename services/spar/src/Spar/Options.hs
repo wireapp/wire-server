@@ -24,6 +24,10 @@ module Spar.Options
     getOpts,
     readOptsFile,
     maxttlAuthreqDiffTime,
+    ScimStoreBackend (..),
+    ScimStoreBackends (..),
+    resolveScimStoreBackends,
+    resolveScimStoreBackendsOrThrow,
   )
 where
 
@@ -46,7 +50,7 @@ import Util.Options
 import Wire.API.Routes.Version
 import Wire.API.User.Orphans ()
 import Wire.API.User.Saml
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 
 data Opts = Opts
   { saml :: !SAML.Config,
@@ -106,6 +110,37 @@ instance FromJSON CertFingerprintAllowlist where
 
 maxttlAuthreqDiffTime :: Opts -> NominalDiffTime
 maxttlAuthreqDiffTime = ttlToNominalDiffTime . maxttlAuthreq
+
+-- | Where a SCIM store lives. Unlike 'StorageLocation' there is no migration
+-- state: there is no Cassandra -> Postgres data migration for these stores.
+data ScimStoreBackend = ScimStoreCassandra | ScimStorePostgres
+  deriving stock (Eq, Show)
+
+data ScimStoreBackends = ScimStoreBackends
+  { tokens :: ScimStoreBackend,
+    externalIds :: ScimStoreBackend
+  }
+  deriving stock (Eq, Show)
+
+-- | Rejects @migration-to-postgresql@ for @scimTokens@ / @scimExternalIds@.
+resolveScimStoreBackends :: PostgresMigrationOpts -> Either String ScimStoreBackends
+resolveScimStoreBackends opts = do
+  tokens <- resolve "scimTokens" opts.scimTokens
+  externalIds <- resolve "scimExternalIds" opts.scimExternalIds
+  pure ScimStoreBackends {tokens, externalIds}
+  where
+    resolve :: String -> StorageLocation -> Either String ScimStoreBackend
+    resolve key = \case
+      CassandraStorage -> Right ScimStoreCassandra
+      PostgresqlStorage -> Right ScimStorePostgres
+      MigrationToPostgresql ->
+        Left $
+          "spar.yaml: postgresMigration."
+            <> key
+            <> ": migration-to-postgresql is not supported (no data migration exists); use cassandra or postgresql"
+
+resolveScimStoreBackendsOrThrow :: PostgresMigrationOpts -> IO ScimStoreBackends
+resolveScimStoreBackendsOrThrow = either (throwIO . ErrorCall) pure . resolveScimStoreBackends
 
 -- | Throws an exception if no config file is found.
 getOpts :: IO Opts

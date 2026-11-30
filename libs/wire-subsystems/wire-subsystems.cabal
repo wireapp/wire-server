@@ -469,7 +469,6 @@ library
     Wire.SamlProtocolSettings.Servant
     Wire.ScimExternalIdStore
     Wire.ScimExternalIdStore.Cassandra
-    Wire.ScimExternalIdStore.DeleteMirroring
     Wire.ScimExternalIdStore.Mem
     Wire.ScimExternalIdStore.Postgres
     Wire.ScimSubsystem
@@ -477,7 +476,6 @@ library
     Wire.ScimSubsystem.Interpreter
     Wire.ScimTokenStore
     Wire.ScimTokenStore.Cassandra
-    Wire.ScimTokenStore.DeleteMirroring
     Wire.ScimTokenStore.Mem
     Wire.ScimTokenStore.Postgres
     Wire.ScimUserMetaStore
@@ -736,10 +734,8 @@ test-suite wire-subsystems-tests
     Wire.PropertySubsystem.InterpreterSpec
     Wire.RateLimited.InterpreterSpec
     Wire.SAMLEmailSubsystem.InterpreterSpec
-    Wire.ScimExternalIdStore.DeleteMirroringSpec
     Wire.ScimExternalIdStore.MemSpec
     Wire.ScimSubsystem.InterpreterSpec
-    Wire.ScimTokenStore.DeleteMirroringSpec
     Wire.StoredConversationSpec
     Wire.TeamCollaboratorsSubsystem.InterpreterSpec
     Wire.TeamInvitationSubsystem.InterpreterSpec

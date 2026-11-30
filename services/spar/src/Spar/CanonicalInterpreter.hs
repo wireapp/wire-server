@@ -66,7 +66,6 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -75,13 +74,11 @@ import Wire.SamlProtocolSettings (SamlProtocolSettings)
 import Wire.SamlProtocolSettings.Servant (sparRouteToServant)
 import Wire.ScimExternalIdStore (ScimExternalIdStore)
 import Wire.ScimExternalIdStore.Cassandra (scimExternalIdStoreToCassandra)
-import Wire.ScimExternalIdStore.DeleteMirroring (interpretScimExternalIdStoreMirroringDeletes)
 import Wire.ScimExternalIdStore.Postgres (interpretScimExternalIdStoreToPostgres)
 import Wire.ScimSubsystem
 import Wire.ScimSubsystem.Interpreter
 import Wire.ScimTokenStore (ScimTokenStore)
 import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
-import Wire.ScimTokenStore.DeleteMirroring (interpretScimTokenStoreMirroringDeletes)
 import Wire.ScimTokenStore.Postgres (interpretScimTokenStoreToPostgres)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
@@ -138,30 +135,14 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx =
-  -- MigrationToPostgresql is rejected for the SCIM stores at startup
-  -- ('Spar.Run.rejectScimStoreMigration'); the branches below are a fallback.
-  -- With PostgresqlStorage, deletions are also applied to Cassandra (first,
-  -- and not best-effort: see 'Wire.ScimTokenStore.DeleteMirroring') so that
-  -- switching back to CassandraStorage does not revive revoked tokens or
-  -- deleted external-id mappings.
   let scimTokenStoreInterpreter =
-        case (sparCtxOpts ctx).postgresMigration.scimTokens of
-          CassandraStorage -> scimTokenStoreToCassandra @Cas.Client
-          MigrationToPostgresql -> scimTokenStoreToPostgresMirroringDeletes
-          PostgresqlStorage -> scimTokenStoreToPostgresMirroringDeletes
-      scimTokenStoreToPostgresMirroringDeletes =
-        interpretScimTokenStoreMirroringDeletes
-          interpretScimTokenStoreToPostgres
-          (scimTokenStoreToCassandra @Cas.Client)
+        case ctx.sparCtxScimStoreBackends.tokens of
+          ScimStoreCassandra -> scimTokenStoreToCassandra
+          ScimStorePostgres -> interpretScimTokenStoreToPostgres
       scimExternalIdsStoreInterpreter =
-        case (sparCtxOpts ctx).postgresMigration.scimExternalIds of
-          CassandraStorage -> scimExternalIdStoreToCassandra @Cas.Client
-          MigrationToPostgresql -> scimExternalIdStoreToPostgresMirroringDeletes
-          PostgresqlStorage -> scimExternalIdStoreToPostgresMirroringDeletes
-      scimExternalIdStoreToPostgresMirroringDeletes =
-        interpretScimExternalIdStoreMirroringDeletes
-          interpretScimExternalIdStoreToPostgres
-          (scimExternalIdStoreToCassandra @Cas.Client)
+        case ctx.sparCtxScimStoreBackends.externalIds of
+          ScimStoreCassandra -> scimExternalIdStoreToCassandra
+          ScimStorePostgres -> interpretScimExternalIdStoreToPostgres
    in runFinal
         . embedToFinal @IO
         . nowToIO
