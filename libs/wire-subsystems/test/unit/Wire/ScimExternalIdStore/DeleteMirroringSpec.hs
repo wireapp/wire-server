@@ -21,6 +21,7 @@ import Data.Id
 import Data.Map qualified as Map
 import Imports
 import Polysemy
+import Polysemy.Error
 import Polysemy.State
 import Polysemy.Tagged
 import Test.Hspec
@@ -47,9 +48,28 @@ runMirroring primary0 secondary0 action =
           . untag @"primary"
           $ interpretScimExternalIdStoreMirroringDeletes (store @"primary") (store @"secondary") action
    in (primary, secondary, a)
+
+-- | Run the mirroring interpreter with a secondary store on which every
+-- deletion fails, returning the final primary contents and the outcome.
+runWithFailingSecondary :: Mappings -> Sem '[E.ScimExternalIdStore, Error (), Tagged "primary" (State Mappings)] a -> (Mappings, Either () a)
+runWithFailingSecondary primary0 =
+  run
+    . runState primary0
+    . untag @"primary"
+    . runError
+    . interpretScimExternalIdStoreMirroringDeletes (store @"primary") failingSecondary
   where
-    store :: forall k r x. (Member (Tagged k (State Mappings)) r) => Sem (E.ScimExternalIdStore ': r) x -> Sem r x
-    store = tag @k @(State Mappings) . scimExternalIdStoreToMemState . raiseUnder
+    failingSecondary :: (Member (Error ()) r) => Sem (E.ScimExternalIdStore ': r) x -> Sem r x
+    failingSecondary = interpret $ \case
+      E.Delete {} -> throw ()
+      E.Insert {} -> pure ()
+      E.Lookup {} -> pure Nothing
+      E.InsertStatus {} -> pure ()
+      E.LookupStatus {} -> pure Nothing
+
+-- | An in-memory store whose state is tagged with @k@.
+store :: forall k r x. (Member (Tagged k (State Mappings)) r) => Sem (E.ScimExternalIdStore ': r) x -> Sem r x
+store = tag @k @(State Mappings) . scimExternalIdStoreToMemState . raiseUnder
 
 -- | Two mapping sets that both contain the returned target key, plus mappings
 -- that only exist on either side.
@@ -67,10 +87,11 @@ spec = describe "interpretScimExternalIdStoreMirroringDeletes" $ do
   prop "delete removes the mapping from both stores" $
     forAll genStores $ \(primary0, secondary0, key@(tid, eid)) ->
       let (primary, secondary, ()) = runMirroring primary0 secondary0 (E.delete tid eid)
-       in (Map.lookup key primary === Nothing)
-            .&&. (Map.lookup key secondary === Nothing)
-            .&&. (primary === Map.delete key primary0)
-            .&&. (secondary === Map.delete key secondary0)
+       in (primary === Map.delete key primary0) .&&. (secondary === Map.delete key secondary0)
+
+  prop "a failing secondary deletion leaves the primary store untouched" $
+    forAll genStores $ \(primary0, _, (tid, eid)) ->
+      runWithFailingSecondary primary0 (E.delete tid eid) === (primary0, Left ())
 
   prop "insert and insertStatus only touch the primary store" $
     \(primary0 :: Mappings) (secondary0 :: Mappings) tid eid uid veid uid' status ->
@@ -78,8 +99,11 @@ spec = describe "interpretScimExternalIdStoreMirroringDeletes" $ do
             runMirroring primary0 secondary0 $ do
               E.insert tid eid uid
               E.insertStatus tid veid uid' status
-       in (secondary === secondary0)
-            .&&. (Map.lookup (tid, veid.validScimIdExternal) primary === Just (uid', Just status))
+          expected =
+            Map.insert (tid, veid.validScimIdExternal) (uid', Just status)
+              . Map.insert (tid, eid) (uid, Nothing)
+              $ primary0
+       in (secondary === secondary0) .&&. (primary === expected)
 
   prop "lookups only read the primary store" $
     \(primary0 :: Mappings) (secondary0 :: Mappings) tid eid veid ->
@@ -87,8 +111,4 @@ spec = describe "interpretScimExternalIdStoreMirroringDeletes" $ do
             runMirroring primary0 secondary0 $
               (,) <$> E.lookup tid eid <*> E.lookupStatus tid veid
        in (found === fmap fst (Map.lookup (tid, eid) primary0))
-            .&&. ( foundStatus
-                     === ( Map.lookup (tid, veid.validScimIdExternal) primary0
-                             >>= \(uid, mStatus) -> (uid,) <$> mStatus
-                         )
-                 )
+            .&&. (foundStatus === (Map.lookup (tid, veid.validScimIdExternal) primary0 >>= sequenceA))

@@ -140,7 +140,8 @@ runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx =
   -- MigrationToPostgresql is rejected for the SCIM stores at startup
   -- ('Spar.Run.rejectScimStoreMigration'); the branches below are a fallback.
-  -- With PostgresqlStorage, deletions are also applied to Cassandra so that
+  -- With PostgresqlStorage, deletions are also applied to Cassandra (first,
+  -- and not best-effort: see 'Wire.ScimTokenStore.DeleteMirroring') so that
   -- switching back to CassandraStorage does not revive revoked tokens or
   -- deleted external-id mappings.
   let scimTokenStoreInterpreter =

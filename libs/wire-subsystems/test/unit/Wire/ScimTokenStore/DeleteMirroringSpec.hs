@@ -20,6 +20,7 @@ module Wire.ScimTokenStore.DeleteMirroringSpec (spec) where
 import Data.Map qualified as Map
 import Imports
 import Polysemy
+import Polysemy.Error
 import Polysemy.State
 import Polysemy.Tagged
 import Test.Hspec
@@ -46,9 +47,29 @@ runMirroring primary0 secondary0 action =
           . untag @"primary"
           $ interpretScimTokenStoreMirroringDeletes (store @"primary") (store @"secondary") action
    in (primary, secondary, a)
+
+-- | Run the mirroring interpreter with a secondary store on which every
+-- deletion fails, returning the final primary contents and the outcome.
+runWithFailingSecondary :: Tokens -> Sem '[E.ScimTokenStore, Error (), Tagged "primary" (State Tokens)] a -> (Tokens, Either () a)
+runWithFailingSecondary primary0 =
+  run
+    . runState primary0
+    . untag @"primary"
+    . runError
+    . interpretScimTokenStoreMirroringDeletes (store @"primary") failingSecondary
   where
-    store :: forall k r x. (Member (Tagged k (State Tokens)) r) => Sem (E.ScimTokenStore ': r) x -> Sem r x
-    store = tag @k @(State Tokens) . scimTokenStoreToMemState . raiseUnder
+    failingSecondary :: (Member (Error ()) r) => Sem (E.ScimTokenStore ': r) x -> Sem r x
+    failingSecondary = interpret $ \case
+      E.Delete {} -> throw ()
+      E.DeleteByTeam {} -> throw ()
+      E.Insert {} -> pure ()
+      E.Lookup {} -> pure Nothing
+      E.LookupByTeam {} -> pure []
+      E.UpdateName {} -> pure ()
+
+-- | An in-memory store whose state is tagged with @k@.
+store :: forall k r x. (Member (Tagged k (State Tokens)) r) => Sem (E.ScimTokenStore ': r) x -> Sem r x
+store = tag @k @(State Tokens) . scimTokenStoreToMemState . raiseUnder
 
 -- | Two token sets that both contain the returned target token, plus tokens
 -- that only exist on either side.
@@ -66,14 +87,20 @@ spec = describe "interpretScimTokenStoreMirroringDeletes" $ do
   prop "delete removes the token from both stores" $
     forAll genStores $ \(primary0, secondary0, target) ->
       let (primary, secondary, ()) = runMirroring primary0 secondary0 (E.delete target.stiTeam target.stiId)
-          gone = not . any (\sti -> sti.stiTeam == target.stiTeam && sti.stiId == target.stiId) . Map.elems
-       in gone primary .&&. gone secondary
+          remaining = Map.filter (\sti -> not (sti.stiTeam == target.stiTeam && sti.stiId == target.stiId))
+       in (primary === remaining primary0) .&&. (secondary === remaining secondary0)
 
   prop "deleteByTeam removes the team's tokens from both stores" $
     forAll genStores $ \(primary0, secondary0, target) ->
       let (primary, secondary, ()) = runMirroring primary0 secondary0 (E.deleteByTeam target.stiTeam)
-          gone = not . any ((== target.stiTeam) . (.stiTeam)) . Map.elems
-       in gone primary .&&. gone secondary
+          remaining = Map.filter ((/= target.stiTeam) . (.stiTeam))
+       in (primary === remaining primary0) .&&. (secondary === remaining secondary0)
+
+  prop "a failing secondary deletion leaves the primary store untouched" $
+    forAll genStores $ \(primary0, _, target) ->
+      let check action = runWithFailingSecondary primary0 action === (primary0, Left ())
+       in check (E.delete target.stiTeam target.stiId)
+            .&&. check (E.deleteByTeam target.stiTeam)
 
   prop "insert and updateName only touch the primary store" $
     \(primary0 :: Tokens) (secondary0 :: Tokens) token info name ->
