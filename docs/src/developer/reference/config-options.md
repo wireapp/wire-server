@@ -2438,6 +2438,7 @@ galley:
       connections: postgresql
       sessions: postgresql
       oauthAuthCode: postgresql
+      providerService: cassandra
 background-worker:
   config:
     migrateConversations: false
@@ -2485,6 +2486,7 @@ The current settings and their background-worker flags are:
 - `customBackend` -> `migrateCustomBackend`
 - `budget` -> none (ephemeral TTL'd rate-limit counters; no backfill worker, no `wire_budget_migration_finished` metric — Cassandra rows age out on their own while new writes go to PostgreSQL under `migration-to-postgresql`). Because there is no backfill, keep `budget` on `migration-to-postgresql` for at least the longest configured `limitFailedLogins.timeout` (with PostgreSQL mirror writes healthy) before cutting over to `postgresql`; otherwise counters that only exist in Cassandra are dropped and affected users get one extra rate-limit window.
 - `connections` -> `migrateConnections`
+- `providerService` -> none (there is no data migration: `migration-to-postgresql` behaves like `cassandra`, and `postgresql` only sees provider services created after the switch)
 
 **Migration pattern per migration setting**
 
@@ -2512,6 +2514,7 @@ The current settings and their background-worker flags are:
          nonce: cassandra
          connections: cassandra
          oauthAuthCode: cassandra
+         providerService: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2595,6 +2598,7 @@ The current settings and their background-worker flags are:
          connections: postgresql
          sessions: postgresql
          oauthAuthCode: postgresql
+         providerService: postgresql
    background-worker:
      config:
        migrateConversations: false

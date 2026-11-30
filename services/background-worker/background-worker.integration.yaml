@@ -107,3 +107,4 @@ postgresMigration:
   connections: postgresql
   sessions: postgresql
   oauthAuthCode: postgresql
+  providerService: cassandra
