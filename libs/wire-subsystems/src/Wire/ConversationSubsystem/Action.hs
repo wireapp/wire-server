@@ -563,8 +563,7 @@ instance IsConversationAction 'ConversationUpdateProtocolTag where
         ok <- checkMigrationCriteria now mlsConv mig
         unless ok $ throw ConversationSubsystemErrorMLSMigrationCriteriaNotSatisfied
         removeExtraneousClients qusr lconv
-        let recMode = fromMaybe def $ Data.convReceiptMode storedConv
-        E.updateToMLSProtocol storedConv.id_ recMode
+        E.updateToMLSProtocol storedConv.id_
         pure $ mkPerformActionResult action
       (ProtocolProteusTag, ProtocolProteusTag, _) ->
         noChanges

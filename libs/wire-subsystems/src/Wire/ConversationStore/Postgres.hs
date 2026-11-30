@@ -89,7 +89,7 @@ interpretConversationStoreToPostgres = interpret $ \case
   DeleteConversation cid -> deleteConversationImpl cid
   SetGroupInfo cid gib -> setGroupInfoImpl cid gib
   UpdateToMixedProtocol cid gid epoch -> updateToMixedProtocolImpl cid gid epoch
-  UpdateToMLSProtocol cid recMode -> updateToMLSProtocolImpl cid recMode
+  UpdateToMLSProtocol cid -> updateToMLSProtocolImpl cid
   UpdateChannelAddPermissions cid cap -> updateChannelAddPermissionsImpl cid cap
   DeleteTeamConversation tid cid -> deleteTeamConversationImpl tid cid
   GetTeamConversation tid cid -> getTeamConversationImpl tid cid
@@ -173,7 +173,7 @@ upsertConversationImpl lcnv nc = do
                              VALUES
                              ($1 :: uuid, $2 :: integer, $3 :: uuid?, $4 :: integer[], $5 :: integer[],
                               $6 :: text?, $7 :: uuid?, $8 :: bigint?, $9 :: integer?, $10 :: integer,
-                              $11 :: bytea?, $12 ::integer?, $13 :: integer?, $14 :: integer, 
+                              $11 :: bytea?, $12 ::integer?, $13 :: integer?, $14 :: integer,
                               $15 :: uuid?, $16 :: bigint?)
                              ON CONFLICT (id)
                              DO UPDATE
@@ -575,15 +575,15 @@ updateToMixedProtocolImpl convId gid epoch =
                              SET protocol = ($2 :: integer), group_id = ($3 :: bytea), epoch = ($4 :: bigint), epoch_timestamp = NOW()
                              WHERE id = ($1 :: uuid)|]
 
-updateToMLSProtocolImpl :: (PGConstraints r) => ConvId -> ReceiptMode -> Sem r ()
-updateToMLSProtocolImpl convId recMode =
-  runStatement (convId, ProtocolMLSTag, recMode) update
+updateToMLSProtocolImpl :: (PGConstraints r) => ConvId -> Sem r ()
+updateToMLSProtocolImpl convId =
+  runStatement (convId, ProtocolMLSTag) update
   where
-    update :: Hasql.Statement (ConvId, ProtocolTag, ReceiptMode) ()
+    update :: Hasql.Statement (ConvId, ProtocolTag) ()
     update =
       lmapPG
         [resultlessStatement|UPDATE conversation
-                             SET protocol = ($2 :: integer), receipt_mode = ($3 :: integer)
+                             SET protocol = ($2 :: integer)
                              WHERE id = ($1 :: uuid)|]
 
 -- This doesn't check whether the conv belongs to the team because the cassandra

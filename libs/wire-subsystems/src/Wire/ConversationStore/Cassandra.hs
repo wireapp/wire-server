@@ -343,11 +343,10 @@ updateToMLSProtocol ::
   (Member (Embed IO) r) =>
   ClientState ->
   ConvId ->
-  ReceiptMode ->
   Sem r ()
-updateToMLSProtocol client cnv recMode =
+updateToMLSProtocol client cnv =
   runEmbedded (runClient client) . embed . retry x5 $
-    write Cql.updateToMLSConv (params LocalQuorum (cnv, ProtocolMLSTag, recMode))
+    write Cql.updateToMLSConv (params LocalQuorum (cnv, ProtocolMLSTag))
 
 updateChannelAddPermissions :: ConvId -> AddPermission -> Client ()
 updateChannelAddPermissions cid cap = retry x5 $ write Cql.updateChannelAddPermission (params LocalQuorum (cap, cid))
@@ -971,9 +970,9 @@ interpretConversationStoreToCassandra client = interpret $ \case
   UpdateToMixedProtocol cid groupId epoch -> do
     logEffect "ConversationStore.UpdateToMixedProtocol"
     updateToMixedProtocol client cid groupId epoch
-  UpdateToMLSProtocol cid recMode -> do
+  UpdateToMLSProtocol cid -> do
     logEffect "ConversationStore.UpdateToMLSProtocol"
-    updateToMLSProtocol client cid recMode
+    updateToMLSProtocol client cid
   UpdateChannelAddPermissions cid cap -> do
     logEffect "ConversationStore.UpdateChannelAddPermissions"
     embedClient client $ updateChannelAddPermissions cid cap
@@ -1309,12 +1308,12 @@ interpretConversationStoreToCassandraAndPostgres client = interpret $ \case
       isConvInPostgres cid >>= \case
         False -> updateToMixedProtocol client cid groupId epoch
         True -> interpretConversationStoreToPostgres (ConvStore.updateToMixedProtocol cid groupId epoch)
-  UpdateToMLSProtocol cid recMode -> do
+  UpdateToMLSProtocol cid -> do
     logEffect "ConversationStore.UpdateToMLSProtocol"
     withMigrationLockAndCleanup client LockShared (Left cid) $
       isConvInPostgres cid >>= \case
-        False -> updateToMLSProtocol client cid recMode
-        _ -> interpretConversationStoreToPostgres (ConvStore.updateToMLSProtocol cid recMode)
+        False -> updateToMLSProtocol client cid
+        _ -> interpretConversationStoreToPostgres (ConvStore.updateToMLSProtocol cid)
   UpdateChannelAddPermissions cid cap -> do
     logEffect "ConversationStore.UpdateChannelAddPermissions"
     withMigrationLockAndCleanup client LockShared (Left cid) $
