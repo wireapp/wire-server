@@ -66,6 +66,7 @@ spec = describe "resolveScimStoreBackends" $ do
           nonce = CassandraStorage,
           connections = CassandraStorage,
           sessions = CassandraStorage,
+          oauthAuthCode = CassandraStorage,
           scimTokens = tokens,
           scimExternalIds = externalIds
         }
