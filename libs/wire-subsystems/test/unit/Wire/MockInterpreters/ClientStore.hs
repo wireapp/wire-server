@@ -24,7 +24,6 @@ import Data.Set qualified as Set
 import Imports
 import Polysemy
 import Polysemy.State
-import Wire.API.MLS.CipherSuite (SignatureSchemeTag)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
@@ -129,25 +128,19 @@ handleClientStore = \case
         prekey : rest -> do
           modifyStoredClient uid cid \stored' -> stored' {prekeys = rest}
           pure (Just (ClientPrekey cid prekey))
+  AddMLSPublicKeys uid cid keys -> do
+    modifyStoredClient uid cid \stored ->
+      let merged = Map.union stored.client.clientMLSPublicKeys (Map.fromList keys)
+       in stored {client = stored.client {clientMLSPublicKeys = merged}}
+    pure Nothing
   LookupMLSPublicKey uid cid scheme ->
-    gets $ fmap LBS.fromStrict . lookupMLSKey uid cid scheme
-  SetMLSPublicKeys uid cid changes -> do
-    st <- get
-    let applies change = lookupMLSKey uid cid change.scheme st == change.expected
-        new = Map.fromList [(change.scheme, change.new) | change <- changes]
-        set = all applies changes
-    when set $
-      modifyStoredClient uid cid \stored ->
-        stored {client = stored.client {clientMLSPublicKeys = Map.union new stored.client.clientMLSPublicKeys}}
-    pure set
-
-lookupMLSKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStoreState -> Maybe ByteString
-lookupMLSKey uid cid scheme =
-  Map.lookup scheme
-    . (.client.clientMLSPublicKeys)
-    <=< Map.lookup cid
-    . Map.findWithDefault mempty uid
-    . (.byUser)
+    gets $
+      fmap (LBS.fromStrict)
+        . ( ( Map.lookup scheme
+                . (.client.clientMLSPublicKeys)
+            )
+              <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
+          )
 
 modifyStoredClient ::
   (Member (State ClientStoreState) r) =>

@@ -33,10 +33,6 @@ module Cassandra.Exec
     paginateWithStateC,
     paramsPagingState,
     pwsHasMore,
-    transBatch,
-    BatchQuery (..),
-    lwtOutcomeUnknown,
-    paramsSerial,
     module C,
   )
 where
@@ -45,10 +41,10 @@ import Cassandra.CQL (Consistency, R)
 import Control.Monad.Catch
 import Data.Conduit
 -- We only use these locally.
-import Database.CQL.IO (ConnectionError (ResponseTimeout), ProtocolError (UnexpectedResponse), ResponseError (..), RetrySettings, RunQ, defRetrySettings, eagerRetrySettings, getResult, hrHost, hrResponse, request, runQ)
+import Database.CQL.IO (ProtocolError (UnexpectedResponse), RetrySettings, RunQ, defRetrySettings, eagerRetrySettings, getResult, hrHost, hrResponse, runQ)
 -- Things we just import and re-export.
 import Database.CQL.IO as C (BatchM, Client, ClientState, MonadClient, Page (..), PrepQuery, Row, addPrepQuery, addQuery, adjustConsistency, adjustResponseTimeout, adjustSendTimeout, batch, emptyPage, init, liftClient, localState, paginate, prepared, query, query1, queryString, retry, runClient, schema, setConsistency, setSerialConsistency, setType, shutdown, trans, write)
-import Database.CQL.Protocol (BatchQuery (..), Error, QueryParams (QueryParams), SerialConsistency, Tuple, W, pagingState)
+import Database.CQL.Protocol (Error, QueryParams (QueryParams), Tuple, pagingState)
 import Database.CQL.Protocol qualified as Protocol
 import Imports hiding (init)
 
@@ -79,34 +75,6 @@ x5 = eagerRetrySettings
 x1 :: RetrySettings
 x1 = defRetrySettings
 {-# INLINE x1 #-}
-
--- | Run a conditional batch (a lightweight transaction spanning several
--- statements) and return its result rows, whose first column is
--- @[applied]@. 'batch' cannot be used for it, as it fails on any result
--- other than void. As any conditional batch, it must stay within a single
--- partition of a single table, and it is not retried.
-transBatch :: (MonadClient m) => Consistency -> SerialConsistency -> [BatchQuery] -> m [Row]
-transBatch c sc qs = do
-  r <- request (Protocol.RqBatch (Protocol.Batch Protocol.BatchLogged qs c (Just sc)) :: Protocol.Request W () Row)
-  getResult r >>= \case
-    Protocol.RowsResult _ rows -> pure rows
-    _ -> throwM $ UnexpectedResponse (hrHost r) (hrResponse r)
-
--- | Whether an exception leaves the outcome of a lightweight transaction
--- unknown: it may or may not have been applied. Reading the affected rows
--- with 'paramsSerial' then tells whether it was applied, as a serial read
--- completes any lightweight transaction accepted by a coordinator (on
--- Cassandra 3.0.24, 3.11.10, 4.0 and later, see CASSANDRA-12126). If it was
--- not, it may still be pending, after a client-side timeout.
-lwtOutcomeUnknown :: SomeException -> Bool
-lwtOutcomeUnknown e
-  | Just ResponseError {reCause = Protocol.WriteTimeout {}} <- fromException e = True
-  | Just (ResponseTimeout _) <- fromException e = True
-  | otherwise = False
-
--- | Parameters for a read at local serial consistency, see 'lwtOutcomeUnknown'.
-paramsSerial :: a -> QueryParams a
-paramsSerial = params Protocol.LocalSerial
 
 data CassandraError
   = Cassandra !Error

@@ -21,7 +21,6 @@ import API.BrigCommon
 import API.Common
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.KeyMap as KM
-import Data.Aeson.Types (Pair)
 import qualified Data.ByteString.Base64 as Base64
 import Data.Foldable
 import Data.Function
@@ -210,56 +209,6 @@ updateClient cid args = do
             <> ["capabilities" .= c | c <- toList args.capabilities]
             <> ["mls_public_keys" .= k | k <- toList args.mlsPublicKeys]
         )
-
--- | Replace the MLS signature key of a client by updating the client, given
--- a key package signed with the new key and a signature with the registered
--- key. See 'MLS.KeyRotation.prepareX509Rotation'.
-rotateMLSPublicKey ::
-  (HasCallStack, MakesValue user) =>
-  user ->
-  -- | client id
-  String ->
-  -- | signature scheme
-  String ->
-  -- | new key, given in mls_public_keys
-  Maybe ByteString ->
-  -- | key package
-  ByteString ->
-  -- | signature
-  ByteString ->
-  App Response
-rotateMLSPublicKey = rotateMLSPublicKeyWith []
-
--- | Like 'rotateMLSPublicKey', with more fields in the client update.
-rotateMLSPublicKeyWith ::
-  (HasCallStack, MakesValue user) =>
-  [Pair] ->
-  user ->
-  String ->
-  String ->
-  Maybe ByteString ->
-  ByteString ->
-  ByteString ->
-  App Response
-rotateMLSPublicKeyWith fields user client scheme newKey keyPackage signature = do
-  req <- baseRequest user Brig Versioned $ joinHttpPath ["clients", client]
-  submit "PUT" $
-    req
-      & addJSONObject
-        ( fields
-            <> ["mls_public_keys" .= object [scheme .= b64 k] | k <- toList newKey]
-            <> [ "mls_key_rotations"
-                   .= object
-                     [ scheme
-                         .= object
-                           [ "key_package" .= b64 keyPackage,
-                             "signature" .= b64 signature
-                           ]
-                     ]
-               ]
-        )
-  where
-    b64 = T.decodeUtf8 . Base64.encode
 
 -- | https://staging-nginz-https.zinfra.io/v6/api/swagger-ui/#/default/delete_clients__client_
 deleteClient ::

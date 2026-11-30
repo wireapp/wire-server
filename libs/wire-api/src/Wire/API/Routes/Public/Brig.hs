@@ -1048,19 +1048,9 @@ type UserClientAPI =
     :<|> Named
            "update-client"
            ( Summary "Update a registered client"
-               :> Description
-                    "A key in mls_public_keys can only replace a registered key of the same signature scheme \
-                    \with a proof in mls_key_rotations. The key package must be signed with the new key and carry \
-                    \an x509 credential for this client. The \
-                    \signature, with the currently registered key and the label \"WireMLSKeyRotation\", is over \
-                    \the TLS-serialised struct { opaque client_identity<V>; opaque old_signature_key<V>; opaque \
-                    \new_signature_key<V>; }, where client_identity is \"{user_id}:{client_id}@{domain}\". All \
-                    \key packages of the client for ciphersuites using a replaced signature scheme are deleted."
                :> From 'V8
                :> CanThrow 'MalformedPrekeys
                :> CanThrow 'MLSDuplicatePublicKey
-               :> CanThrow 'MLSInvalidKeyRotation
-               :> CanThrow 'MLSKeyRotationConflict
                :> ZUser
                :> "clients"
                :> CaptureClientId "client"

@@ -393,7 +393,6 @@ miniBackendLowerEffectsInterpreters mb@(MiniBackendParams {..}) =
     mockMlsKeyPackageSubsystem = interpret $ \case
       HasMlsKeyPackages {} -> pure False
       HasMlsKeyPackagesBulk {} -> pure mempty
-      DeleteMlsKeyPackagesNotSignedWith {} -> pure ()
       _ -> error "Unimplemented MlsKeyPackageSubsystem operation in mock"
 
 type StateEffects =
