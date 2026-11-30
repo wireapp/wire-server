@@ -19,6 +19,7 @@
 
 module Wire.ScimExternalIdStore.Mem
   ( scimExternalIdStoreToMem,
+    scimExternalIdStoreToMemState,
   )
 where
 
@@ -33,8 +34,15 @@ import Wire.ScimExternalIdStore
 scimExternalIdStoreToMem ::
   Sem (ScimExternalIdStore ': r) a ->
   Sem r (Map (TeamId, Text) (UserId, Maybe ScimUserCreationStatus), a)
-scimExternalIdStoreToMem = (runState mempty .) $
-  reinterpret $ \case
+scimExternalIdStoreToMem = runState mempty . scimExternalIdStoreToMemState . raiseUnder
+
+-- | Like 'scimExternalIdStoreToMem', but keeps the mappings in an ambient
+-- 'State'.
+scimExternalIdStoreToMemState ::
+  (Member (State (Map (TeamId, Text) (UserId, Maybe ScimUserCreationStatus))) r) =>
+  InterpreterFor ScimExternalIdStore r
+scimExternalIdStoreToMemState =
+  interpret $ \case
     Insert tid eid uid -> modify $ M.insert (tid, eid) (uid, Nothing)
     Lookup tid eid -> fmap fst <$> gets (M.lookup (tid, eid))
     Delete tid eid -> modify $ M.delete (tid, eid)
