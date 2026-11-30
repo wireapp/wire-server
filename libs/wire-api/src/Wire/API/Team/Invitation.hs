@@ -52,7 +52,7 @@ import Wire.API.Routes.Version
 import Wire.API.Routes.Versioned
 import Wire.API.Team.Role (Role, defaultRole)
 import Wire.API.User
-import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (SecondFactorCode, mfaCodeFieldSchema)
 import Wire.Arbitrary (Arbitrary, GenericUniform (..))
 
 --------------------------------------------------------------------------------
@@ -224,7 +224,7 @@ data AcceptTeamInvitation = AcceptTeamInvitation
     -- `AcceptTeamInvitation` is about moving an existing account into
     -- another team, so it's reasonable to expect a registered second
     -- factor here.
-    totpCode :: Maybe SecondFactorCode
+    mfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (A.FromJSON, A.ToJSON, S.ToSchema) via (Schema AcceptTeamInvitation)
@@ -235,7 +235,7 @@ instance ToSchema AcceptTeamInvitation where
       AcceptTeamInvitation
         <$> (.code) .= fieldWithDocModifier "code" (DS.description ?~ "Invitation code to accept.") schema
         <*> (.password) .= fieldWithDocModifier "password" (DS.description ?~ "The user account password.") schema
-        <*> (.totpCode) .= totpCodeFieldSchema
+        <*> (.mfaCode) .= mfaCodeFieldSchema
 
 data InvitationUserView = InvitationUserView
   { invitation :: Invitation,

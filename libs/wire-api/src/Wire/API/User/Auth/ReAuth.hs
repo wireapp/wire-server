@@ -29,7 +29,7 @@ import Data.OpenApi qualified as S
 import Data.Schema
 import Imports
 import Wire.API.User
-import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (SecondFactorCode, mfaCodeFieldSchema)
 import Wire.Arbitrary
 
 -- | Certain operations might require reauth of the user. These are available
@@ -38,7 +38,7 @@ data ReAuthUser = ReAuthUser
   { reAuthPassword :: Maybe PlainTextPassword6,
     reAuthCode :: Maybe Value,
     reAuthCodeAction :: Maybe VerificationAction,
-    reAuthTotpCode :: Maybe SecondFactorCode
+    reAuthMfaCode :: Maybe SecondFactorCode
   }
   deriving (Eq, Show, Generic)
   deriving (FromJSON, ToJSON, S.ToSchema) via Schema ReAuthUser
@@ -50,7 +50,7 @@ instance ToSchema ReAuthUser where
         <$> reAuthPassword .= optField "password" (maybeWithDefault A.Null schema)
         <*> reAuthCode .= optField "verification_code" (maybeWithDefault A.Null schema)
         <*> reAuthCodeAction .= optField "action" (maybeWithDefault A.Null schema)
-        <*> reAuthTotpCode .= totpCodeFieldSchema
+        <*> reAuthMfaCode .= mfaCodeFieldSchema
 
 instance Arbitrary ReAuthUser where
   arbitrary = ReAuthUser <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary

@@ -15,23 +15,23 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.VersionGate where
+module Test.Mfa.VersionGate where
 
 import SetupHelpers
-import Test.TOTP.Helpers (credentialIdPlaceholder)
+import Test.Mfa.Helpers (credentialIdPlaceholder)
 import Testlib.Prelude
 
-testTotpNotOnV18 :: (HasCallStack) => App ()
-testTotpNotOnV18 = do
+testMfaNotOnV19 :: (HasCallStack) => App ()
+testMfaNotOnV19 = do
   alice <- randomUser OwnDomain def
   let routes =
-        [ ("POST", "/self/totp"),
-          ("GET", "/self/totp"),
-          ("POST", "/self/totp/" <> credentialIdPlaceholder <> "/activate"),
-          ("PUT", "/self/totp/" <> credentialIdPlaceholder),
-          ("DELETE", "/self/totp/" <> credentialIdPlaceholder)
+        [ ("POST", "/self/mfa"),
+          ("GET", "/self/mfa"),
+          ("POST", "/self/mfa/" <> credentialIdPlaceholder <> "/activate"),
+          ("PUT", "/self/mfa/" <> credentialIdPlaceholder),
+          ("DELETE", "/self/mfa/" <> credentialIdPlaceholder)
         ]
   for_ routes $ \(method, path) -> do
-    req <- baseRequest alice Brig (ExplicitVersion 18) path
+    req <- baseRequest alice Brig (ExplicitVersion 19) path
     bindResponse (submit method (req & addJSONObject ["name" .= ("work phone" :: String)])) $ \resp ->
       resp.status `shouldMatchOneOf` [Number 404, Number 405]

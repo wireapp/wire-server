@@ -17,7 +17,7 @@
 
 -- | The mock's main job is telling clients their request is wrong, so the
 -- parsers are the part worth testing.
-module Test.Wire.API.User.Auth.TOTP (tests) where
+module Test.Wire.API.User.Auth.Mfa (tests) where
 
 import Data.Aeson qualified as A
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -34,8 +34,8 @@ import Wire.API.Team.LegalHold qualified as LegalHold
 import Wire.API.Team.Member qualified as Member
 import Wire.API.User qualified as User
 import Wire.API.User.Auth (Login)
+import Wire.API.User.Auth.Mfa
 import Wire.API.User.Auth.ReAuth (ReAuthUser)
-import Wire.API.User.Auth.TOTP
 import Wire.API.User.Client qualified as Client
 import Wire.API.User.Password qualified as Password
 import Wire.API.User.Scim qualified as Scim
@@ -45,11 +45,10 @@ import Wire.Arbitrary ()
 tests :: TestTree
 tests =
   testGroup
-    "TOTP"
+    "Mfa"
     [ testGroup "TOTPSecret" secretTests,
       testGroup "TOTPCode" codeTests,
       testGroup "RecoveryCode" recoveryCodeTests,
-      testGroup "SecondFactorCode" secondFactorTests,
       testGroup "otpauthURI" uriTests,
       testGroup "secrets do not leak through Show" redactionTests,
       -- Every body that takes a second factor, so that the golden files and
@@ -79,27 +78,40 @@ tests =
     object :: [(A.Key, A.Value)] -> A.Object
     object = KeyMap.fromList
 
--- The mocks must parse and retain the code even though they do not enforce it.
+-- | The mocks must parse and retain the code even though they do not enforce
+-- it.
 requestBodyTests :: forall a. (A.FromJSON a, A.ToJSON a) => String -> Proxy a -> A.Object -> [TestTree]
 requestBodyTests label _ baseline =
   [ testCase (label <> ": code is optional") $
       case A.fromJSON @a (A.Object baseline) of
         A.Success _ -> pure ()
         A.Error err -> assertFailure err,
-    testCase (label <> ": code is retained") $
-      case A.fromJSON @a (body (A.String "totp:123456")) of
-        A.Success value -> case A.toJSON value of
-          A.Object obj -> KeyMap.lookup "totp_code" obj @?= Just (A.String "totp:123456")
-          _ -> assertFailure "Expected a request object"
-        A.Error err -> assertFailure err,
-    testCase (label <> ": malformed codes are rejected") $
-      for_ [A.String "123456", A.String "totp:abc", A.Number 123456, A.Bool True] $ \code ->
-        case A.fromJSON @a (body code) of
+    testCase (label <> ": code and type are retained") $
+      for_ [("totp", "123456"), ("recovery", "3MK7-9WQX-0V2H-8TZB")] $ \(ty, code) ->
+        case A.fromJSON @a (body [("mfa_type", A.String ty), ("mfa_code", A.String code)]) of
+          A.Success value -> case A.toJSON value of
+            A.Object obj -> do
+              KeyMap.lookup "mfa_type" obj @?= Just (A.String ty)
+              KeyMap.lookup "mfa_code" obj @?= Just (A.String code)
+            _ -> assertFailure "Expected a request object"
+          A.Error err -> assertFailure err,
+    testCase (label <> ": malformed codes are rejected")
+      $ for_
+        [ [("mfa_type", A.String "totp"), ("mfa_code", A.String "abc")],
+          [("mfa_type", A.String "totp"), ("mfa_code", A.String "totp:123456")],
+          [("mfa_type", A.String "recovery"), ("mfa_code", A.String "123456")],
+          [("mfa_type", A.String "sms"), ("mfa_code", A.String "123456")],
+          [("mfa_type", A.String "totp"), ("mfa_code", A.Number 123456)],
+          [("mfa_type", A.String "totp")],
+          [("mfa_code", A.String "123456")]
+        ]
+      $ \fields ->
+        case A.fromJSON @a (body fields) of
           A.Error _ -> pure ()
-          A.Success _ -> assertFailure "Malformed code was accepted"
+          A.Success _ -> assertFailure ("Malformed code was accepted: " <> show fields)
   ]
   where
-    body code = A.Object (KeyMap.insert "totp_code" code baseline)
+    body fields = A.Object (KeyMap.fromList fields <> baseline)
 
 --------------------------------------------------------------------------------
 -- TOTPSecret
@@ -187,28 +199,6 @@ recoveryCodeTests =
   ]
 
 --------------------------------------------------------------------------------
--- SecondFactorCode
-
-secondFactorTests :: [TestTree]
-secondFactorTests =
-  [ testCase "the totp: prefix parses as a TOTP code" $
-      case secondFactorCodeFromText "totp:014921" of
-        Right (SFTotp _) -> pure ()
-        other -> assertFailure ("expected SFTotp, got " <> show other),
-    testCase "the recovery: prefix parses as a recovery code" $
-      case secondFactorCodeFromText "recovery:3MK7-9WQX-0V2H-8TZB" of
-        Right (SFRecovery _) -> pure ()
-        other -> assertFailure ("expected SFRecovery, got " <> show other),
-    testCase "an unknown prefix is rejected" $
-      assertLeft "garbage" (secondFactorCodeFromText "garbage:014921"),
-    testCase "a bare TOTP code (no prefix) is rejected" $
-      assertLeft "bare" (secondFactorCodeFromText "014921"),
-    testProperty "Arbitrary second factors survive the JSON boundary" $
-      \(c :: SecondFactorCode) ->
-        A.fromJSON (A.toJSON c) == A.Success c
-  ]
-
---------------------------------------------------------------------------------
 -- otpauthURI
 
 uriTests :: [TestTree]
@@ -269,14 +259,14 @@ redactionTests =
       assertNoSubstring "3MK7" (show c)
       assertNoSubstring "8TZB" (show c),
     testCase "SecondFactorCode" $ do
-      c <- assertRight "second factor" (secondFactorCodeFromText "totp:014921")
+      c <- assertRight "second factor" (SFTotp <$> totpCodeFromText "014921")
       assertNoSubstring "014921" (show c),
     testCase "ReauthBody" $ do
-      c <- assertRight "second factor" (secondFactorCodeFromText "recovery:3MK7-9WQX-0V2H-8TZB")
+      c <- assertRight "second factor" (SFRecovery <$> recoveryCodeFromText "3MK7-9WQX-0V2H-8TZB")
       -- a whole payload, because a derived 'Show' on a record walks into its
       -- fields: if one of them had a non-redacting 'Show', this is where it
       -- would show up.
-      let b = ReauthBody {password = Nothing, totpCode = Just c}
+      let b = ReauthBody {password = Nothing, mfaCode = Just c}
       assertNoSubstring "3MK7" (show b)
   ]
 

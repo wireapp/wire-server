@@ -179,6 +179,14 @@ library
     Test.Login
     Test.Meetings
     Test.MessageTimer
+    Test.Mfa.Enrol
+    Test.Mfa.Helpers
+    Test.Mfa.Login
+    Test.Mfa.MockBodies
+    Test.Mfa.Nginz
+    Test.Mfa.OtherRequestBodies
+    Test.Mfa.Routes
+    Test.Mfa.VersionGate
     Test.Migration.BlockList
     Test.Migration.Budget
     Test.Migration.Connections
@@ -234,14 +242,6 @@ library
     Test.TeamCollaborators
     Test.Teams
     Test.TeamSettings
-    Test.TOTP.Enrol
-    Test.TOTP.Helpers
-    Test.TOTP.Login
-    Test.TOTP.MockBodies
-    Test.TOTP.Nginz
-    Test.TOTP.OtherRequestBodies
-    Test.TOTP.Routes
-    Test.TOTP.VersionGate
     Test.User
     Test.UserGroup
     Test.Version

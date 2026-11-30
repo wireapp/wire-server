@@ -123,19 +123,20 @@ data BrigError
   | UserGroupManagedByMismatch
   | DuplicateEntry
   | MLSInvalidLeafNodeSignature
-  | -- FUTUREWORK: the TOTP management api is only mocked with arbitrary
+  | -- FUTUREWORK: the MFA management api is only mocked with arbitrary
     -- responses.  These errors are not thrown (yet), but they already
     -- are listed for generating swagger docs.
-    TOTPNotFound
-  | TOTPAlreadyActivated
-  | TOTPNotActivated
-  | TOTPEnrolmentExpired
-  | TOTPInvalidCode
-  | TOTPCodeReused
-  | TOTPClientClockSkew
-  | TOTPTooManyCredentials
-  | TOTPRequired
-  | TOTPDisabled
+    MfaNotFound
+  | MfaAlreadyActivated
+  | MfaNotActivated
+  | MfaEnrolmentExpired
+  | MfaInvalidCode
+  | MfaCodeReused
+  | MfaClientClockSkew
+  | MfaTooManyCredentials
+  | MfaNameConflict
+  | MfaRequired
+  | MfaDisabled
 
 instance (Typeable (MapError e), KnownError (MapError e)) => IsSwaggerError (e :: BrigError) where
   addToOpenApi = addStaticErrorToSwagger @(MapError e)
@@ -379,22 +380,24 @@ type instance MapError 'DuplicateEntry = 'StaticError 409 "duplicate-entry" "Ent
 
 type instance MapError 'MLSInvalidLeafNodeSignature = 'StaticError 400 "mls-invalid-leaf-node-signature" "Invalid leaf node signature in key package"
 
-type instance MapError 'TOTPNotFound = 'StaticError 404 "totp-not-found" "TOTP credential not found"
+type instance MapError 'MfaNotFound = 'StaticError 404 "mfa-not-found" "MFA credential not found"
 
-type instance MapError 'TOTPAlreadyActivated = 'StaticError 409 "totp-already-activated" "TOTP credential has already been activated"
+type instance MapError 'MfaAlreadyActivated = 'StaticError 409 "mfa-already-activated" "MFA credential has already been activated"
 
-type instance MapError 'TOTPNotActivated = 'StaticError 409 "totp-not-activated" "TOTP credential has not been activated"
+type instance MapError 'MfaNotActivated = 'StaticError 409 "mfa-not-activated" "MFA credential has not been activated"
 
-type instance MapError 'TOTPEnrolmentExpired = 'StaticError 410 "totp-enrolment-expired" "TOTP enrolment has expired; start over"
+type instance MapError 'MfaEnrolmentExpired = 'StaticError 410 "mfa-enrolment-expired" "MFA enrolment has expired; start over"
 
-type instance MapError 'TOTPInvalidCode = 'StaticError 403 "totp-invalid-code" "Invalid second factor code"
+type instance MapError 'MfaInvalidCode = 'StaticError 403 "mfa-invalid-code" "Invalid second factor code"
 
-type instance MapError 'TOTPCodeReused = 'StaticError 403 "totp-code-reused" "This second factor code has already been used"
+type instance MapError 'MfaCodeReused = 'StaticError 403 "mfa-code-reused" "This second factor code has already been used"
 
-type instance MapError 'TOTPClientClockSkew = 'StaticError 409 "totp-client-clock-skew" "Client clock is skewed; the server time is included in the response body"
+type instance MapError 'MfaClientClockSkew = 'StaticError 409 "mfa-client-clock-skew" "Client clock is skewed; the server time is included in the response body"
 
-type instance MapError 'TOTPTooManyCredentials = 'StaticError 409 "totp-too-many-credentials" "Maximum number of TOTP credentials reached"
+type instance MapError 'MfaTooManyCredentials = 'StaticError 409 "mfa-too-many-credentials" "Maximum number of MFA credentials reached"
 
-type instance MapError 'TOTPRequired = 'StaticError 403 "totp-required" "A second factor code is required for this operation"
+type instance MapError 'MfaNameConflict = 'StaticError 409 "mfa-name-conflict" "You already have a second factor with this name"
 
-type instance MapError 'TOTPDisabled = 'StaticError 403 "totp-disabled" "TOTP is not enabled on this backend"
+type instance MapError 'MfaRequired = 'StaticError 403 "mfa-required" "A second factor code is required for this operation"
+
+type instance MapError 'MfaDisabled = 'StaticError 403 "mfa-disabled" "MFA is not enabled on this backend"

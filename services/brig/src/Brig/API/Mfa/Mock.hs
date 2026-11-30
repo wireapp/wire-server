@@ -15,7 +15,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Brig.API.TOTP.Mock (totpAPI) where
+module Brig.API.Mfa.Mock (mfaAPI) where
 
 import Brig.API.Handler (Handler)
 import Brig.App (liftSem)
@@ -30,24 +30,24 @@ import Polysemy (Member, Sem)
 import Servant hiding (Handler)
 import Test.QuickCheck qualified as QC
 import Wire.API.Routes.Named (Named (Named))
-import Wire.API.Routes.Public.Brig.TOTP
+import Wire.API.Routes.Public.Brig.Mfa
 import Wire.API.User (SelfProfile (selfUser), userHandle)
-import Wire.API.User.Auth.TOTP (ActivateTOTPCredential, NewTOTPCredential, ReauthBody, TOTPCredentialInfo, TOTPCredentialName, TOTPEnrolment (..), TOTPHashAlgorithm (..), TOTPRecoveryCodes (..), otpauthURI)
+import Wire.API.User.Auth.Mfa (ActivateMfaCredential, MfaCredentialInfo (..), MfaCredentialName, MfaEnrolment (..), MfaOption (..), MfaRecoveryCodes (..), NewMfaCredential, ReauthBody, TOTPHashAlgorithm (..), otpauthURI)
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
 import Wire.UserSubsystem (UserSubsystem, getSelfProfile)
 
-totpAPI ::
+mfaAPI ::
   ( Member Now r,
     Member UserSubsystem r
   ) =>
-  ServerT TOTPAPI (Handler r)
-totpAPI =
-  Named @"totp-enrol" mockEnrol
-    :<|> Named @"totp-activate" mockActivate
-    :<|> Named @"totp-list" mockList
-    :<|> Named @"totp-rename" mockRename
-    :<|> Named @"totp-delete" mockDelete
+  ServerT MfaAPI (Handler r)
+mfaAPI =
+  Named @"mfa-enrol" mockEnrol
+    :<|> Named @"mfa-activate" mockActivate
+    :<|> Named @"mfa-list" mockList
+    :<|> Named @"mfa-rename" mockRename
+    :<|> Named @"mfa-delete" mockDelete
 
 -- | The whole mock, modulo the fixups below.
 arbitraryIO :: (QC.Arbitrary a, MonadIO m) => m a
@@ -89,14 +89,14 @@ mockEnrol ::
     Member UserSubsystem r
   ) =>
   Local UserId ->
-  NewTOTPCredential ->
-  Handler r (TOTPEnrolment, CacheControl)
+  NewMfaCredential ->
+  Handler r (MfaEnrolment, CacheControl)
 mockEnrol lusr _body = do
-  random <- arbitraryIO @TOTPEnrolment
+  random <- arbitraryIO @MfaEnrolment
   now <- lift . liftSem $ Now.get
   label <- lift . liftSem $ accountLabel lusr
   let enrolment =
-        TOTPEnrolment
+        MfaEnrolment
           { credentialId = random.credentialId,
             secret = random.secret,
             -- a real URI, built from the secret in this very
@@ -113,19 +113,26 @@ mockEnrol lusr _body = do
 
 mockActivate ::
   Local UserId ->
-  TOTPCredentialId ->
-  ActivateTOTPCredential ->
-  Handler r TOTPRecoveryCodes
+  MfaCredentialId ->
+  ActivateMfaCredential ->
+  Handler r MfaRecoveryCodes
 mockActivate _lusr _cid _body =
-  TOTPRecoveryCodes <$> liftIO (QC.generate (replicateM mockRecoveryCodeCount QC.arbitrary))
+  MfaRecoveryCodes <$> liftIO (QC.generate (replicateM mockRecoveryCodeCount QC.arbitrary))
 
-mockList :: Local UserId -> Handler r [TOTPCredentialInfo]
-mockList _lusr = liftIO (QC.generate (QC.resize mockMaxListed QC.arbitrary))
+-- | The authenticator apps, plus recovery codes whenever at least one of them
+-- is activated.
+mockList :: Local UserId -> Handler r [MfaOption]
+mockList _lusr = do
+  creds :: [MfaCredentialInfo] <- liftIO (QC.generate (QC.resize mockMaxListed QC.arbitrary))
+  remaining <- liftIO (QC.generate (QC.chooseEnum (1, fromIntegral mockRecoveryCodeCount)))
+  pure $
+    map MfaOptionTotp creds
+      <> [MfaOptionRecovery remaining | any (isJust . (.activatedAt)) creds]
 
-mockRename :: Local UserId -> TOTPCredentialId -> TOTPCredentialName -> Handler r ()
+mockRename :: Local UserId -> MfaCredentialId -> MfaCredentialName -> Handler r ()
 mockRename _lusr _cid _body = pure ()
 
-mockDelete :: Local UserId -> TOTPCredentialId -> ReauthBody -> Handler r ()
+mockDelete :: Local UserId -> MfaCredentialId -> ReauthBody -> Handler r ()
 mockDelete _lusr _cid _body = pure ()
 
 --------------------------------------------------------------------------------

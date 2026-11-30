@@ -1053,10 +1053,11 @@ login domain email password = do
   req <- baseRequest domain Brig Versioned "login"
   submit "POST" $ req & addJSONObject ["email" .= email, "password" .= password] & addQueryParams [("persist", "true")]
 
-loginWithTotp :: (HasCallStack, MakesValue domain) => domain -> String -> String -> String -> App Response
-loginWithTotp domain email password totpCode = do
+-- | Takes an authenticator-app code without type prefix (V20 format).
+loginWithMfa :: (HasCallStack, MakesValue domain) => domain -> String -> String -> String -> App Response
+loginWithMfa domain email password mfaCode = do
   req <- baseRequest domain Brig Versioned "login"
-  submit "POST" $ req & addJSONObject ["email" .= email, "password" .= password, "totp_code" .= totpCode] & addQueryParams [("persist", "true")]
+  submit "POST" $ req & addJSONObject ["email" .= email, "password" .= password, "mfa_type" .= ("totp" :: String), "mfa_code" .= mfaCode] & addQueryParams [("persist", "true")]
 
 loginWithSessionCookie :: (HasCallStack, MakesValue domain) => domain -> String -> String -> App Response
 loginWithSessionCookie domain email password = do
@@ -1382,7 +1383,7 @@ getSystemSettingsInternal user = do
   submit "GET" req
 
 ----------------------------------------------------------------
--- TOTP
+-- MFA
 
 -- Raw request body, so that malformed second factors can be sent as well.
 putPasswordWithBody :: (HasCallStack, MakesValue user) => user -> Value -> App Response
@@ -1390,27 +1391,27 @@ putPasswordWithBody user body = do
   req <- baseRequest user Brig Versioned "/self/password"
   submit "PUT" $ req & addJSON body
 
-enrolTotp :: (HasCallStack, MakesValue user) => user -> Value -> App Response
-enrolTotp user body = do
-  req <- baseRequest user Brig Versioned "/self/totp"
+enrolMfa :: (HasCallStack, MakesValue user) => user -> Value -> App Response
+enrolMfa user body = do
+  req <- baseRequest user Brig Versioned "/self/mfa"
   submit "POST" $ req & addJSON body
 
-activateTotp :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
-activateTotp user cid body = do
-  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "totp", cid, "activate"])
+activateMfa :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
+activateMfa user cid body = do
+  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "mfa", cid, "activate"])
   submit "POST" $ req & addJSON body
 
-listTotp :: (HasCallStack, MakesValue user) => user -> App Response
-listTotp user = do
-  req <- baseRequest user Brig Versioned "/self/totp"
+listMfa :: (HasCallStack, MakesValue user) => user -> App Response
+listMfa user = do
+  req <- baseRequest user Brig Versioned "/self/mfa"
   submit "GET" req
 
-renameTotp :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
-renameTotp user cid body = do
-  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "totp", cid])
+renameMfa :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
+renameMfa user cid body = do
+  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "mfa", cid])
   submit "PUT" $ req & addJSON body
 
-deleteTotp :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
-deleteTotp user cid body = do
-  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "totp", cid])
+deleteMfa :: (HasCallStack, MakesValue user) => user -> String -> Value -> App Response
+deleteMfa user cid body = do
+  req <- baseRequest user Brig Versioned (joinHttpPath ["self", "mfa", cid])
   submit "DELETE" $ req & addJSON body

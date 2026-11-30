@@ -15,19 +15,19 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.Routes where
+module Test.Mfa.Routes where
 
 import qualified API.Brig as Brig
 import SetupHelpers
-import Test.TOTP.Helpers (isRecoveryCodeShaped, someCredentialId)
-import Test.TOTP.MockBodies
+import Test.Mfa.Helpers (isRecoveryCodeShaped, someCredentialId)
+import Test.Mfa.MockBodies
 import Testlib.Prelude
 
-testTotpActivate :: (HasCallStack) => App ()
-testTotpActivate = do
+testMfaActivate :: (HasCallStack) => App ()
+testMfaActivate = do
   alice <- randomUser OwnDomain def
   cid <- someCredentialId alice
-  bindResponse (Brig.activateTotp alice cid mockActivateBody) $ \resp -> do
+  bindResponse (Brig.activateMfa alice cid mockActivateBody) $ \resp -> do
     resp.status `shouldMatchInt` 200
     codes <- resp.json %. "codes" & asList
     for_ codes $ \c -> do
@@ -36,28 +36,35 @@ testTotpActivate = do
         ("recovery code has the wrong shape: " <> code)
         (isRecoveryCodeShaped code)
 
-testTotpList :: (HasCallStack) => App ()
-testTotpList = do
+testMfaList :: (HasCallStack) => App ()
+testMfaList = do
   alice <- randomUser OwnDomain def
-  bindResponse (Brig.listTotp alice) $ \resp -> do
+  bindResponse (Brig.listMfa alice) $ \resp -> do
     resp.status `shouldMatchInt` 200
     creds <- asList resp.json
     for_ creds $ \c -> do
-      void $ asString (c %. "id")
-      void $ asString (c %. "name")
-      void $ asString (c %. "created_at")
+      mfaType <- asString (c %. "mfa_type")
+      case mfaType of
+        "totp" -> do
+          void $ asString (c %. "id")
+          void $ asString (c %. "name")
+          void $ asString (c %. "created_at")
+        "recovery" -> do
+          remaining <- asInt (c %. "remaining")
+          when (remaining <= 0) $ assertFailure ("recovery entry with remaining = " <> show remaining)
+        other -> assertFailure ("unexpected mfa_type: " <> other)
       -- the secret and the URI are returned by enrolment and never again
       lookupField c "secret" `shouldMatch` noValue
       lookupField c "uri" `shouldMatch` noValue
 
-testTotpRename :: (HasCallStack) => App ()
-testTotpRename = do
+testMfaRename :: (HasCallStack) => App ()
+testMfaRename = do
   alice <- randomUser OwnDomain def
   cid <- someCredentialId alice
-  Brig.renameTotp alice cid mockRenameBody >>= assertStatus 200
+  Brig.renameMfa alice cid mockRenameBody >>= assertStatus 200
 
-testTotpDelete :: (HasCallStack) => App ()
-testTotpDelete = do
+testMfaDelete :: (HasCallStack) => App ()
+testMfaDelete = do
   alice <- randomUser OwnDomain def
   cid <- someCredentialId alice
-  Brig.deleteTotp alice cid mockDeleteBody >>= assertStatus 200
+  Brig.deleteMfa alice cid mockDeleteBody >>= assertStatus 200

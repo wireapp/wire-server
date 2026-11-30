@@ -62,7 +62,7 @@ module Wire.API.Team.Member
     -- * TeamMemberDeleteData
     TeamMemberDeleteData (..),
     tmdAuthPassword,
-    tmdTotpCode,
+    tmdMfaCode,
 
     -- * Permissions
     isAdminOrOwner,
@@ -98,7 +98,7 @@ import Wire.API.Team.Collaborator qualified as Collaborator
 import Wire.API.Team.HardTruncationLimit
 import Wire.API.Team.Permission
 import Wire.API.Team.Role
-import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (SecondFactorCode, mfaCodeFieldSchema)
 import Wire.Arbitrary
 import Wire.Sem.Paging
 import Wire.Sem.Paging.Cassandra
@@ -438,7 +438,7 @@ instance ToSchema NewTeamMember where
 
 data TeamMemberDeleteData = TeamMemberDeleteData
   { _tmdAuthPassword :: Maybe PlainTextPassword6,
-    _tmdTotpCode :: Maybe SecondFactorCode
+    _tmdMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform TeamMemberDeleteData)
@@ -449,7 +449,7 @@ instance ToSchema TeamMemberDeleteData where
     objectWithDocModifier (description ?~ "Data for a team member deletion request in case of binding teams.") $
       TeamMemberDeleteData
         <$> _tmdAuthPassword .= optFieldWithDocModifier "password" (description ?~ "The account password to authorise the deletion.") (maybeWithDefault Null schema)
-        <*> _tmdTotpCode .= totpCodeFieldSchema
+        <*> _tmdMfaCode .= mfaCodeFieldSchema
 
 optionalPermissions :: TeamMemberOptPerms -> Maybe Permissions
 optionalPermissions = _nPermissions . _newTeamMember

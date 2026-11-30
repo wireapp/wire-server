@@ -1,3 +1,4 @@
 {
-    "totp_code": "recovery:3MK7-9WQX-0V2H-8TZB"
+    "mfa_code": "3MK7-9WQX-0V2H-8TZB",
+    "mfa_type": "recovery"
 }

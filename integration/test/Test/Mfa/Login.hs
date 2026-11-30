@@ -15,33 +15,33 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.Login where
+module Test.Mfa.Login where
 
 import qualified API.Brig as Brig
 import API.Common (defPassword)
 import SetupHelpers
-import Test.TOTP.MockBodies
+import Test.Mfa.MockBodies
 import Testlib.Prelude
 
--- | Login with a totp_code field succeeds: the mock parses the field and
--- ignores it.
-testLoginWithValidTotpCode :: (HasCallStack) => App ()
-testLoginWithValidTotpCode = do
+-- | Login with a second factor succeeds: the mock parses the fields and
+-- ignores them.
+testLoginWithValidMfaCode :: (HasCallStack) => App ()
+testLoginWithValidMfaCode = do
   alice <- randomUser OwnDomain def
   email <- asString (alice %. "email")
-  Brig.loginWithTotp alice email defPassword mockLoginTotpCode >>= assertStatus 200
+  Brig.loginWithMfa alice email defPassword mockLoginMfaCode >>= assertStatus 200
 
--- | Login with a malformed totp_code value (not a valid SecondFactorCode
--- format) returns 400 — parsing is real even though enforcement is not.
-testLoginWithInvalidTotpCode :: (HasCallStack) => App ()
-testLoginWithInvalidTotpCode = do
+-- | Login with a malformed mfa_code value (not a valid code of its mfa_type)
+-- returns 400 — parsing is real even though enforcement is not.
+testLoginWithInvalidMfaCode :: (HasCallStack) => App ()
+testLoginWithInvalidMfaCode = do
   alice <- randomUser OwnDomain def
   email <- asString (alice %. "email")
   req <- baseRequest alice Brig Versioned "login"
   submit
     "POST"
     ( req
-        & addJSONObject ["email" .= email, "password" .= defPassword, "totp_code" .= ("not-a-valid-totp-code" :: String)]
+        & addJSONObject ["email" .= email, "password" .= defPassword, "mfa_type" .= ("totp" :: String), "mfa_code" .= ("not-a-valid-totp-code" :: String)]
         & addQueryParams [("persist", "true")]
     )
     >>= assertStatus 400

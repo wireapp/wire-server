@@ -1,4 +1,5 @@
 {
-    "password": "secret password",
-    "totp_code": "totp:014921"
+    "mfa_code": "014921",
+    "mfa_type": "totp",
+    "password": "secret password"
 }

@@ -15,21 +15,21 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.Enrol where
+module Test.Mfa.Enrol where
 
 import qualified API.Brig as Brig
 import qualified Data.ByteString.Char8 as BSChar8
 import qualified Network.HTTP.Types.URI as HttpUri
 import qualified Network.URI as NetUri
 import SetupHelpers
-import Test.TOTP.Helpers (responseHeader)
-import Test.TOTP.MockBodies
+import Test.Mfa.Helpers (responseHeader)
+import Test.Mfa.MockBodies
 import Testlib.Prelude
 
-testTotpEnrol :: (HasCallStack) => App ()
-testTotpEnrol = do
+testMfaEnrol :: (HasCallStack) => App ()
+testMfaEnrol = do
   alice <- randomUser OwnDomain def
-  bindResponse (Brig.enrolTotp alice mockEnrolBody) $ \resp -> do
+  bindResponse (Brig.enrolMfa alice mockEnrolBody) $ \resp -> do
     resp.status `shouldMatchInt` 201
 
     -- the one response in the set that carries a secret must not be cached
@@ -54,10 +54,10 @@ testTotpEnrol = do
     period `shouldMatchInt` 30
 
 -- | secret and uri field in response match.
-testTotpEnrolUriMatchesSecret :: (HasCallStack) => App ()
-testTotpEnrolUriMatchesSecret = do
+testMfaEnrolUriMatchesSecret :: (HasCallStack) => App ()
+testMfaEnrolUriMatchesSecret = do
   alice <- randomUser OwnDomain def
-  bindResponse (Brig.enrolTotp alice mockEnrolBody) $ \resp -> do
+  bindResponse (Brig.enrolMfa alice mockEnrolBody) $ \resp -> do
     resp.status `shouldMatchInt` 201
     secret <- asString (resp.json %. "secret")
     uriText <- asString (resp.json %. "uri")

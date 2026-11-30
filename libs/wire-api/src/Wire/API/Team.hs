@@ -55,7 +55,7 @@ module Wire.API.Team
     -- * TeamDeleteData
     TeamDeleteData (..),
     tdAuthPassword,
-    tdTotpCode,
+    tdMfaCode,
     tdVerificationCode,
 
     -- * Misc
@@ -81,7 +81,7 @@ import Data.Text.Encoding qualified as T
 import Imports
 import Test.QuickCheck.Gen (suchThat)
 import Wire.API.Asset (AssetKey)
-import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (SecondFactorCode, mfaCodeFieldSchema)
 import Wire.Arbitrary (Arbitrary (arbitrary), GenericUniform (..))
 
 --------------------------------------------------------------------------------
@@ -273,7 +273,7 @@ instance ToSchema TeamUpdateData where
 data TeamDeleteData = TeamDeleteData
   { _tdAuthPassword :: Maybe PlainTextPassword6,
     _tdVerificationCode :: Maybe Code.Value,
-    _tdTotpCode :: Maybe SecondFactorCode
+    _tdMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show)
   deriving (ToJSON, FromJSON, S.ToSchema) via (Schema TeamDeleteData)
@@ -287,7 +287,7 @@ instance ToSchema TeamDeleteData where
       TeamDeleteData
         <$> _tdAuthPassword .= optField "password" (maybeWithDefault Null schema)
         <*> _tdVerificationCode .= maybe_ (optField "verification_code" schema)
-        <*> _tdTotpCode .= totpCodeFieldSchema
+        <*> _tdMfaCode .= mfaCodeFieldSchema
 
 makeLenses ''Team
 makeLenses ''TeamList

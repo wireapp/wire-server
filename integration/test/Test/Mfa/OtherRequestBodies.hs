@@ -15,22 +15,22 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.OtherRequestBodies where
+module Test.Mfa.OtherRequestBodies where
 
 import qualified API.Brig as Brig
 import API.Common (defPassword)
 import SetupHelpers
-import Test.TOTP.MockBodies
+import Test.Mfa.MockBodies
 import Testlib.Prelude
 
--- One endpoint stands in for all of them.  Which bodies accept a totp_code,
+-- One endpoint stands in for all of them.  Which bodies accept a second factor,
 -- and that a malformed one is rejected, is settled by the schemas and asserted
--- per type in the unit test (@Test.Wire.API.User.Auth.TOTP@); what is left for
+-- per type in the unit test (@Test.Wire.API.User.Auth.Mfa@); what is left for
 -- an integration test is that a handler which already authenticates the caller
 -- neither chokes on the new field nor lets it replace the password.
 
-testMockTotpChangePassword :: (HasCallStack) => App ()
-testMockTotpChangePassword =
+testMockMfaChangePassword :: (HasCallStack) => App ()
+testMockMfaChangePassword =
   withModifiedBackend
     def
       { brigCfg =
@@ -45,13 +45,22 @@ testMockTotpChangePassword =
             object
               [ "old_password" .= defPassword,
                 "new_password" .= newPassword,
-                "totp_code" .= mockLoginTotpCode
+                "mfa_type" .= ("totp" :: String),
+                "mfa_code" .= mockLoginMfaCode
               ]
           request = Brig.putPasswordWithBody alice
       -- Do not accept a 4xx from business logic as proof that parsing worked:
       -- these must all fail with 400 before a valid request can mutate the state.
-      for_ [toJSON ("123456" :: String), toJSON ("totp:abc" :: String), toJSON ("recovery:invalid" :: String), Number 123456, Bool True] $ \code ->
-        setField "totp_code" code body >>= request >>= assertStatus 400
+      for_
+        [ ("totp", toJSON ("totp:123456" :: String)),
+          ("totp", toJSON ("abc" :: String)),
+          ("recovery", toJSON ("invalid" :: String)),
+          ("sms", toJSON ("123456" :: String)),
+          ("totp", Number 123456)
+        ]
+        $ \(ty :: String, code) ->
+          setField "mfa_type" ty body >>= setField "mfa_code" code >>= request >>= assertStatus 400
+      removeField "mfa_type" body >>= request >>= assertStatus 400
       setField "old_password" ("wrong-password" :: String) body >>= request >>= assertStatus 403
       request body >>= assertStatus 200
       Brig.login alice email newPassword >>= assertStatus 200
