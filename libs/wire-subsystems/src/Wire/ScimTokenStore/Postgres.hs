@@ -18,9 +18,9 @@
 -- | Postgres interpreter for 'ScimTokenStore'. Tokens are only ever stored and
 -- looked up under their hashed key (see 'hashedKey').
 --
--- FUTUREWORK: a Cassandra -> Postgres backfill must re-key legacy plaintext
--- rows to the hashed key (and drop duplicates by token id) when copying, as
--- this interpreter does not look up plaintext keys.
+-- The Cassandra -> Postgres backfill ('Wire.ScimTokenStore.Migration') hashes
+-- legacy plaintext Cassandra keys before copying them ('upsertScimTokenHash'),
+-- as this interpreter does not look up plaintext keys.
 module Wire.ScimTokenStore.Postgres
   ( interpretScimTokenStoreToPostgres,
     upsertScimTokenHash,
