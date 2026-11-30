@@ -32,7 +32,7 @@ import Polysemy.Async
 import Polysemy.AtomicState
 import Polysemy.Conc (interpretRace)
 import Polysemy.Conc.Effect.Race hiding (Timeout)
-import Polysemy.Error (runError)
+import Polysemy.Error (Error)
 import Polysemy.Input
 import Polysemy.Resource (Resource, resourceToIOFinal)
 import Polysemy.TinyLog
@@ -125,7 +125,7 @@ migrateAllScimTokens migOpts migCounter migDuration = do
     .| logRetrievedPage migOpts.pageSize id
     -- NB: the row key (@token_@) is a live SCIM bearer credential for legacy
     -- rows, so it must never be used as a log field; identify rows by team/id.
-    .| C.mapM_ (traverse_ (\row@(_, team, tid, _, _, _, _) -> handleErrors (encodeUtf8 (UUID.toText team <> "/" <> UUID.toText tid)) (migrateScimTokenRow migOpts migCounter migDuration row)))
+    .| C.mapM_ (traverse_ (\row@(_, team, tid, _, _, _, _) -> handleLockAndDBErrors (encodeUtf8 (UUID.toText team <> "/" <> UUID.toText tid)) (migrateScimTokenRow migOpts migCounter migDuration row)))
 
 migrateScimTokenRow ::
   ( PGConstraints r,
@@ -133,7 +133,8 @@ migrateScimTokenRow ::
     Member Resource r,
     Member Race r,
     Member Async r,
-    Member (Input ClientState) r
+    Member (Input ClientState) r,
+    Member (Error MigrationLockError) r
   ) =>
   MigrationOptions ->
   Prometheus.Counter ->
@@ -155,31 +156,30 @@ migrateScimTokenRow migOpts migCounter migDuration (_, team, tid, _, _, _, _) =
       -- incident). Dual-write token mutations take the shared lock on the same
       -- key ('Wire.ScimTokenStore.DualWrite'), so they are serialized against
       -- this copy.
-      void . runError @MigrationLockError $
-        withExclusiveMigrationLockAndTimeout migOpts.timeout migDuration [ScimTokenLockKey (team', tid')] $ do
-          client <- input @ClientState
-          freshRows <- embedClient client $ retry x1 (query selectFreshScimToken (params LocalQuorum (team, tid)))
-          for_ (listToMaybe freshRows) $ \(freshKey, freshTeam, freshTid, freshCreatedAt, freshIdp, freshDescr, freshName) ->
-            for_
-              ( do
-                  infoTeam <- hush (postgresUnmarshall freshTeam)
-                  infoTid <- hush (postgresUnmarshall freshTid)
-                  infoIdp <- hush (postgresUnmarshall freshIdp)
-                  pure
-                    ( lookupKeyHash freshKey,
-                      ScimTokenInfo
-                        { stiTeam = infoTeam,
-                          stiId = infoTid,
-                          stiCreatedAt = freshCreatedAt,
-                          stiIdP = infoIdp,
-                          stiDescr = freshDescr,
-                          stiName = fromMaybe (idToText infoTid) freshName
-                        }
-                    )
-              )
-              $ \(tokKey, tokInfo) -> do
-                Postgres.upsertScimTokenHash tokKey tokInfo
-                liftIO $ Prometheus.incCounter migCounter
+      withExclusiveMigrationLockAndTimeout migOpts.timeout migDuration [ScimTokenLockKey (team', tid')] $ do
+        client <- input @ClientState
+        freshRows <- embedClient client $ retry x1 (query selectFreshScimToken (params LocalQuorum (team, tid)))
+        for_ (listToMaybe freshRows) $ \(freshKey, freshTeam, freshTid, freshCreatedAt, freshIdp, freshDescr, freshName) ->
+          for_
+            ( do
+                infoTeam <- hush (postgresUnmarshall freshTeam)
+                infoTid <- hush (postgresUnmarshall freshTid)
+                infoIdp <- hush (postgresUnmarshall freshIdp)
+                pure
+                  ( lookupKeyHash freshKey,
+                    ScimTokenInfo
+                      { stiTeam = infoTeam,
+                        stiId = infoTid,
+                        stiCreatedAt = freshCreatedAt,
+                        stiIdP = infoIdp,
+                        stiDescr = freshDescr,
+                        stiName = fromMaybe (idToText infoTid) freshName
+                      }
+                  )
+            )
+            $ \(tokKey, tokInfo) -> do
+              Postgres.upsertScimTokenHash tokKey tokInfo
+              liftIO $ Prometheus.incCounter migCounter
 
 -- | Fresh point-read of one token row from the by-team table, executed inside
 -- the exclusive migration lock.

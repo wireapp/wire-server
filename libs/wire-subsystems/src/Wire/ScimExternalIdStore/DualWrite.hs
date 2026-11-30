@@ -67,8 +67,11 @@ interpretScimExternalIdStoreToCassandraAndPostgres = interpret $ \case
     Cassandra.scimExternalIdStoreToCassandra (Wire.ScimExternalIdStore.lookup tid eid)
   Delete tid eid ->
     withMigrationLocks LockShared (MilliSeconds 500) [ScimExternalIdLockKey (tid, eid)] $ do
-      Cassandra.scimExternalIdStoreToCassandra (delete tid eid)
+      -- Postgres first, see 'Wire.ScimTokenStore.DualWrite': a failed
+      -- Cassandra delete then leaves the mapping in the source of truth
+      -- instead of a stale copy in Postgres that nothing removes.
       Postgres.interpretScimExternalIdStoreToPostgres (delete tid eid)
+      Cassandra.scimExternalIdStoreToCassandra (delete tid eid)
   InsertStatus tid veid uid status ->
     let eid = validScimIdExternal veid
      in withMigrationLocks LockShared (MilliSeconds 500) [ScimExternalIdLockKey (tid, eid)] $ do

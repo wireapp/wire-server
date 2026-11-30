@@ -22,6 +22,7 @@ import Data.Conduit
 import Data.Conduit.List qualified as C
 import Data.Text.Encoding (encodeUtf8)
 import Data.UUID (UUID)
+import Data.UUID qualified as UUID
 import Hasql.Pool.Extended qualified as HasqlPoolExt
 import Imports
 import Polysemy
@@ -29,7 +30,7 @@ import Polysemy.Async
 import Polysemy.AtomicState
 import Polysemy.Conc (interpretRace)
 import Polysemy.Conc.Effect.Race hiding (Timeout)
-import Polysemy.Error (runError)
+import Polysemy.Error (Error)
 import Polysemy.Input
 import Polysemy.Resource (Resource, resourceToIOFinal)
 import Polysemy.TinyLog
@@ -111,7 +112,7 @@ migrateAllScimExternalIds migOpts migCounter migDuration = do
   lift $ info $ Log.msg (Log.val "migrateAllScimExternalIds")
   withCount (paginateSem selectAllScimExternalIds (paramsP LocalQuorum () migOpts.pageSize) x5)
     .| logRetrievedPage migOpts.pageSize id
-    .| C.mapM_ (traverse_ (\row@(_, eid, _, _) -> handleErrors (encodeUtf8 eid) (migrateScimExternalIdRow migOpts migCounter migDuration row)))
+    .| C.mapM_ (traverse_ (\row@(team, _, _, _) -> handleLockAndDBErrors (encodeUtf8 (UUID.toText team)) (migrateScimExternalIdRow migOpts migCounter migDuration row)))
 
 migrateScimExternalIdRow ::
   ( PGConstraints r,
@@ -119,7 +120,8 @@ migrateScimExternalIdRow ::
     Member Resource r,
     Member Race r,
     Member Async r,
-    Member (Input ClientState) r
+    Member (Input ClientState) r,
+    Member (Error MigrationLockError) r
   ) =>
   MigrationOptions ->
   Prometheus.Counter ->
@@ -138,19 +140,18 @@ migrateScimExternalIdRow migOpts migCounter migDuration (team, eid, _uid, _statu
     -- values. Dual-write mutations take the shared lock on the same key
     -- ('Wire.ScimExternalIdStore.DualWrite'), so they are serialized against
     -- this copy.
-    void . runError @MigrationLockError $
-      withExclusiveMigrationLockAndTimeout migOpts.timeout migDuration [ScimExternalIdLockKey (team', eid)] $ do
-        client <- input @ClientState
-        freshRows <- embedClient client $ retry x1 (query selectFreshScimExternalId (params LocalQuorum (team, eid)))
-        for_ (listToMaybe freshRows) $ \(freshUser, freshStatus) ->
-          for_
-            ( (,)
-                <$> hush (postgresUnmarshall freshUser)
-                <*> hush (traverse postgresUnmarshall freshStatus)
-            )
-            $ \(uid'', status'') -> do
-              Postgres.upsertScimExternalId team' eid uid'' status''
-              liftIO $ Prometheus.incCounter migCounter
+    withExclusiveMigrationLockAndTimeout migOpts.timeout migDuration [ScimExternalIdLockKey (team', eid)] $ do
+      client <- input @ClientState
+      freshRows <- embedClient client $ retry x1 (query selectFreshScimExternalId (params LocalQuorum (team, eid)))
+      for_ (listToMaybe freshRows) $ \(freshUser, freshStatus) ->
+        for_
+          ( (,)
+              <$> hush (postgresUnmarshall freshUser)
+              <*> hush (traverse postgresUnmarshall freshStatus)
+          )
+          $ \(uid'', status'') -> do
+            Postgres.upsertScimExternalId team' eid uid'' status''
+            liftIO $ Prometheus.incCounter migCounter
 
 -- | Fresh point-read of one scim_external row, executed inside the exclusive
 -- migration lock.

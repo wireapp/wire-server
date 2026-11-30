@@ -52,6 +52,11 @@ import Wire.ScimTokenStore.Postgres qualified as Postgres
 -- (unlike a stale copied row, it would not self-heal, because the Cassandra
 -- source row is gone and nothing else would overwrite the Postgres copy).
 --
+-- Deletes hit Postgres before Cassandra: if the Cassandra delete then fails,
+-- the token is still in Cassandra (the source of truth) and the copier
+-- re-copies it, whereas the reverse order would leave a revoked token in
+-- Postgres that nothing removes and that becomes valid again at cutover.
+--
 -- 'Insert' is lock-free: it creates a brand-new token with a fresh id that the
 -- copier never has in its scanned page, and the copier's in-lock re-read
 -- cannot resurrect a row that a concurrent delete removed.
@@ -86,8 +91,8 @@ interpretScimTokenStoreToCassandraAndPostgres = interpret $ \case
       Postgres.interpretScimTokenStoreToPostgres (updateName team tid name)
   Delete team tid ->
     withMigrationLocks LockShared (MilliSeconds 500) [ScimTokenLockKey (team, tid)] $ do
-      Cassandra.scimTokenStoreToCassandra (delete team tid)
       Postgres.interpretScimTokenStoreToPostgres (delete team tid)
+      Cassandra.scimTokenStoreToCassandra (delete team tid)
   DeleteByTeam team -> do
     -- Enumerate the team's tokens (Cassandra is the source of truth) and lock
     -- every one of them, so the team-wide delete is serialized against the
@@ -96,5 +101,5 @@ interpretScimTokenStoreToCassandraAndPostgres = interpret $ \case
     tokens <- Cassandra.scimTokenStoreToCassandra (lookupByTeam team)
     let lockKeys = (\sti -> ScimTokenLockKey (team, sti.stiId)) <$> tokens
     withMigrationLocks LockShared (MilliSeconds 500) lockKeys $ do
-      Cassandra.scimTokenStoreToCassandra (deleteByTeam team)
       Postgres.interpretScimTokenStoreToPostgres (deleteByTeam team)
+      Cassandra.scimTokenStoreToCassandra (deleteByTeam team)
