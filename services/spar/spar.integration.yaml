@@ -56,6 +56,7 @@ postgresMigration:
   nonce: cassandra
   connections: cassandra
   sessions: cassandra
+  oauthAuthCode: cassandra
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"

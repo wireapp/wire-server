@@ -617,6 +617,7 @@ spar:
       nonce: {{ .Values.nonceStore }}
       connections: {{ .Values.connectionsStore }}
       sessions: {{ .Values.sessionsStore }}
+      oauthAuthCode: {{ .Values.oauthAuthCodeStore }}
     logLevel: Debug
     domain: zinfra.io
     appUri: http://spar:8080/

@@ -1053,7 +1053,8 @@ defaultTestOpts =
             budget = CassandraStorage,
             nonce = CassandraStorage,
             connections = CassandraStorage,
-            sessions = CassandraStorage
+            sessions = CassandraStorage,
+            oauthAuthCode = CassandraStorage
           },
       postgresqlPassword = Nothing
     }

@@ -909,6 +909,7 @@ spar:
       nonce: cassandra
       connections: cassandra
       sessions: cassandra
+      oauthAuthCode: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
