@@ -34,6 +34,7 @@ import Brig.API.Connection qualified as API
 import Brig.API.Error
 import Brig.API.Handler
 import Brig.API.MLS.KeyPackages
+import Brig.API.MLS.Util (assertMLSEnabled)
 import Brig.API.OAuth (oauthAPI)
 import Brig.API.Public.Swagger
 import Brig.API.TOTP.Mock (totpAPI)
@@ -768,7 +769,9 @@ addClient lusr con new = do
   lift $ liftSem $ ClientSubsystem.addClient lusr (Just con) new
 
 updateClient :: (Member ClientSubsystem r) => UserId -> ClientId -> Public.UpdateClient -> Handler r ()
-updateClient uid cid payload = lift $ liftSem $ ClientSubsystem.updateClient uid cid payload
+updateClient uid cid payload = do
+  unless (Map.null payload.updateClientMLSKeyRotations) assertMLSEnabled
+  lift . liftSem $ ClientSubsystem.updateClient uid cid payload
 
 deleteClient ::
   (Member ClientSubsystem r) =>
