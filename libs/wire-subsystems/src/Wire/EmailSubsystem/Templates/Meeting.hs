@@ -29,7 +29,12 @@ data MeetingTemplates = MeetingTemplates
     meetingCancelEmail :: MeetingEmailTemplate,
     -- | Building blocks of the update email, concatenated into its
     -- @${update_blocks}@ placeholder according to what changed.
-    meetingUpdateBlocks :: MeetingUpdateBlocks
+    meetingUpdateBlocks :: MeetingUpdateBlocks,
+    -- | Whether this locale's update email has the @${update_blocks}@
+    -- placeholder. Locales whose update template was not regenerated for it
+    -- keep the previous structure; brig renders their update emails with the
+    -- default locale instead.
+    meetingUpdateHasBlocks :: Bool
   }
 
 data MeetingUpdateBlocks = MeetingUpdateBlocks
@@ -44,6 +49,7 @@ data MeetingBlockTemplate = MeetingBlockTemplate
   { blockHtml :: Template,
     blockText :: Template
   }
+
 data MeetingEmailTemplate = MeetingEmailTemplate
   { meetingEmailSubject :: Template,
     meetingEmailBodyText :: Template,

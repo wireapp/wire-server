@@ -116,7 +116,7 @@ renderHtmlWithBrandingSemRaw rawKeys =
 -- | Escapes a value line by line for an HTML template, so that the line
 -- breaks of multi-line values survive.
 escapeHtmlLines :: Text -> Text
-escapeHtmlLines = DT.intercalate "<br />" . map HTML.text . DT.splitOn "\n"
+escapeHtmlLines = DT.intercalate "<br />" . map HTML.text . DT.splitOn "\n" . DT.filter (/= '\r')
 
 -- If a template field is not declared, do not replace it and drop key to `Output` effect.  This way we catch all errors, not just the first, and the caller gets to decide what to do with the error.
 renderWithBrandingSem :: (Member (Output Text) r) => (Text -> Text -> Text) -> Template -> Branding -> Sem r Lazy.Text
@@ -287,7 +287,8 @@ loadTeamTemplates tOptions templatesDir defLocale sender = readLocalesDir defLoc
     readText' = readTextWithDefault templatesDir defLocale "team"
 
 loadMeetingTemplates :: FilePath -> Locale -> EmailAddress -> IO (Localised MeetingTemplates)
-loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale templatesDir "meeting" $ \fp ->
+loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale templatesDir "meeting" $ \fp -> do
+  hasBlocks <- DT.isInfixOf "${update_blocks}" <$> readText' fp "email/update.txt"
   MeetingTemplates
     <$> ( MeetingEmailTemplate
             <$> readTemplate' fp "email/invitation-subject.txt"
@@ -315,6 +316,7 @@ loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale te
             <*> block fp "../partials/meeting-update-name"
             <*> block fp "../partials/meeting-update-summary"
         )
+    <*> pure hasBlocks
   where
     readTemplate' = readTemplateWithDefault templatesDir defLocale "meeting"
     readText' = readTextWithDefault templatesDir defLocale "meeting"

@@ -19,9 +19,9 @@ module Wire.EmailSubsystem.TemplateSpec (spec) where
 
 import Data.Code
 import Data.Domain (Domain (..))
-import Data.LanguageCodes (ISO639_1 (EN))
 import Data.Id
 import Data.Json.Util
+import Data.LanguageCodes (ISO639_1 (EN))
 import Data.Map qualified as Map
 import Data.Misc (HttpsUrl (..))
 import Data.Qualified (Qualified (..))
@@ -165,15 +165,35 @@ testMeetingUpdateBlocksEmail templates = do
             previousTzid = meeting.tzid
           }
       (errs, mail) =
-        run $ runOutputList @Text $
-          renderMeetingUpdateEmail to hostName hostEmail meeting "" (Just previous) tpl templates.meetingUpdateBlocks branding Nothing
+        run $
+          runOutputList @Text $
+            renderMeetingUpdateEmail to hostName hostEmail meeting "" (Just previous) tpl templates.meetingUpdateBlocks branding Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   let txt = plainTextOf mail
-  mapM_ (assertInfixOf txt) ["Updated time:", "11:00 AM – 12:00 PM (CEST)", "Previous time:", "10:00 AM – 12:30 PM (CEST)", "Updated name:", "Previous name:", "Old title\n"]
+      summary = "Time zone changed\r\nRecurrence changed"
+      (summaryErrs, summaryMail) =
+        run $
+          runOutputList @Text $
+            renderMeetingUpdateEmail to hostName hostEmail meeting summary Nothing tpl templates.meetingUpdateBlocks branding Nothing
+  assertNoErrors summaryErrs
+  for_
+    [ "Updated time:",
+      "11:00 AM – 12:00 PM (CEST)",
+      "Previous time:",
+      "10:00 AM – 12:30 PM (CEST)",
+      "Updated name:",
+      "Previous name:",
+      "Old title\n"
+    ]
+    (txt `shouldContain`)
+  htmlTextOf mail `shouldContain` "Previous name:"
+  -- One change per line, in the text and in the HTML; CR never survives.
+  plainTextOf summaryMail `shouldContain` "Time zone changed\nRecurrence changed"
+  htmlTextOf summaryMail `shouldContain` "Time zone changed<br />Recurrence changed"
+  plainTextOf summaryMail `shouldNotContain` "Updated time:"
+  htmlTextOf summaryMail `shouldNotContain` "${"
   lookup "Subject" mail.mailHeaders `shouldBe` Just "Updated: Quarterly Sync"
-  where
-    assertInfixOf h n = h `shouldContain` n
 
 testMeetingUpdateEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingUpdateEmail templates = do
@@ -280,6 +300,16 @@ plainTextOf mail =
         fromMaybe (error "No text part found") $
           find (\p -> p.partType == "text/plain; charset=utf-8") (head mail.mailParts)
    in case textPart.partContent of
+        PartContent content -> TL.unpack (decodeUtf8 content)
+        NestedParts ns -> error $ "Unexpected NestedParts: " ++ show ns
+
+-- | The HTML part of the mail's first alternative group.
+htmlTextOf :: (HasCallStack) => Mail -> String
+htmlTextOf mail =
+  let htmlPart' =
+        fromMaybe (error "No HTML part found") $
+          find (\p -> "text/html" `T.isPrefixOf` p.partType) (head mail.mailParts)
+   in case htmlPart'.partContent of
         PartContent content -> TL.unpack (decodeUtf8 content)
         NestedParts ns -> error $ "Unexpected NestedParts: " ++ show ns
 
