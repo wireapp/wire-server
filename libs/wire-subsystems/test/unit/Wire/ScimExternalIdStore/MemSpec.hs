@@ -28,12 +28,22 @@ import Polysemy.Check
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
-import Wire.API.User.Scim (ScimUserCreationStatus, ValidScimId)
+import Wire.API.User.Scim (ScimUserCreationStatus (..), ValidScimId)
 import Wire.ScimExternalIdStore qualified as E
 import Wire.ScimExternalIdStore.Mem (scimExternalIdStoreToMem)
 
 spec :: Spec
-spec =
+spec = do
+  prop "only the owner of an externalId reservation can complete it" $ \tid veid owner contender ->
+    owner /= contender ==>
+      let (_, actual) = run . scimExternalIdStoreToMem $ do
+            reserved <- E.reserveCreation tid veid Nothing owner
+            competed <- E.reserveCreation tid veid Nothing contender
+            wrongOwnerCompleted <- E.completeCreation tid veid contender
+            completed <- E.completeCreation tid veid owner
+            status <- E.lookupStatus tid veid
+            pure (reserved, competed, wrongOwnerCompleted, completed, status)
+       in actual === (True, False, False, True, Just (owner, ScimUserCreated))
   modifyMaxSuccess (const 1000) $
     propsForInterpreter "scimExternalIdStoreToMem" snd $
       pure . run . scimExternalIdStoreToMem
