@@ -143,7 +143,12 @@ meetingIcs method meeting hostName organizer attendee =
           veClass = def,
           veDTStart = Just (DTStartDateTime (UTCDateTime meeting.startTime) def),
           veCreated = Nothing,
-          veDescription = Nothing,
+          veDescription =
+            -- Google Calendar ignores the URL property on import and shows
+            -- the description, so the join link travels in both.
+            if method == IcsRequest
+              then Just (Description (LT.fromStrict (sanitizeText ("Join the meeting on Wire: " <> httpsUrlToText meeting.link))) Nothing Nothing def)
+              else Nothing,
           veGeo = Nothing,
           veLastMod = Nothing,
           veLocation = Nothing,

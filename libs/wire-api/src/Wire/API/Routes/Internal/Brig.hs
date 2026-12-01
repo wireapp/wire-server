@@ -85,7 +85,7 @@ import Wire.API.Connection
 import Wire.API.Error
 import Wire.API.Error.Brig
 import Wire.API.MLS.CipherSuite
-import Wire.API.Meeting (Meeting)
+import Wire.API.Meeting (Meeting, PreviousMeeting (..))
 import Wire.API.Pagination
 import Wire.API.Routes.FederationDomainConfig
 import Wire.API.Routes.Internal.Brig.Connection
@@ -712,6 +712,10 @@ data SendMeetingEmails = SendMeetingEmails
   { kind :: !MeetingEmailKind,
     -- | Required when kind == MeetingEmailUpdate, ignored otherwise.
     changeSummary :: !(Maybe Text),
+    -- | The meeting before an update, when its title or times changed; the
+    -- update email shows them as the previous values. Optional so that an
+    -- older galley's payloads still parse.
+    previousMeeting :: !(Maybe PreviousMeeting),
     meeting :: !Meeting,
     -- | Display name of the meeting creator (templates render "${host_name} (${host_email})").
     hostName :: !Text,
@@ -735,6 +739,7 @@ instance ToSchema SendMeetingEmails where
       SendMeetingEmails
         <$> kind .= field "kind" schema
         <*> changeSummary .= maybe_ (optField "change_summary" schema)
+        <*> previousMeeting .= maybe_ (optField "previous_meeting" schema)
         <*> meeting .= field "meeting" schema
         <*> hostName .= field "host_name" schema
         <*> hostEmail .= field "host_email" schema

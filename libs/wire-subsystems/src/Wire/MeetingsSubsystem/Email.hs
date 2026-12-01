@@ -288,15 +288,20 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
   where
     candidates = filter (/= sm.creator) memberIds
 
--- | Which meeting email to dispatch; 'DispatchUpdate' carries the change
--- summary rendered into the update email.
-data MeetingEmailDispatch = DispatchInvitation | DispatchUpdate !Text | DispatchCancel
+-- | Which meeting email to dispatch.
+data MeetingEmailDispatch
+  = DispatchInvitation
+  | -- | Update email: the summary lines for the other changes (time zone,
+    -- recurrence, join link) and, when the title or the times changed, the
+    -- meeting as it was before.
+    DispatchUpdate !Text !(Maybe API.PreviousMeeting)
+  | DispatchCancel
 
-dispatchPayload :: MeetingEmailDispatch -> (MeetingEmailKind, Maybe Text)
+dispatchPayload :: MeetingEmailDispatch -> (MeetingEmailKind, Maybe Text, Maybe API.PreviousMeeting)
 dispatchPayload = \case
-  DispatchInvitation -> (MeetingEmailInvitation, Nothing)
-  DispatchUpdate summary -> (MeetingEmailUpdate, Just summary)
-  DispatchCancel -> (MeetingEmailCancel, Nothing)
+  DispatchInvitation -> (MeetingEmailInvitation, Nothing, Nothing)
+  DispatchUpdate summary previous -> (MeetingEmailUpdate, Just summary, previous)
+  DispatchCancel -> (MeetingEmailCancel, Nothing, Nothing)
 
 -- | Dispatch the meeting emails as ONE batch RPC to brig, synchronously.
 sendMeetingEmailsPayload ::
@@ -311,11 +316,12 @@ sendMeetingEmailsPayload ::
   MeetingEmailDispatch ->
   Sem r ()
 sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch =
-  let (kind, changeSummary) = dispatchPayload dispatch
+  let (kind, changeSummary, previousMeeting) = dispatchPayload dispatch
    in BrigAPIAccess.sendMeetingEmails
         SendMeetingEmails
           { kind = kind,
             changeSummary = changeSummary,
+            previousMeeting = previousMeeting,
             meeting = mtg,
             hostName = hostName,
             hostEmail = hostEmail,
@@ -372,7 +378,7 @@ dispatchMeetingEmails ::
   MeetingEmailDispatch ->
   Sem r ()
 dispatchMeetingEmails (hostName, hostEmail, loc, mtg) recipients mInviter dispatch =
-  let (kind, _) = dispatchPayload dispatch
+  let (kind, _, _) = dispatchPayload dispatch
    in void . P.async $ meetingEmailChild (qUnqualified mtg.id) kind $
         sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch
 

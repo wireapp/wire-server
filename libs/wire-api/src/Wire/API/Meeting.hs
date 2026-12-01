@@ -33,6 +33,7 @@ module Wire.API.Meeting
 
     -- * Meetings (V19)
     Meeting (..),
+    PreviousMeeting (..),
     MeetingWithConversation (..),
     NewMeeting (..),
     UpdateMeeting (..),
@@ -232,6 +233,26 @@ meetingObject =
 
 instance ToSchema Meeting where
   schema = objectWithDocModifier (description ?~ "A meeting (immediate or scheduled)") meetingObject
+
+-- | The fields of a meeting before an update. Update emails show them as
+-- the previous values next to the updated ones.
+data PreviousMeeting = PreviousMeeting
+  { previousTitle :: !(Range 1 256 Text),
+    previousStartTime :: !UTCTime,
+    previousEndTime :: !UTCTime,
+    previousTzid :: !TimeZone
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema PreviousMeeting)
+
+instance ToSchema PreviousMeeting where
+  schema =
+    object $
+      PreviousMeeting
+        <$> previousTitle .= field "title" schema
+        <*> previousStartTime .= field "start_time" utcTimeSchema
+        <*> previousEndTime .= field "end_time" utcTimeSchema
+        <*> previousTzid .= field "tzid" schema
 
 -- | V16 (V15/V16) object schema. Keeps @end_time@ and appends the always-false
 -- @trial@ field (never stored).

@@ -240,7 +240,7 @@ interpretMeetingsSubsystem cfg = interpret $ \case
   AddInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     addInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   RemoveInvitedEmails zUser mConn mOAuthClient meetingId emails ->
-    removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod
+      removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod cfg.emailsEnabled
   ReplaceInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     replaceInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   CleanupOldMeetings cutoffTime batchSize ->
@@ -513,18 +513,28 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
           update.tzid
           update.recurrence
     lift $ notifyMeetingEvent zUser mConn conv.localMembers (Qualified conv.id_ (tDomain zUser)) maybeTeamId MeetingEvent.Update meetingId
-    -- Send update emails only when a stored field actually changed (an update
-    -- that merely repeats current values must not spam invitees).
-    let changes =
-          ["Title changed" | meeting.title /= updatedMeeting.title]
-            <> ["Start time changed" | meeting.startTime /= updatedMeeting.startTime]
-            <> ["End time changed" | meeting.endTime /= updatedMeeting.endTime]
-            <> ["Time zone changed" | meeting.tzid /= updatedMeeting.tzid]
+    -- Title and time changes are shown as updated/previous values by brig;
+    -- the summary lists the other changes. An update that repeats current
+    -- values sends nothing.
+    let timesChanged =
+          meeting.startTime /= updatedMeeting.startTime || meeting.endTime /= updatedMeeting.endTime
+        titleChanged = meeting.title /= updatedMeeting.title
+        changes =
+          ["Time zone changed" | meeting.tzid /= updatedMeeting.tzid]
             <> ["Recurrence changed" | meeting.recurrence /= updatedMeeting.recurrence]
-    unless (null changes) $
+        previous =
+          API.PreviousMeeting
+            { API.previousTitle = meeting.title,
+              API.previousStartTime = meeting.startTime,
+              API.previousEndTime = meeting.endTime,
+              API.previousTzid = meeting.tzid
+            }
+    when (timesChanged || titleChanged || not (null changes)) $
       lift $
         Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
-          DispatchUpdate (T.intercalate "\n" changes)
+          Email.DispatchUpdate
+            (T.intercalate "\n" changes)
+            (if timesChanged || titleChanged then Just previous else Nothing)
     lift $ storedMeetingToMeetingWithConversation (tDomain zUser) zUser conv updatedMeeting
 
 -- | V16 update path. The request is delegated to the shared update
@@ -725,7 +735,7 @@ refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEna
     -- the rendered link is the fresh one.
     lift $
       Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
-        DispatchUpdate "Join link changed"
+        Email.DispatchUpdate "Join link changed" Nothing
     pure $
       API.MeetingWithConversation
         { API.meeting = Email.mkApiMeeting (tDomain zUser) newLink (isJust mHashedPw) meeting,
@@ -1182,7 +1192,13 @@ removeInvitedEmailsImpl ::
     Member TeamSubsystem r,
     Member FeaturesConfigSubsystem r,
     Member (Error MeetingError) r,
-    Member Now r
+    Member Now r,
+    Member CodeStore r,
+    Member Licensing r,
+    Member BrigAPIAccess r,
+    Member (Final IO) r,
+    Member Async r,
+    Member TinyLog r
   ) =>
   Local UserId ->
   Maybe ConnId ->
@@ -1190,8 +1206,10 @@ removeInvitedEmailsImpl ::
   Qualified MeetingId ->
   [EmailAddress] ->
   NominalDiffTime ->
+  -- | Whether meeting emails are configured ('MeetingSystemConfig.emailsEnabled').
+  Bool ->
   Sem r Bool
-removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod = do
+removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod emailsEnabled = do
   maybeTeamId <- TeamSubsystem.internalGetOneUserTeam (tUnqualified zUser)
   checkMeetingsEnabled maybeTeamId
   result <-
@@ -1204,9 +1222,12 @@ removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod = do
       guard $ qDomain meetingId == tDomain zUser
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.removeInvitedEmails (qUnqualified meetingId) emails
+      -- Addresses that were invited until now get the cancellation email.
+      let removed = List.intersect storedMeeting.invitedEmails emails
+      unless (null removed) $
+        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
 
   pure $ isJust result
-
 replaceInvitedEmailsImpl ::
   ( Member Store.MeetingsStore r,
     Member ConversationSubsystem r,
@@ -1246,13 +1267,14 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.replaceInvitedEmails (qUnqualified meetingId) emails
-      -- Only newly-added addresses get an invitation; removed addresses get
-      -- no email (removal emails are a separate ticket, WPB-27179).
-      -- Registered conversation members are (re-)invited as well.
+      -- Added addresses get an invitation (and members are re-invited);
+      -- addresses dropped by the replacement get the cancellation email.
       let added = List.nubOrd emails \\ storedMeeting.invitedEmails
+          removed = storedMeeting.invitedEmails \\ emails
       unless (null added) $
-        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale DispatchInvitation
-
+        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale Email.DispatchInvitation
+      unless (null removed) $
+        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
   pure $ isJust result
 
 cleanupOldMeetingsImpl ::
