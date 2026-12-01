@@ -17,13 +17,15 @@
 
 module Test.FeatureFlags.ChatBubbles where
 
+import qualified API.Galley as Public
 import qualified API.GalleyInternal as Internal
 import SetupHelpers
 import Test.FeatureFlags.Util
 import Testlib.Prelude
 
+-- | The public chatBubbles endpoints are available until `V19`.
 testChatBubblesInternal :: (HasCallStack) => App ()
-testChatBubblesInternal = do
+testChatBubblesInternal = withAPIVersion 19 $ do
   (alice, tid, _) <- createTeam OwnDomain 0
   Internal.setTeamFeatureLockStatus alice tid "chatBubbles" "unlocked"
   withWebSocket alice $ \ws -> do
@@ -39,4 +41,18 @@ testChatBubblesInternal = do
     resp.json %. "label" `shouldMatch` "no-endpoint"
 
 testPatchChatBubbles :: (HasCallStack) => App ()
-testPatchChatBubbles = checkPatch OwnDomain "chatBubbles" disabled
+testPatchChatBubbles =
+  withAPIVersion 19
+    $ checkPatch OwnDomain "chatBubbles" disabled
+
+testChatBubblesRemovedInV20 :: (HasCallStack) => App ()
+testChatBubblesRemovedInV20 = do
+  (alice, tid, _) <- createTeam OwnDomain 0
+  Public.getTeamFeature alice tid "chatBubbles" `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+  Public.getTeamFeatures alice tid `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `assertFieldMissing` "chatBubbles"
+  Public.getFeatureConfigs alice `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `assertFieldMissing` "chatBubbles"
