@@ -1,0 +1,3 @@
+Add a PostgreSQL implementation of the team store (teams, team members including their legal hold status, user -> team index), selected with the new required `postgresMigration.teamStore` setting in galley, brig and background-worker (`migration-to-postgresql` is rejected at startup by galley and background-worker). There is no migration of existing team data: only use a PostgreSQL setting on installations without team data in Cassandra.
+
+In PostgreSQL the user → team index is an index on `team_member`, and billing members / team admins are derived from the permission columns instead of being stored in their own tables (as they are in Cassandra). The team store setting rendered by the helm templates maps `migration-to-postgresql` to `cassandra`.

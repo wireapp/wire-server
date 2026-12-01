@@ -77,10 +77,12 @@ import Data.OpenApi (HasDeprecated (deprecated))
 import Data.OpenApi qualified as S
 import Data.Range
 import Data.Schema
+import Data.Text qualified as Text
 import Data.Text.Encoding qualified as T
 import Imports
 import Test.QuickCheck.Gen (suchThat)
 import Wire.API.Asset (AssetKey)
+import Wire.API.PostgresMarshall
 import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
 import Wire.Arbitrary (Arbitrary (arbitrary), GenericUniform (..))
 
@@ -293,3 +295,35 @@ makeLenses ''Team
 makeLenses ''TeamList
 makeLenses ''TeamUpdateData
 makeLenses ''TeamDeleteData
+
+--------------------------------------------------------------------------------
+-- Postgres marshalling
+
+-- | Encoded as text: @default@ or the asset key (mirrors the Cassandra text
+-- column and the 'FromByteString' instance).
+instance PostgresMarshall Text Icon where
+  postgresMarshall DefaultIcon = "default"
+  postgresMarshall (Icon key) = T.decodeUtf8 (toByteString' key)
+
+instance PostgresUnmarshall Text Icon where
+  postgresUnmarshall t = case T.encodeUtf8 t of
+    "default" -> Right DefaultIcon
+    bs -> maybe (Left ("invalid icon: " <> t)) Right (fromByteString bs)
+
+-- | Encoded as the Cassandra values (binding = 1, non_binding = 0).
+instance PostgresMarshall Int32 TeamBinding where
+  postgresMarshall = teamBindingToInt32
+
+instance PostgresUnmarshall Int32 TeamBinding where
+  postgresUnmarshall = teamBindingFromInt32
+
+teamBindingToInt32 :: TeamBinding -> Int32
+teamBindingToInt32 = \case
+  Binding -> 1
+  NonBinding -> 0
+
+teamBindingFromInt32 :: Int32 -> Either Text TeamBinding
+teamBindingFromInt32 = \case
+  1 -> Right Binding
+  0 -> Right NonBinding
+  n -> Left ("invalid team binding: " <> Text.pack (show n))

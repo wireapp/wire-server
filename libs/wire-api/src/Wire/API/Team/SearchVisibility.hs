@@ -26,8 +26,10 @@ where
 import Control.Lens ((?~))
 import Data.OpenApi qualified as S
 import Data.Schema
+import Data.Text qualified as Text
 import Deriving.Aeson
 import Imports
+import Wire.API.PostgresMarshall
 import Wire.Arbitrary (Arbitrary, GenericUniform (..))
 
 --------------------------------------------------------------------------------
@@ -68,6 +70,27 @@ instance ToSchema TeamSearchVisibility where
         [ element "standard" SearchVisibilityStandard,
           element "no-name-outside-team" SearchVisibilityNoNameOutsideTeam
         ]
+
+--------------------------------------------------------------------------------
+-- Postgres marshalling
+
+-- | Encoded as the Cassandra values (standard = 0, no-name-outside-team = 1).
+instance PostgresMarshall Int32 TeamSearchVisibility where
+  postgresMarshall = teamSearchVisibilityToInt32
+
+instance PostgresUnmarshall Int32 TeamSearchVisibility where
+  postgresUnmarshall = teamSearchVisibilityFromInt32
+
+teamSearchVisibilityToInt32 :: TeamSearchVisibility -> Int32
+teamSearchVisibilityToInt32 = \case
+  SearchVisibilityStandard -> 0
+  SearchVisibilityNoNameOutsideTeam -> 1
+
+teamSearchVisibilityFromInt32 :: Int32 -> Either Text TeamSearchVisibility
+teamSearchVisibilityFromInt32 = \case
+  0 -> Right SearchVisibilityStandard
+  1 -> Right SearchVisibilityNoNameOutsideTeam
+  n -> Left ("invalid team search visibility: " <> Text.pack (show n))
 
 --------------------------------------------------------------------------------
 -- TeamSearchVisibilityView
