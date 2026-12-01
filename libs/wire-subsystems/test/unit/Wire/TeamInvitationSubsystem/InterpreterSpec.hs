@@ -79,6 +79,7 @@ type AllEffects =
     State (Map (TeamId, InvitationId) StoredInvitation),
     State (Map (InvitationCode) StoredInvitation),
     State (Map (TeamId, EmailAddress) [UserId]),
+    State (Map (TeamId, Text) (InvitationId, Bool)),
     Now,
     State UTCTime,
     Error TeamInvitationSubsystemError,
@@ -141,6 +142,7 @@ runAllEffectsWithUserKeys initialUsers args =
     . runLocalErrors
     . evalState defaultTime
     . interpretNowAsState
+    . evalState mempty
     . evalState mempty
     . evalState mempty
     . evalState mempty
@@ -218,6 +220,17 @@ runLocalErrors = fmap toLocalErrors . runError . runError . runError
 
 spec :: Spec
 spec = do
+  prop "does not replace an unfinished SCIM invitation claim" $ \tid email owner contender ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner
+            completeScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender
+            completeScimInvitation tid email owner
+            -- The completed claim's invitation is no longer present.
+            reclaimed <- reserveScimInvitation tid email contender
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
   describe "InviteUser" $ do
     prop "rejects a manual invitation when a matching SCIM invitation is pending" $
       \(tid :: TeamId)

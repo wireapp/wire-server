@@ -25,6 +25,7 @@ module Wire.ScimExternalIdStore
     insertStatus,
     lookupStatus,
     reserveCreation,
+    cancelCreation,
     completeCreation,
   )
 where
@@ -50,6 +51,8 @@ data ScimExternalIdStore m a where
   -- leave a stale mapping.  The replacement succeeds only if the
   -- mapping still points to that previous user.
   ReserveCreation :: TeamId -> ValidScimId -> Maybe UserId -> UserId -> ScimExternalIdStore m Bool
+  -- | Release an in-progress reservation after a confirmed side-effect-free rejection.
+  CancelCreation :: TeamId -> ValidScimId -> UserId -> ScimExternalIdStore m ()
   -- | Publish a completed creation only if it still owns the reservation.
   CompleteCreation :: TeamId -> ValidScimId -> UserId -> ScimExternalIdStore m Bool
 

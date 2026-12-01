@@ -60,6 +60,7 @@ scimExternalIdStoreToCassandra =
       InsertStatus tid veid buid status -> insertScimExternalIdStatus tid veid buid status
       LookupStatus tid veid -> lookupScimExternalIdStatus tid veid
       ReserveCreation tid veid previous uid -> reserveCreationImpl tid veid.validScimIdExternal previous uid
+      CancelCreation tid veid uid -> cancelCreationImpl tid veid.validScimIdExternal uid
       CompleteCreation tid veid uid -> completeCreationImpl tid veid.validScimIdExternal uid
 
 -- | If a scim externalId does not have an associated saml idp issuer, it cannot be stored in
@@ -116,6 +117,13 @@ reserveCreationImpl tid eid previous uid =
 
     replace :: PrepQuery W (UserId, ScimUserCreationStatus, TeamId, Text, UserId) Row
     replace = "UPDATE scim_external SET user = ?, creation_status = ? WHERE team = ? AND external_id = ? IF user = ?"
+
+cancelCreationImpl :: (MonadClient m) => TeamId -> Text -> UserId -> m ()
+cancelCreationImpl tid eid uid =
+  void $ trans cancel (params LocalQuorum (tid, eid, uid, ScimUserCreating))
+  where
+    cancel :: PrepQuery W (TeamId, Text, UserId, ScimUserCreationStatus) Row
+    cancel = "DELETE FROM scim_external WHERE team = ? AND external_id = ? IF user = ? AND creation_status = ?"
 
 completeCreationImpl :: (MonadClient m) => TeamId -> Text -> UserId -> m Bool
 completeCreationImpl tid eid uid =

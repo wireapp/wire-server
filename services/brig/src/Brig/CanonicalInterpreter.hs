@@ -116,7 +116,7 @@ import Wire.HashPassword.Interpreter
 import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
-import Wire.InvitationStore.Cassandra (interpretInvitationStoreToCassandra)
+import Wire.InvitationStore.Cassandra (interpretInvitationStore)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
@@ -595,6 +595,8 @@ runBrigToIO e (AppT ma) = do
               . interpretSFT e.httpManager
               . propertyStoreInterpreter
               . interpretInvitationStoreToCassandra e.casClient
+              . interpretPropertyStoreCassandra e.casClient
+              . (mapError postgresUsageErrorToHttpError . interpretInvitationStore e.casClient . raiseUnder)
               . interpretActivationCodeStoreToCassandra e.casClient
               . interpretVerificationCodeStoreCassandra e.casClient
               . interpretPasswordStore e.casClient
