@@ -119,8 +119,8 @@ joinUrlFixture = HttpsUrl (fromRight (error "invalid test join URL") (parseURI s
 testMeetingInvitationEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingInvitationEmail templates = do
   let tpl = templates.meetingInvitationEmail
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing
-      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail)
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing hostName
+      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail) hostName
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   assertNoErrors rtErrs
@@ -222,10 +222,10 @@ testMeetingIcsEscapesAndFoldsText templates = do
       crTitle = unsafeRange "Standup\rURL:http://evil.example\rEND:VEVENT\rBEGIN:VALARM"
       crHost = "Alice\rHost \"Injected\""
       to = fromJust $ emailAddressText "invitee@example.com"
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing hostName
       (crErrs, crMail) =
         run . runOutputList @Text $
-          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing
+          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing crHost
   assertNoErrors errs
   assertNoErrors crErrs
   let ics = icsRaw mail

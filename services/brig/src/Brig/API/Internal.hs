@@ -778,7 +778,7 @@ sendMeetingEmailsH ::
 sendMeetingEmailsH s = do
   let changeSummary = fromMaybe "" s.changeSummary
   lift . liftSem $ for_ s.recipients $ \rcpt -> case s.kind of
-    MeetingEmailInvitation -> sendMeetingInvitationEmail rcpt s.hostName s.hostEmail s.meeting s.locale
+    MeetingEmailInvitation -> sendMeetingInvitationEmail rcpt (fromMaybe s.hostName s.inviterName) s.hostName s.hostEmail s.meeting s.locale
     MeetingEmailUpdate -> sendMeetingUpdateEmail rcpt s.hostName s.hostEmail s.meeting changeSummary s.locale
     MeetingEmailCancel -> sendMeetingCancelEmail rcpt s.hostName s.hostEmail s.meeting s.locale
 

@@ -17,8 +17,8 @@
 
 module Wire.MeetingNotifierSpec (spec) where
 
-import Control.Concurrent.Async qualified as A
 import Data.Aeson (Result (..), Value (Object), fromJSON)
+import Data.Default (def)
 import Data.Domain (Domain (..))
 import Data.Id
 import Data.Qualified (Qualified (..))
@@ -27,16 +27,25 @@ import Data.Time.Calendar (Day (ModifiedJulianDay))
 import Data.Time.Clock (UTCTime (..), addUTCTime)
 import Imports
 import Polysemy
+import Polysemy.Async (Async, asyncToIOFinal)
 import Polysemy.State
 import Polysemy.TinyLog (TinyLog)
 import Test.Hspec
 import Wire.API.Event.Meeting qualified as MeetingEvent
 import Wire.API.Meeting qualified as API
 import Wire.API.Push.V2 qualified as PushV2
+import Wire.API.Team.Feature (AllTeamFeatures, npProject)
+import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CodeStore (CodeStore)
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem (GetFeatureForTeam))
+import Wire.Licensing.Effect (Licensing)
+import Wire.Licensing.License (fullLicense)
+import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MeetingNotifier
 import Wire.MeetingNotifier.Interpreter
 import Wire.MeetingsStore qualified as Store
 import Wire.MockInterpreters.Now (interpretNowConst)
+import Wire.MockInterpreters.NotificationSubsystem (inMemoryNotificationSubsystemInterpreter)
 import Wire.NotificationSubsystem
 import Wire.Sem.Logger.TinyLog (discardTinyLogs)
 import Wire.Sem.Now (Now)
@@ -175,27 +184,47 @@ runMeetingNotifier ::
        NotificationSubsystem,
        Now,
        TinyLog,
+       CodeStore,
+       BrigAPIAccess,
+       Licensing,
+       FeaturesConfigSubsystem,
+       State AllTeamFeatures,
+       Async,
        State [Push],
-       Embed IO
+       Embed IO,
+       Final IO
      ]
     () ->
   IO [Push]
 runMeetingNotifier now meetings =
-  runM
+  runFinal @IO
+    . embedToFinal @IO
     . execState ([] :: [Push])
+    . asyncToIOFinal
+    . evalState (def :: AllTeamFeatures)
+    . featuresConfigSubsystemPure
+    . runLicenseMocked fullLicense
+    . errorBrigAPIAccess
+    . errorCodeStore
     . discardTinyLogs
     . interpretNowConst now
-    . captureNotifications
+    . inMemoryNotificationSubsystemInterpreter
     . interpretMeetingsStore meetings
-    . interpretMeetingNotifier
+    . interpretMeetingNotifier False
 
-captureNotifications ::
-  (Member (State [Push]) r, Member (Embed IO) r) =>
-  InterpreterFor NotificationSubsystem r
-captureNotifications = interpret $ \case
-  PushNotificationAsync push ->
-    modify (<> [push]) >> embed (A.async (pure (Just ())))
-  _ -> error "unexpected notification operation"
+-- | Brig, the code store and team features are only read on the email path
+-- of member-add, which is disabled in this spec (meeting emails off).
+errorBrigAPIAccess :: InterpreterFor BrigAPIAccess r
+errorBrigAPIAccess = interpret (\_ -> error "BrigAPIAccess: not implemented in this spec")
+
+errorCodeStore :: InterpreterFor CodeStore r
+errorCodeStore = interpret (\_ -> error "CodeStore: not implemented in this spec")
+
+-- | Every team has the default team features.
+featuresConfigSubsystemPure :: (Member (State AllTeamFeatures) r) => InterpreterFor FeaturesConfigSubsystem r
+featuresConfigSubsystemPure = interpret $ \case
+  GetFeatureForTeam _tid -> gets npProject
+  _ -> error "FeaturesConfigSubsystem: not implemented in this spec"
 
 interpretMeetingsStore ::
   [Store.StoredMeeting] ->

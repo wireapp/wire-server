@@ -38,7 +38,8 @@ import Wire.StoredConversation (LocalMember)
 -- subsystem.
 data MeetingNotifier m a where
   -- | Post-commit member-add hook: notify the users added by a successful
-  -- membership commit to a meeting conversation. Delivered fire-and-forget.
+  -- membership commit to a meeting conversation, and email an invitation to
+  -- the registered users among them. Delivered fire-and-forget.
   NotifyMeetingMembersAdded ::
     Qualified UserId ->
     Qualified ConvId ->

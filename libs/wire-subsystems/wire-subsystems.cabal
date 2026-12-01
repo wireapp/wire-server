@@ -419,6 +419,7 @@ library
     Wire.MeetingsStore
     Wire.MeetingsStore.Postgres
     Wire.MeetingsSubsystem
+    Wire.MeetingsSubsystem.Email
     Wire.MeetingsSubsystem.Interpreter
     Wire.MeetingsSubsystem.Notification
     Wire.Migration

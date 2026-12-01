@@ -87,8 +87,8 @@ emailSubsystemInterpreter EmailTemplates {userTemplates = userTpls, teamTemplate
   SendNewTeamOwnerWelcomeEmail email tid teamName loc name -> sendNewTeamOwnerWelcomeEmailImpl teamTpls branding email tid teamName loc name
   SendSAMLIdPChanged email tid mbUid addedCerts removedCerts idPId oldIssuer oldEndpoint newIssuer newEndpoint mLocale ->
     sendSAMLIdPChangedImpl teamTpls branding email tid mbUid addedCerts removedCerts idPId oldIssuer oldEndpoint newIssuer newEndpoint mLocale
-  SendMeetingInvitationEmail email hostName hostEmail meeting mLocale ->
-    sendMeetingInvitationMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting mLocale
+  SendMeetingInvitationEmail email inviterName hostName hostEmail meeting mLocale ->
+    sendMeetingInvitationMailImpl meetingTpls branding meetingReplyTo email inviterName hostName hostEmail meeting mLocale
   SendMeetingUpdateEmail email hostName hostEmail meeting changeSummary mLocale ->
     sendMeetingUpdateMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting changeSummary mLocale
   SendMeetingCancelEmail email hostName hostEmail meeting mLocale ->
@@ -748,15 +748,17 @@ sendMeetingInvitationMailImpl ::
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
   EmailAddress ->
+  -- | Display name of the user who added the recipient.
+  Text ->
   Text ->
   EmailAddress ->
   Meeting ->
   Maybe Locale ->
   Sem r ()
-sendMeetingInvitationMailImpl meetingTemplates branding replyTo email hostName hostEmail meeting mLocale = do
+sendMeetingInvitationMailImpl meetingTemplates branding replyTo email inviterName hostName hostEmail meeting mLocale = do
   let kind = "meeting invitation email"
       tpl = meetingInvitationEmail . snd $ forLocale mLocale meetingTemplates
-  mail <- logEmailRenderErrors kind $ renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo
+  mail <- logEmailRenderErrors kind $ renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo inviterName
   sendMeetingMailBestEffort kind email (sendMail mail)
 
 sendMeetingUpdateMailImpl ::
@@ -800,14 +802,15 @@ sendMeetingCancelMailImpl meetingTemplates branding replyTo email hostName hostE
 -- (brand_*/support/legal/misuse/copyright) come from the branding map itself;
 -- @join_url@ is rendered from the mandatory @link@ field. @ics_url@ is a @cid:@
 -- reference to the @text/calendar@ part attached to the same mail.
-meetingEmailReplace :: Meeting -> Text -> Text -> Text -> Map Text Text
-meetingEmailReplace meeting hostName hostEmail changeSummary =
+meetingEmailReplace :: Meeting -> Text -> Text -> Text -> Text -> Map Text Text
+meetingEmailReplace meeting hostName hostEmail inviterName changeSummary =
   brandingPlaceholders
     -- meeting_title (user-controlled) and host_name flow into the Subject
     -- header: strip CR/LF so they cannot inject headers.
     & Map.insert "meeting_title" (noCrLf (fromRange meeting.title))
     & Map.insert "host_name" (noCrLf hostName)
     & Map.insert "host_email" hostEmail
+    & Map.insert "inviter_name" (noCrLf inviterName)
     & Map.insert "change_summary" (noCrLf changeSummary)
     & Map.insert "join_url" (httpsUrlToText meeting.link)
     & Map.insert "ics_url" icsCidUrl
@@ -845,9 +848,12 @@ renderMeetingEmail ::
   Branding ->
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
+  -- | Display name of the user who added the recipient (invitations only;
+  -- the other kinds ignore it).
+  Text ->
   Sem r Mail
-renderMeetingEmail email hostName hostEmail meeting changeSummary purpose icsMethod MeetingEmailTemplate {..} branding replyTo = do
-  let replace = meetingEmailReplace meeting hostName (fromEmail hostEmail) changeSummary `Map.union` branding
+renderMeetingEmail email hostName hostEmail meeting changeSummary purpose icsMethod MeetingEmailTemplate {..} branding replyTo inviterName = do
+  let replace = meetingEmailReplace meeting hostName (fromEmail hostEmail) inviterName changeSummary `Map.union` branding
   txt <- renderTextWithBrandingSem meetingEmailBodyText replace
   html <- renderHtmlWithBrandingSem meetingEmailBodyHtml replace
   subj <- renderTextWithBrandingSem meetingEmailSubject replace
@@ -878,9 +884,11 @@ renderMeetingInvitationEmail ::
   Branding ->
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
+  -- | Display name of the user who added the recipient.
+  Text ->
   Sem r Mail
-renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting "" "MeetingInvitation" IcsRequest tpl branding replyTo
+renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo inviterName =
+  renderMeetingEmail email hostName hostEmail meeting "" "MeetingInvitation" IcsRequest tpl branding replyTo inviterName
 
 renderMeetingUpdateEmail ::
   (Member (Output Text) r) =>
@@ -899,7 +907,7 @@ renderMeetingUpdateEmail ::
   Maybe EmailAddress ->
   Sem r Mail
 renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting changeSummary "MeetingUpdate" IcsRequest tpl branding replyTo
+  renderMeetingEmail email hostName hostEmail meeting changeSummary "MeetingUpdate" IcsRequest tpl branding replyTo hostName
 
 renderMeetingCancelEmail ::
   (Member (Output Text) r) =>
@@ -916,7 +924,7 @@ renderMeetingCancelEmail ::
   Maybe EmailAddress ->
   Sem r Mail
 renderMeetingCancelEmail email hostName hostEmail meeting tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting "" "MeetingCancellation" IcsCancel tpl branding replyTo
+  renderMeetingEmail email hostName hostEmail meeting "" "MeetingCancellation" IcsCancel tpl branding replyTo hostName
 
 -------------------------------------------------------------------------------
 -- MIME Conversions
