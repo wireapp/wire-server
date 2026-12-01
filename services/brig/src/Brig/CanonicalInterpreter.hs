@@ -17,7 +17,6 @@
 
 module Brig.CanonicalInterpreter where
 
-import Arbiter.Core qualified as ArbiterCore
 import Brig.AWS (amazonkaEnv, prekeyTable)
 import Brig.App as App
 import Brig.DeleteQueue.Interpreter as DQ
@@ -118,7 +117,7 @@ import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
 import Wire.InvitationStore.Cassandra (interpretInvitationStoreToCassandra)
-import Wire.JobSubsystem (JobSubsystemConfig (..))
+import Wire.JobSubsystem (defaultJobSubsystemConfig)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
@@ -618,7 +617,7 @@ runBrigToIO e (AppT ma) = do
               . interpretMlsKeyPackageSubsystem e.settings.keyPackageMaximumLifetime e.keyPackageLocalLock
               . interpretUserKeyStoreCassandra e.casClient
               . interpretRateLimit e.rateLimitEnv
-              . interpretBackgroundJobPublisherArbiter e.requestId (JobSubsystemConfig ArbiterCore.defaultSchemaName)
+              . interpretBackgroundJobPublisherArbiter e.requestId defaultJobSubsystemConfig
               . interpretBackendNotificationQueueAccess (Just backendNotificationQueueEnv)
               . runNotificationSubsystemGundeck (defaultNotificationSubsystemConfig e.requestId)
               . runEvents
