@@ -107,7 +107,7 @@ import Wire.API.Routes.MultiVerb
 import Wire.API.Routes.Version
 import Wire.API.Routes.Versioned
 import Wire.API.User.Auth
-import Wire.API.User.Auth.TOTP (NoTotpCode (..), SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (NoMfaCode (..), SecondFactorCode, mfaCodeFieldSchema)
 import Wire.API.User.Client.Prekey as Prekey
 import Wire.Arbitrary (Arbitrary (arbitrary), GenericUniform (..), generateExample, mapOf', setOf')
 
@@ -749,24 +749,24 @@ data NewClient = NewClient
     newClientCapabilities :: Maybe ClientCapabilityList,
     newClientMLSPublicKeys :: MLSPublicKeys,
     newClientVerificationCode :: Maybe Code.Value,
-    newClientTotpCode :: Maybe SecondFactorCode
+    newClientMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform NewClient)
   deriving (FromJSON, ToJSON, Swagger.ToSchema) via Schema NewClient
 
--- | Parameterised over the @totp_code@ field: 'totpCodeFieldSchema' for the
+-- | Parameterised over the @mfa_type@ and @mfa_code@ fields: 'mfaCodeFieldSchema' for the
 -- public route that takes a code, @pure Nothing@ for the internal one that
 -- does not.
 newClientSchema ::
   Maybe Version ->
   ObjectSchemaP SwaggerDoc NewClient (Maybe SecondFactorCode) ->
   ValueSchema NamedSwaggerDoc NewClient
-newClientSchema mVersion totpCodeSchema =
+newClientSchema mVersion mfaCodeSchema =
   objectWithDocModifier
     ( description
         ?~ "When registering a new device immediately after login, clients should \
-           \reuse the TOTP code supplied during login in the `totp_code` field, \
+           \reuse the second factor supplied during login in `mfa_type` and `mfa_code`, \
            \rather than prompting the user a second time."
     )
     $ NewClient
@@ -834,19 +834,19 @@ newClientSchema mVersion totpCodeSchema =
           )
       <*> newClientMLSPublicKeys .= mlsPublicKeysFieldSchema
       <*> newClientVerificationCode .= maybe_ (optField "verification_code" schema)
-      <*> totpCodeSchema
+      <*> mfaCodeSchema
 
 instance ToSchema NewClient where
-  schema = newClientSchema Nothing (newClientTotpCode .= totpCodeFieldSchema)
+  schema = newClientSchema Nothing (newClientMfaCode .= mfaCodeFieldSchema)
 
 instance ToSchema (Versioned 'V6 NewClient) where
-  schema = Versioned <$> unVersioned .= newClientSchema (Just V6) (newClientTotpCode .= totpCodeFieldSchema)
+  schema = Versioned <$> unVersioned .= newClientSchema (Just V6) (newClientMfaCode .= mfaCodeFieldSchema)
 
 instance ToSchema (Versioned 'V7 NewClient) where
-  schema = Versioned <$> unVersioned .= newClientSchema (Just V7) (newClientTotpCode .= totpCodeFieldSchema)
+  schema = Versioned <$> unVersioned .= newClientSchema (Just V7) (newClientMfaCode .= mfaCodeFieldSchema)
 
-instance ToSchema (NoTotpCode NewClient) where
-  schema = NoTotpCode <$> unNoTotpCode .= newClientSchema Nothing (pure Nothing)
+instance ToSchema (NoMfaCode NewClient) where
+  schema = NoMfaCode <$> unNoMfaCode .= newClientSchema Nothing (pure Nothing)
 
 newClient :: ClientType -> LastPrekey -> NewClient
 newClient t k =
@@ -862,7 +862,7 @@ newClient t k =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 --------------------------------------------------------------------------------
@@ -938,7 +938,7 @@ instance ToSchema (Versioned 'V7 UpdateClient) where
 
 data RmClient = RmClient
   { rmPassword :: Maybe PlainTextPassword6,
-    rmTotpCode :: Maybe SecondFactorCode
+    rmMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform RmClient)
@@ -957,5 +957,5 @@ instance ToSchema RmClient where
                    \or if the user has only SAML credentials."
             )
             (maybeWithDefault A.Null schema)
-        <*> rmTotpCode
-          .= totpCodeFieldSchema
+        <*> rmMfaCode
+          .= mfaCodeFieldSchema

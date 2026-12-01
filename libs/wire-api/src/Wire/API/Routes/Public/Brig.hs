@@ -62,10 +62,10 @@ import Wire.API.Routes.Named
 import Wire.API.Routes.Public
 import Wire.API.Routes.Public.Brig.Bot (BotAPI)
 import Wire.API.Routes.Public.Brig.DomainVerification
+import Wire.API.Routes.Public.Brig.Mfa (MfaAPI)
 import Wire.API.Routes.Public.Brig.OAuth (OAuthAPI)
 import Wire.API.Routes.Public.Brig.Provider (ProviderAPI)
 import Wire.API.Routes.Public.Brig.Services (ServicesAPI)
-import Wire.API.Routes.Public.Brig.TOTP (TOTPAPI)
 import Wire.API.Routes.Public.Util
 import Wire.API.Routes.QualifiedCapture
 import Wire.API.Routes.Version
@@ -76,7 +76,7 @@ import Wire.API.Team.Size
 import Wire.API.User hiding (NoIdentity)
 import Wire.API.User.Activation
 import Wire.API.User.Auth
-import Wire.API.User.Auth.TOTP (NoTotpCode (..))
+import Wire.API.User.Auth.Mfa (NoMfaCode (..))
 import Wire.API.User.Client
 import Wire.API.User.Client.DPoPAccessToken
 import Wire.API.User.Client.Prekey
@@ -113,7 +113,7 @@ type BrigAPI =
     :<|> DomainVerificationChallengeAPI
     :<|> UserGroupAPI
     :<|> AppsAPI
-    :<|> TOTPAPI
+    :<|> MfaAPI
 
 data BrigAPITag
 
@@ -197,7 +197,7 @@ type UserAPI =
                :> "users"
                :> CaptureUserId "uid"
                :> "email"
-               :> ReqBody '[JSON] (NoTotpCode EmailUpdate)
+               :> ReqBody '[JSON] (NoMfaCode EmailUpdate)
                :> Put '[JSON] ()
            )
     :<|> Named
@@ -1866,8 +1866,8 @@ type AuthAPI =
                :> CanThrow 'AccountPending
                :> CanThrow 'CodeAuthenticationFailed
                :> CanThrow 'CodeAuthenticationRequired
-               :> CanThrow 'TOTPRequired
-               :> CanThrow 'TOTPInvalidCode
+               :> CanThrow 'MfaRequired
+               :> CanThrow 'MfaInvalidCode
                :> MultiVerb1 'POST '[JSON] TokenResponse
            )
     :<|> Named

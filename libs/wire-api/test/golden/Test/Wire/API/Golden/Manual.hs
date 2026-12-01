@@ -52,6 +52,7 @@ import Test.Wire.API.Golden.Manual.Login_user
 import Test.Wire.API.Golden.Manual.MLSKeys
 import Test.Wire.API.Golden.Manual.Meeting
 import Test.Wire.API.Golden.Manual.MeetingEvent
+import Test.Wire.API.Golden.Manual.Mfa
 import Test.Wire.API.Golden.Manual.MlsMigrationConfig
 import Test.Wire.API.Golden.Manual.Pagination
 import Test.Wire.API.Golden.Manual.Presence
@@ -61,7 +62,6 @@ import Test.Wire.API.Golden.Manual.QualifiedUserClientPrekeyMap
 import Test.Wire.API.Golden.Manual.SearchResultContact
 import Test.Wire.API.Golden.Manual.SendActivationCode_user
 import Test.Wire.API.Golden.Manual.SubConversation
-import Test.Wire.API.Golden.Manual.TOTP
 import Test.Wire.API.Golden.Manual.TeamSize
 import Test.Wire.API.Golden.Manual.Token
 import Test.Wire.API.Golden.Manual.UserClientPrekeyMap
@@ -76,38 +76,38 @@ tests :: TestTree
 tests =
   testGroup
     "Manual golden tests"
-    [ -- One body stands in for all of them: the field is the very same
-      -- 'totpCodeFieldSchema' everywhere, and that every body accepts and
-      -- retains it is asserted generically in
-      -- 'Test.Wire.API.User.Auth.TOTP.requestBodyTests'.
-      testGroup "Request bodies with TOTP" $
-        testObjects [(testObject_EmailUpdate_totp_1, "testObject_EmailUpdate_totp.json")],
-      testGroup "EmailUpdateWithoutTotpCode" $
+    [ -- One body stands in for all of them: the fields are the very same
+      -- 'mfaCodeFieldSchema' everywhere, and
+      -- that every body accepts and retains them is asserted generically in
+      -- 'Test.Wire.API.User.Auth.Mfa.requestBodyTests'.
+      testGroup "Request bodies with a second factor" $
+        testObjects [(testObject_EmailUpdate_mfa_1, "testObject_EmailUpdate_mfa_1.json")],
+      testGroup "EmailUpdateWithoutMfaCode" $
         testObjects
-          [ (testObject_EmailUpdate_withoutTotpCode_1, "testObject_EmailUpdate_withoutTotpCode_1.json"),
-            (testObject_EmailUpdate_withoutTotpCode_2, "testObject_EmailUpdate_withoutTotpCode_2.json")
+          [ (testObject_EmailUpdate_withoutMfaCode_1, "testObject_EmailUpdate_withoutMfaCode_1.json"),
+            (testObject_EmailUpdate_withoutMfaCode_2, "testObject_EmailUpdate_withoutMfaCode_2.json")
           ]
           <> [ testGroup
                  "populated code is omitted"
                  [ testToJSON
-                     testObject_EmailUpdate_withoutTotpCode_populated_1
-                     "testObject_EmailUpdate_withoutTotpCode_1.json"
+                     testObject_EmailUpdate_withoutMfaCode_populated_1
+                     "testObject_EmailUpdate_withoutMfaCode_1.json"
                  ]
              ],
-      testGroup "TOTPEnrolment" $
+      testGroup "MfaEnrolment" $
         testObjects
-          [ (testObject_TOTPEnrolment_1, "testObject_TOTPEnrolment_1.json"),
-            (testObject_TOTPEnrolment_2, "testObject_TOTPEnrolment_2.json")
+          [ (testObject_MfaEnrolment_1, "testObject_MfaEnrolment_1.json"),
+            (testObject_MfaEnrolment_2, "testObject_MfaEnrolment_2.json")
           ],
-      testGroup "TOTPCredentialInfo" $
+      testGroup "MfaCredentialInfo" $
         testObjects
-          [ (testObject_TOTPCredentialInfo_1, "testObject_TOTPCredentialInfo_1.json"),
-            (testObject_TOTPCredentialInfo_2, "testObject_TOTPCredentialInfo_2.json")
+          [ (testObject_MfaCredentialInfo_1, "testObject_MfaCredentialInfo_1.json"),
+            (testObject_MfaCredentialInfo_2, "testObject_MfaCredentialInfo_2.json")
           ],
-      testGroup "TOTPRecoveryCodes" $
+      testGroup "MfaRecoveryCodes" $
         testObjects
-          [ (testObject_TOTPRecoveryCodes_1, "testObject_TOTPRecoveryCodes_1.json"),
-            (testObject_TOTPRecoveryCodes_2, "testObject_TOTPRecoveryCodes_2.json")
+          [ (testObject_MfaRecoveryCodes_1, "testObject_MfaRecoveryCodes_1.json"),
+            (testObject_MfaRecoveryCodes_2, "testObject_MfaRecoveryCodes_2.json")
           ],
       testGroup "ReauthBody" $
         testObjects
@@ -116,15 +116,20 @@ tests =
             (testObject_ReauthBody_3, "testObject_ReauthBody_3.json"),
             (testObject_ReauthBody_4, "testObject_ReauthBody_4.json")
           ],
-      testGroup "NewTOTPCredential" $
+      testGroup "MfaOption" $
         testObjects
-          [ (testObject_NewTOTPCredential_1, "testObject_NewTOTPCredential_1.json"),
-            (testObject_NewTOTPCredential_2, "testObject_NewTOTPCredential_2.json")
+          [ (testObject_MfaOption_1, "testObject_MfaOption_1.json"),
+            (testObject_MfaOption_2, "testObject_MfaOption_2.json")
           ],
-      testGroup "ActivateTOTPCredential" $
-        testObjects [(testObject_ActivateTOTPCredential_1, "testObject_ActivateTOTPCredential_1.json")],
-      testGroup "TOTPCredentialName" $
-        testObjects [(testObject_TOTPCredentialName_1, "testObject_TOTPCredentialName_1.json")],
+      testGroup "NewMfaCredential" $
+        testObjects
+          [ (testObject_NewMfaCredential_1, "testObject_NewMfaCredential_1.json"),
+            (testObject_NewMfaCredential_2, "testObject_NewMfaCredential_2.json")
+          ],
+      testGroup "ActivateMfaCredential" $
+        testObjects [(testObject_ActivateMfaCredential_1, "testObject_ActivateMfaCredential_1.json")],
+      testGroup "MfaCredentialName" $
+        testObjects [(testObject_MfaCredentialName_1, "testObject_MfaCredentialName_1.json")],
       testGroup "NewApp" $
         testObjects [(testObject_NewApp_1, "testObject_NewApp_1.json")],
       testGroup "AdminlessDeletionJob" $

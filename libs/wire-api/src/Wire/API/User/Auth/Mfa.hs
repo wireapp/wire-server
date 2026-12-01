@@ -15,15 +15,15 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- | Wire types for TOTP (RFC 6238) second factors.
+-- | Wire types for second factors: TOTP (RFC 6238) and recovery codes.
 --
 -- Three of the types here carry secrets: 'TOTPSecret', 'TOTPCode' and
 -- 'RecoveryCode'.  Their constructors are not exported and their
 -- 'Show' is redacting.  This does not protect these secrets from
 -- ending up in log files by accident!  See
-module Wire.API.User.Auth.TOTP
+module Wire.API.User.Auth.Mfa
   ( -- * Credential ids
-    TOTPCredentialId,
+    MfaCredentialId,
 
     -- * The shared secret
     TOTPSecret,
@@ -39,30 +39,32 @@ module Wire.API.User.Auth.TOTP
     recoveryCodeFromText,
     unsafeRevealRecoveryCode,
     SecondFactorCode (..),
-    secondFactorCodeFromText,
+    MfaType (..),
 
     -- * Parameters
     TOTPHashAlgorithm (..),
     totpHashAlgorithmToUriText,
 
     -- * Payloads
-    TOTPCredentialInfo (..),
-    NewTOTPCredential (..),
-    TOTPEnrolment (..),
-    ActivateTOTPCredential (..),
-    TOTPCredentialName (..),
-    TOTPRecoveryCodes (..),
+    MfaCredentialInfo (..),
+    MfaOption (..),
+    NewMfaCredential (..),
+    MfaEnrolment (..),
+    ActivateMfaCredential (..),
+    MfaCredentialName (..),
+    MfaRecoveryCodes (..),
     ReauthBody (..),
     reauthBodyObjectSchema,
-    totpCodeFieldSchema,
-    NoTotpCode (..),
+    mfaCodeFieldSchema,
+    NoMfaCode (..),
 
     -- * URI construction
     otpauthURI,
   )
 where
 
-import Control.Lens ((?~))
+import Control.Arrow ((&&&))
+import Control.Lens (prism', (?~))
 import Data.Aeson qualified as A
 import Data.ByteArray.Encoding (Base (Base32), convertFromBase, convertToBase)
 import Data.ByteString qualified as BS
@@ -238,37 +240,44 @@ data SecondFactorCode
   | SFRecovery RecoveryCode
   deriving (Eq, Ord, Generic)
   deriving (Arbitrary) via (GenericUniform SecondFactorCode)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema SecondFactorCode
 
 instance Show SecondFactorCode where
   show _ = "SecondFactorCode <redacted>"
 
-secondFactorCodeFromText :: Text -> Either String SecondFactorCode
-secondFactorCodeFromText t =
-  case Text.stripPrefix "totp:" t of
-    Just rest -> SFTotp <$> totpCodeFromText rest
-    Nothing ->
-      case Text.stripPrefix "recovery:" t of
-        Just rest -> SFRecovery <$> recoveryCodeFromText rest
-        Nothing -> Left "unknown second factor type; expected totp: or recovery:"
+secondFactorCodeFromMfa :: MfaType -> Text -> Either String SecondFactorCode
+secondFactorCodeFromMfa = \case
+  MfaTypeTotp -> fmap SFTotp . totpCodeFromText
+  MfaTypeRecovery -> fmap SFRecovery . recoveryCodeFromText
 
-instance ToSchema SecondFactorCode where
+secondFactorCodeMfaType :: SecondFactorCode -> MfaType
+secondFactorCodeMfaType = \case
+  SFTotp _ -> MfaTypeTotp
+  SFRecovery _ -> MfaTypeRecovery
+
+unsafeRevealSecondFactorCode :: SecondFactorCode -> Text
+unsafeRevealSecondFactorCode = \case
+  SFTotp c -> unsafeRevealTOTPCode c
+  SFRecovery c -> unsafeRevealRecoveryCode c
+
+--------------------------------------------------------------------------------
+-- MfaType
+
+-- | The kind of a second factor: in @mfa_type@ next to a submitted @mfa_code@,
+-- and in each entry of @GET \/self\/mfa@.
+data MfaType
+  = MfaTypeTotp
+  | MfaTypeRecovery
+  deriving (Eq, Ord, Show, Bounded, Enum, Generic)
+  deriving (Arbitrary) via (GenericUniform MfaType)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaType
+
+instance ToSchema MfaType where
   schema =
-    secondFactorCodeToText
-      .= parsedTextWithDoc
-        "A second-factor code.  Each type uses a text prefix:\
-        \<ul>\
-        \<li><code>totp:...</code> — a code from an authenticator app (6-9 digits)</li>\
-        \<li><code>recovery:...</code> — a recovery code (<code>xxxx-xxxx-xxxx-xxxx</code>)</li>\
-        \</ul>"
-        "SecondFactorCode"
-        secondFactorCodeFromText
-      & doc' . S.schema . S.example ?~ A.toJSON ("totp:014921" :: Text)
-    where
-      secondFactorCodeToText :: SecondFactorCode -> Text
-      secondFactorCodeToText = \case
-        SFTotp c -> "totp:" <> unsafeRevealTOTPCode c
-        SFRecovery c -> "recovery:" <> unsafeRevealRecoveryCode c
+    enum @Text $
+      mconcat
+        [ element "totp" MfaTypeTotp,
+          element "recovery" MfaTypeRecovery
+        ]
 
 --------------------------------------------------------------------------------
 -- TOTPHashAlgorithm
@@ -309,7 +318,7 @@ totpHashAlgorithmToUriText = \case
 -- | The re-authentication payload shared by every privileged endpoint.
 data ReauthBody = ReauthBody
   { password :: Maybe PlainTextPassword6,
-    totpCode :: Maybe SecondFactorCode
+    mfaCode :: Maybe SecondFactorCode
   }
   deriving (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform ReauthBody)
@@ -319,45 +328,62 @@ reauthBodyObjectSchema :: ObjectSchema SwaggerDoc ReauthBody
 reauthBodyObjectSchema =
   ReauthBody
     <$> (.password) .= maybe_ (optField "password" schema)
-    <*> (.totpCode) .= totpCodeFieldSchema
+    <*> (.mfaCode) .= mfaCodeFieldSchema
 
--- | The optional @totp_code@ field, as it appears in every request body that
--- re-authenticates the caller.
-totpCodeFieldSchema :: ObjectSchema SwaggerDoc (Maybe SecondFactorCode)
-totpCodeFieldSchema =
-  maybe_
-    ( optFieldWithDocModifier
-        "totp_code"
-        ( description
-            ?~ "A second factor, intended to become mandatory for users with an \
-               \activated authenticator app.  **Not enforced yet**: the field is \
-               \parsed, but its value is ignored.  Once enforcement lands, \
-               \clients are supposed to omit it on the first attempt; if one is \
-               \needed the server will answer `403 totp-required`, and the \
-               \client then re-sends the very same body with this field filled \
-               \in."
-        )
-        schema
+-- | The optional @mfa_type@ and @mfa_code@ fields, as they appear in every
+-- request body that re-authenticates the caller.  Both or neither.
+mfaCodeFieldSchema :: ObjectSchema SwaggerDoc (Maybe SecondFactorCode)
+mfaCodeFieldSchema =
+  withParser
+    ( (,)
+        <$> fmap secondFactorCodeMfaType
+          .= maybe_
+            ( optFieldWithDocModifier
+                "mfa_type"
+                (description ?~ "The kind of `mfa_code`.  Required if and only if `mfa_code` is present.")
+                schema
+            )
+        <*> fmap unsafeRevealSecondFactorCode
+          .= maybe_
+            ( optFieldWithDocModifier
+                "mfa_code"
+                ( description
+                    ?~ "A second factor, intended to become mandatory for users with an \
+                       \activated authenticator app.  For `mfa_type: totp`, a code from \
+                       \the authenticator app (6-9 digits, e.g. `014921`); for \
+                       \`mfa_type: recovery`, a recovery code (`xxxx-xxxx-xxxx-xxxx`).  \
+                       \**Not enforced yet**: the field is parsed, but its value is \
+                       \ignored.  Once enforcement lands, clients are supposed to omit \
+                       \it on the first attempt; if one is needed the server will answer \
+                       \`403 mfa-required`, and the client then re-sends the very same \
+                       \body with `mfa_type` and `mfa_code` filled in."
+                )
+                (schema @Text)
+            )
     )
+    $ \case
+      (Nothing, Nothing) -> pure Nothing
+      (Just ty, Just code) -> either fail (pure . Just) (secondFactorCodeFromMfa ty code)
+      _ -> fail "mfa_type and mfa_code must be given together"
 
 instance ToSchema ReauthBody where
   schema = object reauthBodyObjectSchema
 
 -- | Request body wrapper for routes that share their payload type with a
 -- second-factor-protected route, but do not take a code themselves.  The
--- payload schema is parameterised over the @totp_code@ field (see
+-- payload schema is parameterised over the @mfa_*@ fields (see
 -- 'Wire.API.User.emailUpdateObjectSchema' for an example); wrapping the body in
 -- this type picks the variant without it, so the swagger of such a route does
 -- not advertise a field it ignores.
-newtype NoTotpCode a = NoTotpCode {unNoTotpCode :: a}
+newtype NoMfaCode a = NoMfaCode {unNoMfaCode :: a}
   deriving (Eq, Show)
   deriving newtype (Arbitrary)
 
-deriving via Schema (NoTotpCode a) instance (ToSchema (NoTotpCode a)) => A.FromJSON (NoTotpCode a)
+deriving via Schema (NoMfaCode a) instance (ToSchema (NoMfaCode a)) => A.FromJSON (NoMfaCode a)
 
-deriving via Schema (NoTotpCode a) instance (ToSchema (NoTotpCode a)) => A.ToJSON (NoTotpCode a)
+deriving via Schema (NoMfaCode a) instance (ToSchema (NoMfaCode a)) => A.ToJSON (NoMfaCode a)
 
-deriving via Schema (NoTotpCode a) instance (Typeable a, ToSchema (NoTotpCode a)) => S.ToSchema (NoTotpCode a)
+deriving via Schema (NoMfaCode a) instance (Typeable a, ToSchema (NoMfaCode a)) => S.ToSchema (NoMfaCode a)
 
 --------------------------------------------------------------------------------
 -- Payloads
@@ -366,61 +392,110 @@ deriving via Schema (NoTotpCode a) instance (Typeable a, ToSchema (NoTotpCode a)
 -- never part of this: it is returned exactly once, by enrolment.
 -- There is deliberately no @last_used_at@ field, this is data we do
 -- not want to track for privacy reasons.
-data TOTPCredentialInfo = TOTPCredentialInfo
-  { id_ :: TOTPCredentialId,
+data MfaCredentialInfo = MfaCredentialInfo
+  { id_ :: MfaCredentialId,
     name :: Text,
     createdAt :: UTCTimeMillis,
     activatedAt :: Maybe UTCTimeMillis
   }
   deriving (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform TOTPCredentialInfo)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema TOTPCredentialInfo
+  deriving (Arbitrary) via (GenericUniform MfaCredentialInfo)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaCredentialInfo
 
-instance ToSchema TOTPCredentialInfo where
+instance ToSchema MfaCredentialInfo where
+  schema = object mfaCredentialInfoObjectSchema
+
+mfaCredentialInfoObjectSchema :: ObjectSchema SwaggerDoc MfaCredentialInfo
+mfaCredentialInfoObjectSchema =
+  MfaCredentialInfo
+    <$> (.id_)
+      .= fieldWithDocModifier
+        "id"
+        (description ?~ "Identifies this credential in the `/self/mfa/{id}` routes.")
+        schema
+    <*> (.name)
+      .= fieldWithDocModifier
+        "name"
+        (description ?~ ("The label the user gave this authenticator, e.g. \"work phone\".  " <> uniqueNameDesc))
+        schema
+    <*> (.createdAt)
+      .= fieldWithDocModifier
+        "created_at"
+        (description ?~ "When enrolment was started.")
+        schema
+    <*> (.activatedAt)
+      .= maybe_
+        ( optFieldWithDocModifier
+            "activated_at"
+            (description ?~ "When the credential was activated.  `null` means enrolment was never finished; such a credential cannot be used and expires.")
+            schema
+        )
+
+-- | Shared by every field that holds a credential name.
+uniqueNameDesc :: Text
+uniqueNameDesc =
+  "**Unique per user** (pending credentials included, compared as exact \
+  \strings): together with the user id, the name identifies the credential \
+  \just like `id` does, so clients may use it as a key.  Enrolling or renaming \
+  \to a name the user already has fails with `409 mfa-name-conflict`."
+
+-- | One entry of @GET \/self\/mfa@: a second factor the user can submit.
+data MfaOption
+  = MfaOptionTotp MfaCredentialInfo
+  | -- | The user has this many (> 0) unused recovery codes.  (The codes
+    -- themselves are only ever shown once, at activation.)
+    MfaOptionRecovery Word8
+  deriving (Eq, Show, Generic)
+  deriving (Arbitrary) via (GenericUniform MfaOption)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaOption
+
+instance ToSchema MfaOption where
   schema =
-    object $
-      TOTPCredentialInfo
-        <$> (.id_)
-          .= fieldWithDocModifier
-            "id"
-            (description ?~ "Identifies this credential in the `/self/totp/{id}` routes.")
-            schema
-        <*> (.name)
-          .= fieldWithDocModifier
-            "name"
-            (description ?~ "The label the user gave this authenticator, e.g. \"work phone\".")
-            schema
-        <*> (.createdAt)
-          .= fieldWithDocModifier
-            "created_at"
-            (description ?~ "When enrolment was started.")
-            schema
-        <*> (.activatedAt)
-          .= maybe_
-            ( optFieldWithDocModifier
-                "activated_at"
-                (description ?~ "When the credential was activated.  `null` means enrolment was never finished; such a credential cannot be used and expires.")
+    objectWithDocModifier (description ?~ "A second factor of the calling user.  `mfa_type` says which kind, and is the value to send as `mfa_type` together with an `mfa_code` of that kind.  The other fields depend on `mfa_type`.") $
+      snd
+        <$> (toTag &&& id)
+          .= bind
+            (fst .= field "mfa_type" schema)
+            (snd .= dispatch untagged)
+    where
+      toTag :: MfaOption -> MfaType
+      toTag = \case
+        MfaOptionTotp _ -> MfaTypeTotp
+        MfaOptionRecovery _ -> MfaTypeRecovery
+
+      untagged :: MfaType -> ObjectSchema SwaggerDoc MfaOption
+      untagged = \case
+        MfaTypeTotp ->
+          tag
+            (prism' MfaOptionTotp (\case MfaOptionTotp i -> Just i; _ -> Nothing))
+            mfaCredentialInfoObjectSchema
+        MfaTypeRecovery ->
+          tag
+            (prism' MfaOptionRecovery (\case MfaOptionRecovery n -> Just n; _ -> Nothing))
+            ( fieldWithDocModifier
+                "remaining"
+                (description ?~ "How many unused recovery codes the user has left.  The entry is absent if there are none.")
                 schema
             )
 
--- | Body of @POST \/self\/totp@.  Embeds 'ReauthBody' flat.
-data NewTOTPCredential = NewTOTPCredential
+-- | Body of @POST \/self\/mfa@.  Embeds 'ReauthBody' flat.
+data NewMfaCredential = NewMfaCredential
   { name :: Text,
     clientTime :: UTCTimeMillis,
     reauth :: ReauthBody
   }
   deriving (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform NewTOTPCredential)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema NewTOTPCredential
+  deriving (Arbitrary) via (GenericUniform NewMfaCredential)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema NewMfaCredential
 
-instance ToSchema NewTOTPCredential where
+instance ToSchema NewMfaCredential where
   schema =
     object $
-      NewTOTPCredential
+      NewMfaCredential
         <$> (.name)
           .= fieldWithDocModifier
             "name"
-            (description ?~ "A label for this authenticator, shown in `GET /self/totp`.")
+            (description ?~ ("A label for this authenticator, shown in `GET /self/mfa`.  " <> uniqueNameDesc))
             schema
         <*> (.clientTime)
           .= fieldWithDocModifier
@@ -429,9 +504,9 @@ instance ToSchema NewTOTPCredential where
             schema
         <*> (.reauth) .= reauthBodyObjectSchema
 
--- | The one-time response to @POST \/self\/totp@.
-data TOTPEnrolment = TOTPEnrolment
-  { credentialId :: TOTPCredentialId,
+-- | The one-time response to @POST \/self\/mfa@.
+data MfaEnrolment = MfaEnrolment
+  { credentialId :: MfaCredentialId,
     secret :: TOTPSecret,
     uri :: Text,
     algorithm :: TOTPHashAlgorithm,
@@ -441,25 +516,25 @@ data TOTPEnrolment = TOTPEnrolment
     expiresAt :: UTCTimeMillis
   }
   deriving (Eq, Generic)
-  deriving (Arbitrary) via (GenericUniform TOTPEnrolment)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema TOTPEnrolment
+  deriving (Arbitrary) via (GenericUniform MfaEnrolment)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaEnrolment
 
-instance Show TOTPEnrolment where
-  show _ = "TOTPEnrolment <redacted>"
+instance Show MfaEnrolment where
+  show _ = "MfaEnrolment <redacted>"
 
-instance ToSchema TOTPEnrolment where
+instance ToSchema MfaEnrolment where
   schema =
     object $
-      TOTPEnrolment
+      MfaEnrolment
         <$> (.credentialId)
           .= fieldWithDocModifier
             "credential_id"
-            (description ?~ "Pass this to `POST /self/totp/{id}/activate` to finish enrolment.")
+            (description ?~ "Pass this to `POST /self/mfa/{id}/activate` to finish enrolment.")
             schema
         <*> (.secret)
           .= fieldWithDocModifier
             "secret"
-            (description ?~ "The shared secret, unpadded base32.  Returned **exactly once**; `GET /self/totp` never returns it again.  Also present in `uri`.")
+            (description ?~ "The shared secret, unpadded base32.  Returned **exactly once**; `GET /self/mfa` never returns it again.  Also present in `uri`.")
             schema
         <*> (.uri)
           .= fieldWithDocModifier
@@ -489,7 +564,7 @@ instance ToSchema TOTPEnrolment where
         <*> (.expiresAt)
           .= fieldWithDocModifier
             "expires_at"
-            (description ?~ "When this unfinished enrolment expires.  Activating after that fails with `totp-enrolment-expired` and the whole flow has to start over.")
+            (description ?~ "When this unfinished enrolment expires.  Activating after that fails with `mfa-enrolment-expired` and the whole flow has to start over.")
             schema
 
 otpauthUriDesc :: Text
@@ -503,19 +578,19 @@ otpauthUriDesc =
   \`algorithm` field, and `digits` and `period` are those fields.  A client that \
   \does not want to parse this can build its own entry from the sibling fields."
 
--- | Body of @POST \/self\/totp\/{id}\/activate@.
-data ActivateTOTPCredential = ActivateTOTPCredential
+-- | Body of @POST \/self\/mfa\/{id}\/activate@.
+data ActivateMfaCredential = ActivateMfaCredential
   { code :: TOTPCode,
     clientTime :: UTCTimeMillis
   }
   deriving (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform ActivateTOTPCredential)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema ActivateTOTPCredential
+  deriving (Arbitrary) via (GenericUniform ActivateMfaCredential)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema ActivateMfaCredential
 
-instance ToSchema ActivateTOTPCredential where
+instance ToSchema ActivateMfaCredential where
   schema =
     object $
-      ActivateTOTPCredential
+      ActivateMfaCredential
         <$> (.code)
           .= fieldWithDocModifier
             "code"
@@ -524,35 +599,35 @@ instance ToSchema ActivateTOTPCredential where
         <*> (.clientTime)
           .= fieldWithDocModifier
             "client_time"
-            (description ?~ "The client's idea of \"now\"; see `POST /self/totp`.")
+            (description ?~ "The client's idea of \"now\"; see `POST /self/mfa`.")
             schema
 
--- | Body of @PUT \/self\/totp\/{id}@ request.
-newtype TOTPCredentialName = TOTPCredentialName {name :: Text}
+-- | Body of @PUT \/self\/mfa\/{id}@ request.
+newtype MfaCredentialName = MfaCredentialName {name :: Text}
   deriving (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform TOTPCredentialName)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema TOTPCredentialName
+  deriving (Arbitrary) via (GenericUniform MfaCredentialName)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaCredentialName
 
-instance ToSchema TOTPCredentialName where
+instance ToSchema MfaCredentialName where
   schema =
     object $
-      TOTPCredentialName
+      MfaCredentialName
         <$> (.name)
           .= fieldWithDocModifier
             "name"
-            (description ?~ "The new label for this authenticator.")
+            (description ?~ ("The new label for this authenticator.  " <> uniqueNameDesc))
             schema
 
--- | Response to @POST \/self\/totp\/{id}\/activate@.
-newtype TOTPRecoveryCodes = TOTPRecoveryCodes {codes :: [RecoveryCode]}
+-- | Response to @POST \/self\/mfa\/{id}\/activate@.
+newtype MfaRecoveryCodes = MfaRecoveryCodes {codes :: [RecoveryCode]}
   deriving (Eq, Show, Generic)
-  deriving (Arbitrary) via (GenericUniform TOTPRecoveryCodes)
-  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema TOTPRecoveryCodes
+  deriving (Arbitrary) via (GenericUniform MfaRecoveryCodes)
+  deriving (A.ToJSON, A.FromJSON, S.ToSchema) via Schema MfaRecoveryCodes
 
-instance ToSchema TOTPRecoveryCodes where
+instance ToSchema MfaRecoveryCodes where
   schema =
     object $
-      TOTPRecoveryCodes
+      MfaRecoveryCodes
         <$> (.codes)
           .= fieldWithDocModifier
             "codes"
@@ -563,7 +638,7 @@ instance ToSchema TOTPRecoveryCodes where
 -- URI construction
 
 -- | Build an @otpauth:\/\/@ URI for a TOTP credential.  The format is
--- documented on the @uri@ field of 'TOTPEnrolment'.
+-- documented on the @uri@ field of 'MfaEnrolment'.
 --
 -- See the Haddock on 'totpHashAlgorithmToUriText' for the algorithm spelling.
 otpauthURI ::

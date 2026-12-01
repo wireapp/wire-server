@@ -38,7 +38,7 @@ module Data.Id
     TeamId,
     ScimTokenId,
     JobId,
-    TOTPCredentialId,
+    MfaCredentialId,
     parseIdFromText,
     idToText,
     idToString,
@@ -129,7 +129,7 @@ data IdTag
   | Job
   | Meeting
   | HistoryClient
-  | TOTPCredential
+  | MfaCredential
 
 idTagName :: IdTag -> Text
 idTagName Asset = "Asset"
@@ -147,7 +147,7 @@ idTagName Challenge = "Challenge"
 idTagName Job = "Job"
 idTagName Meeting = "Meeting"
 idTagName HistoryClient = "HistoryClient"
-idTagName TOTPCredential = "TOTPCredential"
+idTagName MfaCredential = "MfaCredential"
 
 class KnownIdTag (t :: IdTag) where
   idTagValue :: IdTag
@@ -180,7 +180,7 @@ instance KnownIdTag 'Meeting where idTagValue = Meeting
 
 instance KnownIdTag 'HistoryClient where idTagValue = HistoryClient
 
-instance KnownIdTag 'TOTPCredential where idTagValue = TOTPCredential
+instance KnownIdTag 'MfaCredential where idTagValue = MfaCredential
 
 type AssetId = Id 'Asset
 
@@ -212,8 +212,9 @@ type JobId = Id 'Job
 
 type MeetingId = Id 'Meeting
 
--- | A TOTP (RFC 6238) credential, i.e. one authenticator app enrolled by one user.
-type TOTPCredentialId = Id 'TOTPCredential
+-- | A second-factor credential.  Currently always TOTP (RFC 6238), i.e. one
+-- authenticator app enrolled by one user.
+type MfaCredentialId = Id 'MfaCredential
 
 type HistoryClientId = Id 'HistoryClient
 

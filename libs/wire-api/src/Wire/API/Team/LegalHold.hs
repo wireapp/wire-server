@@ -43,7 +43,7 @@ import Deriving.Aeson
 import Imports
 import Wire.API.Provider
 import Wire.API.Provider.Service (ServiceKeyPEM)
-import Wire.API.User.Auth.TOTP (SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (SecondFactorCode, mfaCodeFieldSchema)
 import Wire.API.User.Client.Prekey
 import Wire.Arbitrary (Arbitrary, GenericUniform (..))
 
@@ -187,7 +187,7 @@ instance ToSchema UserLegalHoldStatusEntry where
 
 data RemoveLegalHoldSettingsRequest = RemoveLegalHoldSettingsRequest
   { rmlhsrPassword :: Maybe PlainTextPassword6,
-    rmlhsrTotpCode :: Maybe SecondFactorCode
+    rmlhsrMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform RemoveLegalHoldSettingsRequest)
@@ -198,14 +198,14 @@ instance ToSchema RemoveLegalHoldSettingsRequest where
     object $
       RemoveLegalHoldSettingsRequest
         <$> rmlhsrPassword .= maybe_ (optField "password" schema)
-        <*> rmlhsrTotpCode .= totpCodeFieldSchema
+        <*> rmlhsrMfaCode .= mfaCodeFieldSchema
 
 --------------------------------------------------------------------------------
 -- DisableLegalHoldForUserRequest
 
 data DisableLegalHoldForUserRequest = DisableLegalHoldForUserRequest
   { dlhfuPassword :: Maybe PlainTextPassword6,
-    dlhfuTotpCode :: Maybe SecondFactorCode
+    dlhfuMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform DisableLegalHoldForUserRequest)
@@ -216,14 +216,14 @@ instance ToSchema DisableLegalHoldForUserRequest where
     object $
       DisableLegalHoldForUserRequest
         <$> dlhfuPassword .= maybe_ (optField "password" schema)
-        <*> dlhfuTotpCode .= totpCodeFieldSchema
+        <*> dlhfuMfaCode .= mfaCodeFieldSchema
 
 --------------------------------------------------------------------------------
 -- ApproveLegalHoldForUserRequest
 
 data ApproveLegalHoldForUserRequest = ApproveLegalHoldForUserRequest
   { alhfuPassword :: Maybe PlainTextPassword6,
-    alhfuTotpCode :: Maybe SecondFactorCode
+    alhfuMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform ApproveLegalHoldForUserRequest)
@@ -234,7 +234,7 @@ instance ToSchema ApproveLegalHoldForUserRequest where
     object $
       ApproveLegalHoldForUserRequest
         <$> alhfuPassword .= maybe_ (optField "password" schema)
-        <*> alhfuTotpCode .= totpCodeFieldSchema
+        <*> alhfuMfaCode .= mfaCodeFieldSchema
 
 -----------------------------------------------------------------------
 

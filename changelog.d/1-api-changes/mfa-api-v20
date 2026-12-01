@@ -1,0 +1,6 @@
+The (still mocked) second-factor API moves from V19 to V20 and changes shape.  This breaks V19 on purpose: the endpoints never did anything there.
+
+- `/self/totp` is renamed to `/self/mfa` (all five routes); route names and error labels change from `totp-*` to `mfa-*`.
+- In every request body that takes a second factor, the prefixed `totp_code` (`totp:123456`, `recovery:xxxx-xxxx-xxxx-xxxx`) is replaced by two fields that must be given together: `mfa_type` (`totp` or `recovery`) and the unprefixed `mfa_code`.
+- Each entry of `GET /self/mfa` carries `mfa_type`.  Besides one `totp` entry per authenticator app, there is a `recovery` entry with the number of `remaining` codes if the user has any left.
+- Credential names are unique per user and can be used as identifiers; enrolling or renaming to an existing name fails with `409 mfa-name-conflict`.

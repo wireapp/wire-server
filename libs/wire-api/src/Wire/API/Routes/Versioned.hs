@@ -23,6 +23,7 @@ import Data.Metrics.Servant
 import Data.OpenApi qualified as S
 import Data.Schema
 import Data.Singletons
+import Data.Singletons.Base.TH (type (<))
 import Data.Text qualified as Text
 import GHC.TypeLits
 import Imports
@@ -30,6 +31,7 @@ import Servant
 import Servant.API.ContentTypes
 import Servant.OpenApi
 import Servant.OpenApi.Internal
+import Servant.Server.Internal.Router (choice)
 import Test.QuickCheck (Arbitrary)
 import Text.Regex.Base
 import Text.Regex.TDFA
@@ -73,6 +75,40 @@ instance
   HasOpenApi (VersionedReqBody v cts a :> api)
   where
   toOpenApi _ = toOpenApi (Proxy @(ReqBody cts (Versioned v a) :> api))
+
+-- | A request body whose JSON format changed in version @w@, on a route that
+-- spans that version: requests for versions before @w@ are parsed with the
+-- @'Versioned' ('Prev' w) a@ instance, requests from @w@ on with the plain one.
+-- Saves splitting the route into two 'Named' routes when only the body differs.
+data ReqBodyChangedIn (w :: Version) (cts :: [Type]) (a :: Type)
+
+instance (RoutesToPaths rest) => RoutesToPaths (ReqBodyChangedIn w cts a :> rest) where
+  getRoutes = getRoutes @rest
+
+instance
+  ( HasServer (Until w :> VersionedReqBody (Prev w) cts a :> api) context,
+    HasServer (From w :> ReqBody cts a :> api) context
+  ) =>
+  HasServer (ReqBodyChangedIn w cts a :> api) context
+  where
+  type ServerT (ReqBodyChangedIn w cts a :> api) m = a -> ServerT api m
+
+  hoistServerWithContext _p = hoistServerWithContext (Proxy @(From w :> ReqBody cts a :> api))
+
+  -- 'Until' and 'From' fail with a non-fatal 404 for the wrong version, so
+  -- 'choice' falls through to the other branch.
+  route _p ctx d =
+    choice
+      (route (Proxy @(Until w :> VersionedReqBody (Prev w) cts a :> api)) ctx d)
+      (route (Proxy @(From w :> ReqBody cts a :> api)) ctx d)
+
+type instance
+  SpecialiseToVersion v (ReqBodyChangedIn w cts a :> api) =
+    If (v < w) (VersionedReqBody (Prev w) cts a) (ReqBody cts a) :> SpecialiseToVersion v api
+
+-- | Non-version-specific docs (e.g. the internal API) show the new format.
+instance (HasOpenApi (ReqBody cts a :> api)) => HasOpenApi (ReqBodyChangedIn w cts a :> api) where
+  toOpenApi _ = toOpenApi (Proxy @(ReqBody cts a :> api))
 
 --------------------------------------------------------------------------------
 -- Versioned responses

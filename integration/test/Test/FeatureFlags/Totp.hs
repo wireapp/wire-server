@@ -20,8 +20,8 @@ module Test.FeatureFlags.Totp where
 import Test.FeatureFlags.Util
 import Testlib.Prelude
 
-testTotp :: (HasCallStack) => APIAccess -> App ()
-testTotp access =
+testMfa :: (HasCallStack) => APIAccess -> App ()
+testMfa access =
   mkFeatureTests "mfa-totp"
     & addUpdate validConfig
     & addInvalidUpdate invalidConfig

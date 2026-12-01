@@ -1,0 +1,5 @@
+{
+    "email": "alice@example.com",
+    "mfa_code": "014921",
+    "mfa_type": "totp"
+}

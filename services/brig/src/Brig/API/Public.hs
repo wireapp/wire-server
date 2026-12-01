@@ -34,9 +34,9 @@ import Brig.API.Connection qualified as API
 import Brig.API.Error
 import Brig.API.Handler
 import Brig.API.MLS.KeyPackages
+import Brig.API.Mfa.Mock (mfaAPI)
 import Brig.API.OAuth (oauthAPI)
 import Brig.API.Public.Swagger
-import Brig.API.TOTP.Mock (totpAPI)
 import Brig.API.Types
 import Brig.API.User qualified as API
 import Brig.API.Util
@@ -132,7 +132,7 @@ import Wire.API.User (RegisterError (RegisterErrorAllowlistError), UserProfile)
 import Wire.API.User qualified as Public
 import Wire.API.User.Activation qualified as Public
 import Wire.API.User.Auth qualified as Public
-import Wire.API.User.Auth.TOTP (NoTotpCode (..))
+import Wire.API.User.Auth.Mfa (NoMfaCode (..))
 import Wire.API.User.Client qualified as Public
 import Wire.API.User.Client.DPoPAccessToken
 import Wire.API.User.Client.Prekey qualified as Public
@@ -443,7 +443,7 @@ servantSitemap =
     :<|> domainVerificationChallengeAPI
     :<|> userGroupAPI
     :<|> appsAPI
-    :<|> totpAPI
+    :<|> mfaAPI
   where
     userAPI :: ServerT UserAPI (Handler r)
     userAPI =
@@ -1553,9 +1553,9 @@ updateUserEmail ::
   ) =>
   UserId ->
   UserId ->
-  NoTotpCode Public.EmailUpdate ->
+  NoMfaCode Public.EmailUpdate ->
   (Handler r) ()
-updateUserEmail zuserId emailOwnerId (NoTotpCode (Public.EmailUpdate email _)) = do
+updateUserEmail zuserId emailOwnerId (NoMfaCode (Public.EmailUpdate email _)) = do
   maybeZuserTeamId <- lift . liftSem $ UserStore.getUserTeam zuserId
   whenM (not <$> assertHasPerm maybeZuserTeamId) $ throwStd insufficientTeamPermissions
   maybeEmailOwnerTeamId <- lift . liftSem $ UserStore.getUserTeam emailOwnerId

@@ -101,7 +101,7 @@ testCreateToken = do
           verificationCode = Nothing,
           name = Nothing,
           idp = Nothing,
-          totpCode = Nothing
+          mfaCode = Nothing
         }
   -- Try to do @GET /Users@ and check that it succeeds
   let fltr = filterBy "externalId" "67c196a0-cd0e-11ea-93c7-ef550ee48502"
@@ -215,7 +215,7 @@ testCreateTokenAuthorizesOnlyAdmins = do
               verificationCode = Nothing,
               name = Nothing,
               idp = Nothing,
-              totpCode = Nothing
+              mfaCode = Nothing
             }
           (env ^. teSpar)
 
@@ -246,7 +246,7 @@ testCreateTokenRequiresPassword = do
         verificationCode = Nothing,
         name = Nothing,
         idp = Nothing,
-        totpCode = Nothing
+        mfaCode = Nothing
       }
     (env ^. teSpar)
     !!! checkErr 403 (Just "access-denied")
@@ -259,7 +259,7 @@ testCreateTokenRequiresPassword = do
         verificationCode = Nothing,
         name = Nothing,
         idp = Nothing,
-        totpCode = Nothing
+        mfaCode = Nothing
       }
     (env ^. teSpar)
     !!! checkErr 403 (Just "access-denied")
@@ -289,7 +289,7 @@ testListTokens = do
           verificationCode = Nothing,
           name = Nothing,
           idp = Nothing,
-          totpCode = Nothing
+          mfaCode = Nothing
         }
   _ <-
     createToken
@@ -300,7 +300,7 @@ testListTokens = do
           verificationCode = Nothing,
           name = Nothing,
           idp = Nothing,
-          totpCode = Nothing
+          mfaCode = Nothing
         }
   -- Check that the token is on the list
   list <- (.scimTokenListTokens) <$> listTokens owner
@@ -404,7 +404,7 @@ testDeletedTokensAreUnusable = do
           verificationCode = Nothing,
           name = Nothing,
           idp = Nothing,
-          totpCode = Nothing
+          mfaCode = Nothing
         }
   -- An operation with the token should succeed
   let fltr = filterBy "externalId" "67c196a0-cd0e-11ea-93c7-ef550ee48502"
@@ -432,7 +432,7 @@ testDeletedTokensAreUnlistable = do
           verificationCode = Nothing,
           name = Nothing,
           idp = Nothing,
-          totpCode = Nothing
+          mfaCode = Nothing
         }
   -- Delete the token
   deleteToken owner tokenInfo.stiId

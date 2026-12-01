@@ -82,7 +82,7 @@ import Wire.API.Team.Invitation (ResendVerificationEmailResult)
 import Wire.API.Team.LegalHold.Internal
 import Wire.API.User
 import Wire.API.User.Activation
-import Wire.API.User.Auth.TOTP (NoTotpCode (..))
+import Wire.API.User.Auth.Mfa (NoMfaCode (..))
 import Wire.API.User.Client
 import Wire.API.User.RichInfo
 import Wire.API.UserEvent
@@ -564,10 +564,10 @@ addClientInternalH ::
   (Member ClientSubsystem r) =>
   UserId ->
   Maybe Bool ->
-  NoTotpCode NewClient ->
+  NoMfaCode NewClient ->
   Maybe ConnId ->
   (Handler r) Client
-addClientInternalH usr mSkipReAuth (NoTotpCode new) connId = do
+addClientInternalH usr mSkipReAuth (NoMfaCode new) connId = do
   let policy
         | mSkipReAuth == Just True = ReAuthPolicy $ \_ _ -> False
         | otherwise = def
@@ -689,14 +689,14 @@ changeSelfEmailMaybeSendH ::
     Member PasswordResetCodeStore r
   ) =>
   UserId ->
-  NoTotpCode EmailUpdate ->
+  NoMfaCode EmailUpdate ->
   Maybe EmailActivation ->
   -- validate if needed? (deprecated, use EmailActivation query param)
   Maybe Bool ->
   -- auto activate email? (deprecated, use EmailActivation query param)
   Maybe Bool ->
   (Handler r) ChangeEmailResponse
-changeSelfEmailMaybeSendH uid (NoTotpCode body) mbEmailActivation (fromMaybe False -> validate) (fromMaybe False -> autoActivate) = do
+changeSelfEmailMaybeSendH uid (NoMfaCode body) mbEmailActivation (fromMaybe False -> validate) (fromMaybe False -> autoActivate) = do
   let email = euEmail body
   luid <- qualifyLocal uid
   needsActivation <-

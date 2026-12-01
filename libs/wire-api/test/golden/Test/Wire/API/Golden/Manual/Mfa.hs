@@ -15,7 +15,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.Wire.API.Golden.Manual.TOTP where
+module Test.Wire.API.Golden.Manual.Mfa where
 
 import Data.Id
 import Data.Json.Util
@@ -23,11 +23,11 @@ import Data.Misc (plainTextPassword6Unsafe)
 import Data.UUID qualified as UUID (fromString)
 import Imports
 import Wire.API.User qualified as User
-import Wire.API.User.Auth.TOTP
+import Wire.API.User.Auth.Mfa
 
-totpCredentialId1, totpCredentialId2 :: TOTPCredentialId
-totpCredentialId1 = Id (fromJust (UUID.fromString "0f2e1b9c-6c6c-4a0e-9a3f-17a2cf15a001"))
-totpCredentialId2 = Id (fromJust (UUID.fromString "7a63cf28-13f8-4f2e-8b5d-2d4c9f0b1002"))
+mfaCredentialId1, mfaCredentialId2 :: MfaCredentialId
+mfaCredentialId1 = Id (fromJust (UUID.fromString "0f2e1b9c-6c6c-4a0e-9a3f-17a2cf15a001"))
+mfaCredentialId2 = Id (fromJust (UUID.fromString "7a63cf28-13f8-4f2e-8b5d-2d4c9f0b1002"))
 
 createdAt1, activatedAt1, expiresAt1 :: UTCTimeMillis
 createdAt1 = fromJust (readUTCTimeMillis "2026-02-03T11:17:05.021Z")
@@ -46,10 +46,10 @@ recoveryCode1, recoveryCode2 :: RecoveryCode
 recoveryCode1 = either (error . show) id (recoveryCodeFromText "3MK7-9WQX-0V2H-8TZB")
 recoveryCode2 = either (error . show) id (recoveryCodeFromText "P0RT-4N5Y-WDXG-6JEC")
 
-testObject_TOTPEnrolment_1 :: TOTPEnrolment
-testObject_TOTPEnrolment_1 =
-  TOTPEnrolment
-    { credentialId = totpCredentialId1,
+testObject_MfaEnrolment_1 :: MfaEnrolment
+testObject_MfaEnrolment_1 =
+  MfaEnrolment
+    { credentialId = mfaCredentialId1,
       secret = secret1,
       uri = "otpauth://totp/Wire:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Wire&algorithm=SHA1&digits=6&period=30",
       algorithm = TOTPSHA1,
@@ -62,10 +62,10 @@ testObject_TOTPEnrolment_1 =
 -- | A non-default parameter set, so the golden file pins down that
 -- @algorithm@ renders lower case in JSON even though the URI spells it upper
 -- case.
-testObject_TOTPEnrolment_2 :: TOTPEnrolment
-testObject_TOTPEnrolment_2 =
-  TOTPEnrolment
-    { credentialId = totpCredentialId2,
+testObject_MfaEnrolment_2 :: MfaEnrolment
+testObject_MfaEnrolment_2 =
+  MfaEnrolment
+    { credentialId = mfaCredentialId2,
       secret = secret1,
       uri = "otpauth://totp/Wire:0f2e1b9c-6c6c-4a0e-9a3f-17a2cf15a001?secret=JBSWY3DPEHPK3PXP&issuer=Wire&algorithm=SHA512&digits=8&period=60",
       algorithm = TOTPSHA512,
@@ -76,37 +76,43 @@ testObject_TOTPEnrolment_2 =
     }
 
 -- | Activated.
-testObject_TOTPCredentialInfo_1 :: TOTPCredentialInfo
-testObject_TOTPCredentialInfo_1 =
-  TOTPCredentialInfo
-    { id_ = totpCredentialId1,
+testObject_MfaCredentialInfo_1 :: MfaCredentialInfo
+testObject_MfaCredentialInfo_1 =
+  MfaCredentialInfo
+    { id_ = mfaCredentialId1,
       name = "work phone",
       createdAt = createdAt1,
       activatedAt = Just activatedAt1
     }
 
 -- | Pending: @activated_at@ is @null@, not absent.
-testObject_TOTPCredentialInfo_2 :: TOTPCredentialInfo
-testObject_TOTPCredentialInfo_2 =
-  TOTPCredentialInfo
-    { id_ = totpCredentialId2,
+testObject_MfaCredentialInfo_2 :: MfaCredentialInfo
+testObject_MfaCredentialInfo_2 =
+  MfaCredentialInfo
+    { id_ = mfaCredentialId2,
       name = "\8364 laptop \128273",
       createdAt = createdAt1,
       activatedAt = Nothing
     }
 
-testObject_TOTPRecoveryCodes_1 :: TOTPRecoveryCodes
-testObject_TOTPRecoveryCodes_1 = TOTPRecoveryCodes [recoveryCode1, recoveryCode2]
+testObject_MfaOption_1 :: MfaOption
+testObject_MfaOption_1 = MfaOptionTotp testObject_MfaCredentialInfo_1
 
-testObject_TOTPRecoveryCodes_2 :: TOTPRecoveryCodes
-testObject_TOTPRecoveryCodes_2 = TOTPRecoveryCodes []
+testObject_MfaOption_2 :: MfaOption
+testObject_MfaOption_2 = MfaOptionRecovery 7
+
+testObject_MfaRecoveryCodes_1 :: MfaRecoveryCodes
+testObject_MfaRecoveryCodes_1 = MfaRecoveryCodes [recoveryCode1, recoveryCode2]
+
+testObject_MfaRecoveryCodes_2 :: MfaRecoveryCodes
+testObject_MfaRecoveryCodes_2 = MfaRecoveryCodes []
 
 -- | Password only, which is what a user without a second factor sends.
 testObject_ReauthBody_1 :: ReauthBody
 testObject_ReauthBody_1 =
   ReauthBody
     { password = Just (plainTextPassword6Unsafe "secret password"),
-      totpCode = Nothing
+      mfaCode = Nothing
     }
 
 -- | Password plus a code from an authenticator app.
@@ -114,16 +120,16 @@ testObject_ReauthBody_2 :: ReauthBody
 testObject_ReauthBody_2 =
   ReauthBody
     { password = Just (plainTextPassword6Unsafe "secret password"),
-      totpCode = Just (SFTotp totpCode1)
+      mfaCode = Just (SFTotp totpCode1)
     }
 
 -- | Password plus a recovery code: the other branch of 'SecondFactorCode',
--- which renders into the same @totp_code@ field.
+-- which renders into the same @mfa_code@ field.
 testObject_ReauthBody_3 :: ReauthBody
 testObject_ReauthBody_3 =
   ReauthBody
     { password = Nothing,
-      totpCode = Just (SFRecovery recoveryCode1)
+      mfaCode = Just (SFRecovery recoveryCode1)
     }
 
 -- | SSO auth (not sure this is a thing, but its aeson representation is valid).
@@ -131,52 +137,52 @@ testObject_ReauthBody_4 :: ReauthBody
 testObject_ReauthBody_4 =
   ReauthBody
     { password = Nothing,
-      totpCode = Nothing
+      mfaCode = Nothing
     }
 
 -- | The flattened 'ReauthBody': one request, one body, no nested @reauth@ key.
-testObject_NewTOTPCredential_1 :: NewTOTPCredential
-testObject_NewTOTPCredential_1 =
-  NewTOTPCredential
+testObject_NewMfaCredential_1 :: NewMfaCredential
+testObject_NewMfaCredential_1 =
+  NewMfaCredential
     { name = "work phone",
       clientTime = createdAt1,
       reauth = testObject_ReauthBody_1
     }
 
-testObject_ActivateTOTPCredential_1 :: ActivateTOTPCredential
-testObject_ActivateTOTPCredential_1 =
-  ActivateTOTPCredential
+testObject_ActivateMfaCredential_1 :: ActivateMfaCredential
+testObject_ActivateMfaCredential_1 =
+  ActivateMfaCredential
     { code = totpCode1,
       clientTime = activatedAt1
     }
 
-testObject_TOTPCredentialName_1 :: TOTPCredentialName
-testObject_TOTPCredentialName_1 = TOTPCredentialName "private phone"
+testObject_MfaCredentialName_1 :: MfaCredentialName
+testObject_MfaCredentialName_1 = MfaCredentialName "private phone"
 
--- | 'EmailUpdate' stands in for all request bodies that carry a @totp_code@:
--- they all embed the same 'totpCodeFieldSchema', and that each of them parses
--- and retains it is asserted in 'Test.Wire.API.User.Auth.TOTP.requestBodyTests'.
--- Here it is the 'NoTotpCode' counterpart below that needs a golden file.
+-- | 'EmailUpdate' stands in for all request bodies that carry a second factor:
+-- they all embed the same 'mfaCodeFieldSchema', and that each of them parses
+-- and retains it is asserted in 'Test.Wire.API.User.Auth.Mfa.requestBodyTests'.
+-- Here it is the 'NoMfaCode' counterpart below that needs a golden file.
 secondFactor1 :: Maybe SecondFactorCode
 secondFactor1 = Just (SFTotp totpCode1)
 
-testObject_EmailUpdate_totp_1 :: User.EmailUpdate
-testObject_EmailUpdate_totp_1 =
+testObject_EmailUpdate_mfa_1 :: User.EmailUpdate
+testObject_EmailUpdate_mfa_1 =
   User.EmailUpdate (User.unsafeEmailAddress "alice" "example.com") secondFactor1
 
-testObject_EmailUpdate_withoutTotpCode_1 :: NoTotpCode User.EmailUpdate
-testObject_EmailUpdate_withoutTotpCode_1 =
-  NoTotpCode (User.EmailUpdate (User.unsafeEmailAddress "alice" "example.com") Nothing)
+testObject_EmailUpdate_withoutMfaCode_1 :: NoMfaCode User.EmailUpdate
+testObject_EmailUpdate_withoutMfaCode_1 =
+  NoMfaCode (User.EmailUpdate (User.unsafeEmailAddress "alice" "example.com") Nothing)
 
-testObject_EmailUpdate_withoutTotpCode_2 :: NoTotpCode User.EmailUpdate
-testObject_EmailUpdate_withoutTotpCode_2 =
-  NoTotpCode (User.EmailUpdate (User.unsafeEmailAddress "bob+updates" "example.org") Nothing)
+testObject_EmailUpdate_withoutMfaCode_2 :: NoMfaCode User.EmailUpdate
+testObject_EmailUpdate_withoutMfaCode_2 =
+  NoMfaCode (User.EmailUpdate (User.unsafeEmailAddress "bob+updates" "example.org") Nothing)
 
 -- Encoding must omit the second factor even when the wrapped value has one.
 -- This is intentionally not a roundtrip: decoding always sets it to Nothing.
-testObject_EmailUpdate_withoutTotpCode_populated_1 :: NoTotpCode User.EmailUpdate
-testObject_EmailUpdate_withoutTotpCode_populated_1 = NoTotpCode testObject_EmailUpdate_totp_1
+testObject_EmailUpdate_withoutMfaCode_populated_1 :: NoMfaCode User.EmailUpdate
+testObject_EmailUpdate_withoutMfaCode_populated_1 = NoMfaCode testObject_EmailUpdate_mfa_1
 
-testObject_NewTOTPCredential_2 :: NewTOTPCredential
-testObject_NewTOTPCredential_2 =
-  testObject_NewTOTPCredential_1 {reauth = testObject_ReauthBody_2}
+testObject_NewMfaCredential_2 :: NewMfaCredential
+testObject_NewMfaCredential_2 =
+  testObject_NewMfaCredential_1 {reauth = testObject_ReauthBody_2}

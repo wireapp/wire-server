@@ -15,17 +15,17 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.Helpers where
+module Test.Mfa.Helpers where
 
 import qualified API.Brig as Brig
 import qualified Data.ByteString.Char8 as BSChar8
 import qualified Data.CaseInsensitive as CI
-import Test.TOTP.MockBodies
+import Test.Mfa.MockBodies
 import Testlib.Prelude
 
 someCredentialId :: (HasCallStack, MakesValue user) => user -> App String
 someCredentialId user = do
-  resp <- Brig.enrolTotp user mockEnrolBody >>= getJSON 201
+  resp <- Brig.enrolMfa user mockEnrolBody >>= getJSON 201
   asString (resp %. "credential_id")
 
 credentialIdPlaceholder :: String

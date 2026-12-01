@@ -37,7 +37,7 @@ tests =
       testRoundTrip @Wire.API.User.Search.EmailVerificationFilter,
       testRoundTrip @Wire.API.Routes.Version.Version,
       testRoundTrip @Wire.API.Routes.Version.VersionNumber,
-      testRoundTrip @Data.Id.TOTPCredentialId
+      testRoundTrip @Data.Id.MfaCredentialId
     ]
 
 testRoundTrip ::

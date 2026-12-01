@@ -49,7 +49,7 @@ testObject_NewClient_user_1 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_2 :: NewClient
@@ -70,7 +70,7 @@ testObject_NewClient_user_2 =
       newClientCapabilities = Just (ClientCapabilityList (Set.fromList [ClientSupportsLegalholdImplicitConsent])),
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_3 :: NewClient
@@ -91,7 +91,7 @@ testObject_NewClient_user_3 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_4 :: NewClient
@@ -115,7 +115,7 @@ testObject_NewClient_user_4 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Just (Value {asciiValue = unsafeRange (fromRight undefined (validate "123456"))}),
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_5 :: NewClient
@@ -132,7 +132,7 @@ testObject_NewClient_user_5 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_6 :: NewClient
@@ -149,7 +149,7 @@ testObject_NewClient_user_6 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_7 :: NewClient
@@ -170,7 +170,7 @@ testObject_NewClient_user_7 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_8 :: NewClient
@@ -191,7 +191,7 @@ testObject_NewClient_user_8 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_9 :: NewClient
@@ -213,7 +213,7 @@ testObject_NewClient_user_9 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_10 :: NewClient
@@ -234,7 +234,7 @@ testObject_NewClient_user_10 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_11 :: NewClient
@@ -259,7 +259,7 @@ testObject_NewClient_user_11 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_12 :: NewClient
@@ -287,7 +287,7 @@ testObject_NewClient_user_12 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_13 :: NewClient
@@ -316,7 +316,7 @@ testObject_NewClient_user_13 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_14 :: NewClient
@@ -333,7 +333,7 @@ testObject_NewClient_user_14 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_15 :: NewClient
@@ -360,7 +360,7 @@ testObject_NewClient_user_15 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_16 :: NewClient
@@ -377,7 +377,7 @@ testObject_NewClient_user_16 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_17 :: NewClient
@@ -399,7 +399,7 @@ testObject_NewClient_user_17 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_18 :: NewClient
@@ -420,7 +420,7 @@ testObject_NewClient_user_18 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_19 :: NewClient
@@ -445,7 +445,7 @@ testObject_NewClient_user_19 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = mempty,
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }
 
 testObject_NewClient_user_20 :: NewClient
@@ -462,5 +462,5 @@ testObject_NewClient_user_20 =
       newClientCapabilities = Nothing,
       newClientMLSPublicKeys = Map.fromList [(Ed25519, "GY+t1EQu0Zsm0r/zrm6zz9UpjPcAPyT5i8L1iaY3ypM=")],
       newClientVerificationCode = Nothing,
-      newClientTotpCode = Nothing
+      newClientMfaCode = Nothing
     }

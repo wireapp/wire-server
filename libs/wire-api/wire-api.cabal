@@ -201,10 +201,10 @@ library
     Wire.API.Routes.Public.Brig
     Wire.API.Routes.Public.Brig.Bot
     Wire.API.Routes.Public.Brig.DomainVerification
+    Wire.API.Routes.Public.Brig.Mfa
     Wire.API.Routes.Public.Brig.OAuth
     Wire.API.Routes.Public.Brig.Provider
     Wire.API.Routes.Public.Brig.Services
-    Wire.API.Routes.Public.Brig.TOTP
     Wire.API.Routes.Public.Cannon
     Wire.API.Routes.Public.Cargohold
     Wire.API.Routes.Public.Galley
@@ -261,9 +261,9 @@ library
     Wire.API.User.Activation
     Wire.API.User.Auth
     Wire.API.User.Auth.LegalHold
+    Wire.API.User.Auth.Mfa
     Wire.API.User.Auth.ReAuth
     Wire.API.User.Auth.Sso
-    Wire.API.User.Auth.TOTP
     Wire.API.User.Client
     Wire.API.User.Client.DPoPAccessToken
     Wire.API.User.Client.Prekey
@@ -657,6 +657,7 @@ test-suite wire-api-golden-tests
     Test.Wire.API.Golden.Manual.LoginId_user
     Test.Wire.API.Golden.Manual.Meeting
     Test.Wire.API.Golden.Manual.MeetingEvent
+    Test.Wire.API.Golden.Manual.Mfa
     Test.Wire.API.Golden.Manual.MLSKeys
     Test.Wire.API.Golden.Manual.MlsMigrationConfig
     Test.Wire.API.Golden.Manual.Pagination
@@ -669,7 +670,6 @@ test-suite wire-api-golden-tests
     Test.Wire.API.Golden.Manual.SubConversation
     Test.Wire.API.Golden.Manual.TeamSize
     Test.Wire.API.Golden.Manual.Token
-    Test.Wire.API.Golden.Manual.TOTP
     Test.Wire.API.Golden.Manual.UserClientPrekeyMap
     Test.Wire.API.Golden.Manual.UserEvent
     Test.Wire.API.Golden.Manual.UserGroup
@@ -744,7 +744,7 @@ test-suite wire-api-tests
     Test.Wire.API.Team.Member
     Test.Wire.API.User
     Test.Wire.API.User.Auth
-    Test.Wire.API.User.Auth.TOTP
+    Test.Wire.API.User.Auth.Mfa
     Test.Wire.API.User.RichInfo
     Test.Wire.API.User.Search
 

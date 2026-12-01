@@ -84,6 +84,7 @@ library
     Brig.API.Federation
     Brig.API.Handler
     Brig.API.Internal
+    Brig.API.Mfa.Mock
     Brig.API.MLS.CipherSuite
     Brig.API.MLS.KeyPackages
     Brig.API.MLS.KeyPackages.Validation
@@ -91,7 +92,6 @@ library
     Brig.API.OAuth
     Brig.API.Public
     Brig.API.Public.Swagger
-    Brig.API.TOTP.Mock
     Brig.API.Types
     Brig.API.User
     Brig.API.Util

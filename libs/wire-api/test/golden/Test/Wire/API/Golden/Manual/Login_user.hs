@@ -26,7 +26,7 @@ import Data.Text.Ascii (AsciiChars (validate))
 import Imports
 import Wire.API.User
 import Wire.API.User.Auth
-import Wire.API.User.Auth.TOTP (SecondFactorCode (..), totpCodeFromText)
+import Wire.API.User.Auth.Mfa (SecondFactorCode (..), totpCodeFromText)
 
 testObject_Login_user_1 :: Login
 testObject_Login_user_1 =

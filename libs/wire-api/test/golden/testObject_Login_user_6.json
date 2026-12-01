@@ -1,7 +1,8 @@
 {
     "email": "user@host.com",
     "label": null,
+    "mfa_code": "014921",
+    "mfa_type": "totp",
     "password": "hunter2",
-    "verification_code": null,
-    "totp_code": "totp:014921"
+    "verification_code": null
 }

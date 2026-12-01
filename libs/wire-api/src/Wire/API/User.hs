@@ -230,7 +230,7 @@ import Wire.API.Team.Member qualified as TeamMember
 import Wire.API.Team.Role
 import Wire.API.User.Activation (ActivationCode, ActivationKey)
 import Wire.API.User.Auth
-import Wire.API.User.Auth.TOTP (NoTotpCode (..), SecondFactorCode, totpCodeFieldSchema)
+import Wire.API.User.Auth.Mfa (NoMfaCode (..), SecondFactorCode, mfaCodeFieldSchema)
 import Wire.API.User.Identity hiding (toByteString)
 import Wire.API.User.Password
 import Wire.API.User.Profile
@@ -1549,7 +1549,7 @@ instance (res ~ PutSelfResponses) => AsUnion res (Maybe UpdateProfileError) wher
 data PasswordChange = PasswordChange
   { oldPassword :: Maybe PlainTextPassword6,
     newPassword :: PlainTextPassword8,
-    totpCode :: Maybe SecondFactorCode
+    mfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform PasswordChange)
@@ -1569,8 +1569,8 @@ instance ToSchema PasswordChange where
           .= maybe_ (optField "old_password" schema)
         <*> newPassword
           .= field "new_password" schema
-        <*> (.totpCode)
-          .= totpCodeFieldSchema
+        <*> (.mfaCode)
+          .= mfaCodeFieldSchema
 
 data ChangePasswordError
   = InvalidCurrentPassword
@@ -1611,39 +1611,39 @@ instance ToSchema LocaleUpdate where
 -- | Shared between @PUT \/access\/self\/email@ (which will check the second
 -- factor) and @PUT \/users\/{uid}\/email@, @PUT \/i\/self\/email@ and stern
 -- (which will not).  Sharing the type is fine: the routes that take no code
--- use the 'NoTotpCode' wrapper, whose schema has no @totp_code@ field, so
+-- use the 'NoMfaCode' wrapper, whose schema has no @mfa_*@ fields, so
 -- nothing in the swagger claims a second factor where there is none.
--- 'euTotpCode' is then always 'Nothing'.
+-- 'euMfaCode' is then always 'Nothing'.
 --
--- FUTUREWORK: add `newtype EmailUpdateWithoutTotp` that only has the
+-- FUTUREWORK: add `newtype EmailUpdateWithoutMfa` that only has the
 -- email address and drop the schema magic.  (The refactoring would
 -- have blown the PR out of proportion when this code was last
 -- touched, and it was decided it's not important enough.)
 data EmailUpdate = EmailUpdate
   { euEmail :: EmailAddress,
-    euTotpCode :: Maybe SecondFactorCode
+    euMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform EmailUpdate)
   deriving (ToJSON, FromJSON, S.ToSchema) via (Schema EmailUpdate)
 
--- | Parameterised over the @totp_code@ field: 'totpCodeFieldSchema' for the
+-- | Parameterised over the @mfa_type@ and @mfa_code@ fields: 'mfaCodeFieldSchema' for the
 -- route that takes a code, @pure Nothing@ for the ones that do not.
 emailUpdateObjectSchema ::
   ObjectSchemaP SwaggerDoc EmailUpdate (Maybe SecondFactorCode) ->
   ObjectSchema SwaggerDoc EmailUpdate
-emailUpdateObjectSchema totpCodeSchema =
+emailUpdateObjectSchema mfaCodeSchema =
   EmailUpdate
     <$> (euEmail .= field "email" schema)
-    <*> totpCodeSchema
+    <*> mfaCodeSchema
 
 instance ToSchema EmailUpdate where
-  schema = object $ emailUpdateObjectSchema (euTotpCode .= totpCodeFieldSchema)
+  schema = object $ emailUpdateObjectSchema (euMfaCode .= mfaCodeFieldSchema)
 
-instance ToSchema (NoTotpCode EmailUpdate) where
+instance ToSchema (NoMfaCode EmailUpdate) where
   schema =
-    namedObject "EmailUpdateWithoutTotpCode" $
-      NoTotpCode <$> unNoTotpCode .= emailUpdateObjectSchema (pure Nothing)
+    namedObject "EmailUpdateWithoutMfaCode" $
+      NoMfaCode <$> unNoMfaCode .= emailUpdateObjectSchema (pure Nothing)
 
 data EmailActivation
   = -- | email needs to be activated, an activation email will be sent
@@ -1804,7 +1804,7 @@ instance
 -- | Payload for requesting account deletion.
 data DeleteUser = DeleteUser
   { deleteUserPassword :: Maybe PlainTextPassword6,
-    deleteUserTotpCode :: Maybe SecondFactorCode
+    deleteUserMfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform DeleteUser)
@@ -1816,8 +1816,8 @@ instance ToSchema DeleteUser where
       DeleteUser
         <$> deleteUserPassword
           .= maybe_ (optField "password" schema)
-        <*> deleteUserTotpCode
-          .= totpCodeFieldSchema
+        <*> deleteUserMfaCode
+          .= mfaCodeFieldSchema
 
 -- | Payload for verifying account deletion via a code.
 data VerifyDeleteUser = VerifyDeleteUser
@@ -2210,7 +2210,7 @@ data NewApp = NewApp
     description :: Range 0 300 Text,
     -- | admin password for additional access control
     password :: PlainTextPassword6,
-    totpCode :: Maybe SecondFactorCode
+    mfaCode :: Maybe SecondFactorCode
   }
   deriving stock (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform NewApp)
@@ -2255,7 +2255,7 @@ instance ToSchema NewApp where
         <*> (.category) .= field "category" schema
         <*> (.description) .= field "description" schema
         <*> (.password) .= field "password" schema
-        <*> (.totpCode) .= totpCodeFieldSchema
+        <*> (.mfaCode) .= mfaCodeFieldSchema
 
 instance ToSchema AppInfo where
   schema = object appInfoObjectSchema

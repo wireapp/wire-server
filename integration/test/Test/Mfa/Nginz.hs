@@ -15,15 +15,15 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.TOTP.Nginz where
+module Test.Mfa.Nginz where
 
 import qualified API.Brig as Brig
 import API.Common (defPassword)
 import SetupHelpers
 import Testlib.Prelude
 
-testTotpThroughNginz :: (HasCallStack) => App ()
-testTotpThroughNginz = do
+testMfaThroughNginz :: (HasCallStack) => App ()
+testMfaThroughNginz = do
   alice <- randomUser OwnDomain def
   email <- asString (alice %. "email")
   token <- do
@@ -33,7 +33,7 @@ testTotpThroughNginz = do
   -- authenticated: the request reaches brig
   do
     req <-
-      rawBaseRequest alice Nginz Versioned "/self/totp"
+      rawBaseRequest alice Nginz Versioned "/self/mfa"
         <&> addHeader "Authorization" ("Bearer " <> token)
     bindResponse (submit "GET" req) $ \resp -> do
       resp.status `shouldMatchInt` 200
@@ -42,13 +42,13 @@ testTotpThroughNginz = do
   -- a bad token: nginz rejects it before brig sees anything
   do
     req <-
-      rawBaseRequest alice Nginz Versioned "/self/totp"
+      rawBaseRequest alice Nginz Versioned "/self/mfa"
         <&> addHeader "Authorization" "Bearer not-a-token"
     submit "GET" req >>= assertStatus 401
 
   -- no credentials at all
   do
-    req <- rawBaseRequest alice Nginz Versioned "/self/totp"
+    req <- rawBaseRequest alice Nginz Versioned "/self/mfa"
     bindResponse (submit "GET" req) $ \resp ->
       assertBool
         ("unauthenticated request was not rejected: " <> show resp.status)
