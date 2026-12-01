@@ -5,9 +5,11 @@
     "assets-upload-v3_bot",
     "assets-upload-v3_provider",
     "auth-req",
+    "change-password",
     "create-conversation-code-unqualified",
     "create-group-conversation",
     "join-conversation-by-code-unqualified",
+    "login",
     "mls-commit-bundle",
     "mls-message",
     "post-password-reset-key-deprecated",
@@ -23,5 +25,6 @@
     "update-conversation-name-unqualified",
     "update-conversation-protocol",
     "update-conversation-receipt-mode",
-    "update-conversation-receipt-mode-unqualified"
+    "update-conversation-receipt-mode-unqualified",
+    "update-team-member"
 ]

@@ -21,6 +21,7 @@
     "POST /conversations/{_}/otr/messages",
     "POST /conversations/{_}/{_}/members",
     "POST /conversations/{_}/{_}/proteus/messages",
+    "POST /login",
     "POST /mls/commit-bundles",
     "POST /mls/messages",
     "POST /password-reset/{_}",
@@ -38,5 +39,7 @@
     "PUT /conversations/{_}/{_}/message-timer",
     "PUT /conversations/{_}/{_}/name",
     "PUT /conversations/{_}/{_}/protocol",
-    "PUT /conversations/{_}/{_}/receipt-mode"
+    "PUT /conversations/{_}/{_}/receipt-mode",
+    "PUT /self/password",
+    "PUT /teams/{_}/members"
 ]

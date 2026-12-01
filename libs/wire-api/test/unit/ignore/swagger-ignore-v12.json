@@ -1,11 +1,13 @@
 [
     "add-bot",
     "add-members-to-conversation",
+    "change-password",
     "check-user-group-name-available",
     "create-app",
     "create-conversation-code-unqualified",
     "create-group-conversation",
     "join-conversation-by-code-unqualified",
+    "login",
     "mls-commit-bundle",
     "mls-message",
     "register",
@@ -20,6 +22,7 @@
     "update-conversation-name",
     "update-conversation-protocol",
     "update-conversation-receipt-mode",
+    "update-team-member",
     "update-user-group-channels",
     "update-user-group-members"
 ]

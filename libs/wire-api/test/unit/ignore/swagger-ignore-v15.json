@@ -1,8 +1,11 @@
 [
     "add-bot",
     "add-members-to-conversation",
+    "change-password",
     "create-conversation-code-unqualified",
+    "create-meeting",
     "join-conversation-by-code-unqualified",
+    "login",
     "register",
     "remove-bot",
     "remove-code-unqualified",
@@ -13,5 +16,7 @@
     "update-conversation-message-timer",
     "update-conversation-name",
     "update-conversation-protocol",
-    "update-conversation-receipt-mode"
+    "update-conversation-receipt-mode",
+    "update-meeting",
+    "update-team-member"
 ]
