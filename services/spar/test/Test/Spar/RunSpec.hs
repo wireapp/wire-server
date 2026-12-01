@@ -18,38 +18,32 @@
 module Test.Spar.RunSpec where
 
 import Imports
-import Spar.Options (ScimStoreBackend (..), ScimStoreBackends (..), resolveScimStoreBackends)
+import Spar.Options (validateScimStores)
 import Test.Hspec
 import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 
 spec :: Spec
-spec = describe "resolveScimStoreBackends" $ do
-  it "maps cassandra and postgresql to the SCIM store backends" $ do
-    resolveScimStoreBackends (opts CassandraStorage CassandraStorage)
-      `shouldBe` Right (backends ScimStoreCassandra ScimStoreCassandra)
-    resolveScimStoreBackends (opts PostgresqlStorage PostgresqlStorage)
-      `shouldBe` Right (backends ScimStorePostgres ScimStorePostgres)
-    resolveScimStoreBackends (opts CassandraStorage PostgresqlStorage)
-      `shouldBe` Right (backends ScimStoreCassandra ScimStorePostgres)
+spec = describe "validateScimStores" $ do
+  it "accepts cassandra and postgresql for the SCIM stores" $ do
+    validateScimStores (opts CassandraStorage CassandraStorage) `shouldBe` Right ()
+    validateScimStores (opts PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
+    validateScimStores (opts CassandraStorage PostgresqlStorage) `shouldBe` Right ()
 
   it "rejects migration-to-postgresql for scimTokens" $
-    resolveScimStoreBackends (opts MigrationToPostgresql PostgresqlStorage)
+    validateScimStores (opts MigrationToPostgresql PostgresqlStorage)
       `shouldSatisfy` isScimError "scimTokens"
 
   it "rejects migration-to-postgresql for scimExternalIds" $
-    resolveScimStoreBackends (opts CassandraStorage MigrationToPostgresql)
+    validateScimStores (opts CassandraStorage MigrationToPostgresql)
       `shouldSatisfy` isScimError "scimExternalIds"
 
   it "ignores migration-to-postgresql on other stores" $
-    resolveScimStoreBackends
+    validateScimStores
       (opts PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql}
-      `shouldBe` Right (backends ScimStorePostgres ScimStorePostgres)
+      `shouldBe` Right ()
   where
-    isScimError :: String -> Either String ScimStoreBackends -> Bool
+    isScimError :: String -> Either String () -> Bool
     isScimError key = either (("postgresMigration." <> key <> ":") `isInfixOf`) (const False)
-
-    backends :: ScimStoreBackend -> ScimStoreBackend -> ScimStoreBackends
-    backends tokens externalIds = ScimStoreBackends {tokens, externalIds}
 
     opts :: StorageLocation -> StorageLocation -> PostgresMigrationOpts
     opts tokens externalIds =
