@@ -54,7 +54,11 @@ import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2Hashed
 import Wire.API.Password.Scrypt (encodeScryptPassword)
 import Wire.API.PostgresMarshall
 import Wire.API.Properties qualified as Property
+import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
+import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
+import Wire.API.Team.Permission (Permissions)
+import Wire.API.Team.SearchVisibility (TeamSearchVisibility)
 import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
 import Wire.Arbitrary qualified as Arbitrary ()
@@ -79,7 +83,12 @@ tests =
       testRoundTrip @Text @OAuth.RedirectUrl,
       testRoundTrip @(Vector Text) @OAuth.OAuthScopes,
       testRoundTrip @Text @Property.PropertyKey,
-      testRoundTrip @ByteString @Property.RawPropertyValue
+      testRoundTrip @ByteString @Property.RawPropertyValue,
+      testRoundTrip @(Int64, Int64) @Permissions,
+      testRoundTrip @Text @Icon,
+      testRoundTrip @Int32 @TeamBinding,
+      testRoundTrip @Int32 @TeamStatus,
+      testRoundTrip @Int32 @TeamSearchVisibility
     ]
 
 testRoundTrip ::

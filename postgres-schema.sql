@@ -1779,6 +1779,27 @@ CREATE TABLE public.subconversation (
 ALTER TABLE public.subconversation OWNER TO "wire-server";
 
 --
+-- Name: team; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team (
+    team uuid NOT NULL,
+    creator uuid NOT NULL,
+    name text NOT NULL,
+    icon text NOT NULL,
+    icon_key text,
+    splash_screen text,
+    status integer NOT NULL,
+    status_time timestamp with time zone,
+    binding integer NOT NULL,
+    binding_time timestamp with time zone,
+    search_visibility integer
+);
+
+
+ALTER TABLE public.team OWNER TO "wire-server";
+
+--
 -- Name: team_features; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -1792,6 +1813,24 @@ CREATE TABLE public.team_features (
 
 
 ALTER TABLE public.team_features OWNER TO "wire-server";
+
+--
+-- Name: team_member; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team_member (
+    team uuid NOT NULL,
+    user_id uuid NOT NULL,
+    perms_self bigint NOT NULL,
+    perms_copy bigint NOT NULL,
+    invited_by uuid,
+    invited_at timestamp with time zone,
+    legalhold_status integer,
+    perms_write_time timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE public.team_member OWNER TO "wire-server";
 
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
@@ -2297,6 +2336,22 @@ ALTER TABLE ONLY public.subconversation
 
 ALTER TABLE ONLY public.team_features
     ADD CONSTRAINT team_features_pkey PRIMARY KEY (team, feature);
+
+
+--
+-- Name: team_member team_member_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team_member
+    ADD CONSTRAINT team_member_pkey PRIMARY KEY (team, user_id);
+
+
+--
+-- Name: team team_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team
+    ADD CONSTRAINT team_pkey PRIMARY KEY (team);
 
 
 --
@@ -2830,6 +2885,13 @@ CREATE INDEX idx_meetings_start_time ON public.meetings USING btree (start_time)
 --
 
 CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btree (expires_at);
+
+
+--
+-- Name: team_member_user_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_member_user_idx ON public.team_member USING btree (user_id, team);
 
 
 --
