@@ -144,7 +144,7 @@ data UserSubsystem m a where
   UpdateUserProfile :: Local UserId -> Maybe ConnId -> UpdateOriginType -> UserProfileUpdate -> UserSubsystem m ()
   -- | Parse and lookup a handle.  The first argument is the searcher (if
   -- any): 'Nothing' marks trusted, service-to-service calls, which are not
-  -- subject to the 'searchVisibilityHandle' team feature.
+  -- subject to the 'searchVisibilityInbound' team feature.
   CheckHandle :: Maybe (Local UserId) -> Text {- use Handle here? -} -> UserSubsystem m CheckHandleResp
   -- | Check a number of 'Handle's for availability and returns at most 'Word' amount of them.
   -- The first argument is the searcher (if any); see 'CheckHandle'.

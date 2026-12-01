@@ -421,12 +421,16 @@ instance SetFeatureConfig SndFactorPasswordChallengeConfig
 
 instance SetFeatureConfig SearchVisibilityInboundConfig where
   type SetFeatureForTeamConstraints SearchVisibilityInboundConfig (r :: EffectRow) = (Member BrigAPIAccess r)
-  prepareFeature tid feat = do
-    updateSearchVisibilityInbound $ Multi.TeamStatus tid feat.status
 
--- | No side effects: the enforcement of 'searchVisibilityHandle' happens at
--- runtime in brig (on every handle resolution), not in the search index.
-instance SetFeatureConfig SearchVisibilityHandleConfig
+  -- Always reindex (idempotent): a change of config.visibility alone can
+  -- flip the team between searchable-by-own-team and -all-teams
+  -- (e.g. handle-and-name -> none).  The RPC's 'status' means
+  -- \"searchable by all teams\", derived from the effective visibility.
+  prepareFeature tid feat =
+    updateSearchVisibilityInbound . Multi.TeamStatus tid $
+      if inboundSearchableByAllTeams feat
+        then FeatureStatusEnabled
+        else FeatureStatusDisabled
 
 instance SetFeatureConfig MLSConfig where
   type

@@ -1,0 +1,9 @@
+`GET`, `PUT` and `PATCH /teams/{tid}/features/searchVisibilityInbound` now support an optional `config` object containing a `visibility` field. Supported values are:
+
+- `handle-and-name` (default): Preserves the previous enabled behavior. The team is discoverable by name and exact handle from other teams.
+- `handle-only`: The team cannot be discovered by name, but exact-handle lookups still resolve across teams. This matches the historic disabled behavior.
+- `none`: The team cannot be discovered by name, and cross-team exact-handle resolution is blocked.
+
+The `config` only takes effect when `status` is `enabled`. When `status` is `disabled`, it is ignored and the historic behavior is preserved.
+
+Responses include the `config` object, and unknown `visibility` values are rejected.

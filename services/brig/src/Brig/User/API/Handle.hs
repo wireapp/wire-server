@@ -39,13 +39,13 @@ import Wire.API.Component
 import Wire.API.Federation.API (fedClient)
 import Wire.API.Federation.Error
 import Wire.API.Routes.Versioned qualified as V
-import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), SearchVisibilityHandleConfig)
 import Wire.API.User
 import Wire.API.User qualified as Public
 import Wire.API.User.Search
 import Wire.API.User.Search qualified as Public
 import Wire.FederationAPIAccess
-import Wire.GalleyAPIAccess (GalleyAPIAccess, getFeatureConfigForTeamOrDefault)
+import Wire.GalleyAPIAccess (GalleyAPIAccess)
+import Wire.HandleVisibility (crossTeamHandleBlocked, teamBlocksHandles)
 import Wire.UserStore (UserStore)
 import Wire.UserStore qualified as UserStore
 import Wire.UserSubsystem
@@ -103,9 +103,9 @@ getLocalHandleInfo self handle = do
         (lift . liftSem $ getUserProfile self (Qualified ownerId domain))
           !>> fedError
       owner <- filterHandleResults self (maybeToList ownerProfile)
-      -- searchVisibilityHandle: block cross-team handle resolution.  The
-      -- handle resolves only within the same team, or if neither team has
-      -- the flag enabled.
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The handle resolves only within the same team, or if
+      -- neither team blocks handles.
       owner' <- case owner of
         [] -> pure []
         p : _ -> do
@@ -114,26 +114,12 @@ getLocalHandleInfo self handle = do
           blocked <-
             if searcherTeam == ownerTeam
               then pure False
-              else do
-                searcherFlagOn <- flagEnabled searcherTeam
-                ownerFlagOn <- flagEnabled ownerTeam
-                pure (searcherFlagOn || ownerFlagOn)
-          pure $ if blocked then [] else [p]
+              else
+                crossTeamHandleBlocked searcherTeam ownerTeam
+                  <$> lift (liftSem (teamBlocksHandles searcherTeam))
+                  <*> lift (liftSem (teamBlocksHandles ownerTeam))
+          pure [p | not blocked]
       pure $ listToMaybe owner'
-  where
-    -- Is the searchVisibilityHandle flag enabled for this team?  (A user
-    -- without a team is never protected by, or restricted by, the flag.)
-    flagEnabled mteam =
-      lift . liftSem $
-        maybe
-          (pure False)
-          (fmap handleFlagIsEnabled . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityHandleConfig)
-          mteam
-
-handleFlagIsEnabled :: LockableFeature SearchVisibilityHandleConfig -> Bool
-handleFlagIsEnabled = \case
-  LockableFeature FeatureStatusEnabled _ _ -> True
-  _ -> False
 
 -- | Checks search permissions and filters accordingly
 filterHandleResults :: (Member UserStore r) => Local UserId -> [Public.UserProfile] -> Handler r [Public.UserProfile]

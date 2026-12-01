@@ -23,7 +23,7 @@ Clients search with one endpoint, `GET /search/contacts`. For each query, the ba
 | `setSearchSameTeamOnly` | Outbound | Whole backend | brig configuration | `false` (default), `true` |
 | Team search visibility | Outbound | One team | `PUT /teams/{tid}/search-visibility` | `standard` (default), `no-name-outside-team` |
 | `searchVisibility` team feature | Allows a team admin to change the team search visibility | One team | Team feature API. Instance default: galley configuration key `teamSearchVisibility` | `enabled`, `disabled` (default) |
-| `searchVisibilityInbound` team feature | Inbound | One team | Team feature API. Instance default: galley configuration | `disabled` (default), `enabled` |
+| `searchVisibilityInbound` team feature | Inbound | One team | Team feature API. Instance default: galley configuration | `disabled` (default), `enabled` (with optional `config.visibility`: `handle-and-name` (default), `handle-only`, `none`) |
 | Per-user searchability | Inbound | One team member | `POST /users/{uid}/searchable` | `true` (default), `false` |
 | `search_policy` | Inbound, federated searches only | One remote backend | brig federation configuration | `no_search`, `exact_handle_search`, `full_search` |
 
@@ -102,20 +102,32 @@ brig:
 
 ### `searchVisibilityInbound` team feature
 
-The `searchVisibilityInbound` team feature controls whether members of a team can be found by full-text search from other teams.
+The `searchVisibilityInbound` team feature controls how much of a team is visible to users of *other* teams: whether members can be found by full-text search, and whether their handles resolve. Intra-team search is never affected.
 
-- `disabled` (default): only members of the same team find the members of this team with full-text search.
-- `enabled`: members of other teams also find the members of this team with full-text search, if the outbound settings of the searcher allow it.
-
-The feature does not change the exact-handle search.
-
-A team admin sets the value for the team with the team feature API:
+The feature has a status and, when enabled, an optional `config` with a `visibility` value:
 
 ```default
 PUT /teams/{tid}/features/searchVisibilityInbound
 
-{"status": "enabled"}
+{"status": "enabled", "config": {"visibility": "none"}}
 ```
+
+The effective visibility is a single value that decides everything:
+
+| Feature status | `config.visibility` | Effective visibility | Full-text search from other teams | Exact handle from other teams | Search index |
+|---|---|---|---|---|---|
+| `disabled` (default) | ignored | `handle-only` | Not found | Found | own-team |
+| `enabled` | `handle-and-name` (default) | `handle-and-name` | Found | Found | all-teams |
+| `enabled` | `handle-only` | `handle-only` | Not found | Found | own-team |
+| `enabled` | `none` | `none` | Not found | Not found | own-team |
+
+- `disabled` keeps the historic behaviour: no name search across teams, but exact handles resolve.
+- `enabled` with the default `handle-and-name` keeps the historic behaviour of `enabled`.
+- `enabled` with `visibility: none` also blocks cross-team handle resolution: `GET /users/by-handle`, `POST /list-users` and the exact-handle branch of `GET /search/contacts` do not return the user. Existence checks (`HEAD /handles/{handle}`, `POST /handles`) report the handle as free — the only answer that does not leak its existence. Intra-team resolution is never blocked.
+
+A team blocks cross-team handle resolution if and only if its effective visibility is `none`. Resolution between two users is blocked when the teams are different and *either* the searcher's team *or* the target's team blocks. Users who are not members of a team never block, but a teamless target is still protected by the target's team, and a teamless searcher is still restricted by the target owner's team.
+
+Full-text search depends on a precalculated field in the search index (`searchable-by-own-team` or `searchable-by-all-teams`). Each change of the feature re-indexes all members of the team; the index needs some seconds before the change is visible in search results. Handle resolution, in contrast, is checked at request time and applies immediately.
 
 The default for all teams is set in the galley configuration:
 
@@ -127,6 +139,8 @@ galley:
         searchVisibilityInbound:
           defaults:
             status: enabled # or "disabled" (default is "disabled")
+            # config:       # optional
+            #   visibility: handle-and-name
 ```
 
 #### NOTE
@@ -143,7 +157,7 @@ In a second terminal, read the current value:
 
 ```sh
 curl -XGET http://localhost:9000/i/teams/<team-id>/features/searchVisibilityInbound
-# {"lockStatus":"unlocked","status":"disabled"}
+# {"lockStatus":"unlocked","status":"disabled","ttl":"unlimited","config":{"visibility":"handle-and-name"}}
 ```
 
 Set the value:
@@ -180,21 +194,25 @@ User `uA` searches for user `uB`. The table assumes that the role of `uA` allows
 | Searcher `uA` | Target `uB` | `setSearchSameTeamOnly` | Team search visibility of `uA`'s team | `searchVisibilityInbound` of `uB`'s team | Exact-handle search | Full-text search |
 |---|---|---|---|---|---|---|
 | **Same team** | | | | | | |
-| In team `tA` | In team `tA` | Irrelevant | Irrelevant | Irrelevant | Found | Found |
+| In team `tA` | In team `tA` | Irrelevant | Irrelevant | Irrelevant (incl. `none`) | Found | Found |
 | **Per-user searchability `false`** | | | | | | |
 | Any | Per-user searchability `false`, in any team | Irrelevant | Irrelevant | Irrelevant | Not found | Not found |
 | **Target in another team** | | | | | | |
-| In team `tA` | In team `tB` | `false` | `standard` | `enabled` | Found | Found |
-| In team `tA` | In team `tB` | `false` | `standard` | `disabled` | Found | Not found |
+| In team `tA` | In team `tB` | `false` | `standard` | `enabled` (effective `handle-and-name`) | Found | Found |
+| In team `tA` | In team `tB` | `false` | `standard` | `disabled` or `enabled` (effective `handle-only`) | Found | Not found |
+| In team `tA` | In team `tB` | `false` | `standard` | `enabled` (effective `none`) | Not found | Not found |
+| In team `tA` | In team `tB` | `false` | `standard` | `enabled` (effective `none`) on `uA`'s team, effective `handle-and-name` on `uB`'s team | Not found | Found |
 | In team `tA` | In team `tB` | `false` | `no-name-outside-team` | Irrelevant | Found | Not found |
 | In team `tA` | In team `tB` | `true` | Irrelevant | Irrelevant | Not found | Not found |
 | **Target not in a team** | | | | | | |
 | In team `tA` | Not in a team | `false` | `standard` | Not applicable | Found | Found |
+| In team `tA` | Not in a team | `false` | `standard` | `enabled` (effective `none`) on `uA`'s team | Not found | Not found |
 | In team `tA` | Not in a team | `false` | `no-name-outside-team` | Not applicable | Found | Not found |
 | In team `tA` | Not in a team | `true` | Irrelevant | Not applicable | Not found | Not found |
 | **Searcher not in a team** | | | | | | |
 | Not in a team | Not in a team | Irrelevant | Not applicable | Not applicable | Found | Found |
 | Not in a team | In team `tB` | `false` | Not applicable | Irrelevant | Found | Not found |
+| Not in a team | In team `tB` | `false` | Not applicable | `enabled` (effective `none`) | Not found | Not found |
 | Not in a team | In team `tB` | `true` | Not applicable | Irrelevant | Not found | Not found |
 
 If the role of `uA` is `partner`, the search fails with HTTP 403 for all targets.
@@ -205,9 +223,9 @@ If the role of `uA` is `partner`, the search fails with HTTP 403 for all targets
 
 Two endpoints resolve a handle outside of `GET /search/contacts`.
 
-`POST /list-users` with `qualified_handles` returns the profiles of up to four users by their handles. The profile contains the user ID. This endpoint does not check the team role of the searcher, the team search visibility, or the `searchVisibilityInbound` team feature. Only `setSearchSameTeamOnly` restricts it: if the setting is `true` and the searcher is a member of a team, the endpoint returns only members of the searcher's team.
+`POST /list-users` with `qualified_handles` returns the profiles of up to four users by their handles. The profile contains the user ID. This endpoint does not check the team role of the searcher or the team search visibility. `setSearchSameTeamOnly` restricts it as described above, and a handle does not resolve across teams if the effective inbound visibility of either team is `none` (the same rule as for the exact-handle search).
 
-`HEAD /handles/{handle}` only tells whether a handle is in use (HTTP 200) or free (HTTP 404). It returns no user data. None of the settings on this page apply to it.
+`HEAD /handles/{handle}` only tells whether a handle is in use (HTTP 200) or free (HTTP 404). It returns no user data. If handle resolution between the searcher and the handle owner is blocked, it responds 404, i.e. the handle appears free — the only answer that does not leak its existence.
 
 ## Test a change
 
@@ -231,7 +249,7 @@ Clients keep a local cache of users that they already know, for example from ear
 User `uA` on backend A searches for user `uB` in team `tB` on backend B. Backend B decides which results to return:
 
 - The `search_policy` that backend B has configured for backend A sets which kinds of search are allowed. An operator sets it with the internal brig API (refer to [Configure federation strategy (whom to federate with) in brig](configure-federation.md#configure-federation-strategy-in-brig)).
-- The `searchVisibilityInbound` team feature of team `tB` applies to the full-text search.
+- The `searchVisibilityInbound` team feature of team `tB` applies to the full-text search and, if its effective visibility is `none`, also blocks the exact-handle search and the federated handle lookup. (Only the team feature of the target applies here; the searcher's team is on another backend.)
 
 The team role of `uA` applies: a searcher with the role `partner` cannot search. The outbound settings on backend A (`setSearchSameTeamOnly` and the team search visibility) do not apply to federated searches.
 
@@ -247,9 +265,11 @@ For a team to be found by full-text search from a federated backend, both condit
 | `search_policy` of backend B for backend A | `searchVisibilityInbound` of team `tB` | Exact-handle search | Full-text search |
 |---|---|---|---|
 | `no_search` | Irrelevant | Not found | Not found |
-| `exact_handle_search` | Irrelevant | Found | Not found |
-| `full_search` | `disabled` | Found | Not found |
-| `full_search` | `enabled` | Found | Found |
+| `exact_handle_search` | Irrelevant, unless effective `none` | Found | Not found |
+| `exact_handle_search` | `enabled` (effective `none`) | Not found | Not found |
+| `full_search` | `disabled` or `enabled` (effective `handle-only`) | Found | Not found |
+| `full_search` | `enabled` (effective `none`) | Not found | Not found |
+| `full_search` | `enabled` (effective `handle-and-name`) | Found | Found |
 
 ## Names in the code
 
@@ -261,6 +281,6 @@ This page uses the names of the API and of the configuration. The table maps the
 | `setSearchSameTeamOnly` | `searchSameTeamOnly` (brig `Opts`, `UserSubsystemConfig`) |
 | Team search visibility `standard`, `no-name-outside-team` | `TeamSearchVisibility`: `SearchVisibilityStandard`, `SearchVisibilityNoNameOutsideTeam` |
 | `searchVisibility` team feature | `SearchVisibilityAvailableConfig`. Configuration values: `FeatureTeamSearchVisibilityAvailableByDefault`, `FeatureTeamSearchVisibilityUnavailableByDefault` |
-| `searchVisibilityInbound` `disabled`, `enabled` | `SearchVisibilityInboundConfig`, stored in the search index as `SearchableByOwnTeam` (`searchable-by-own-team`), `SearchableByAllTeams` (`searchable-by-all-teams`) |
+| `searchVisibilityInbound` `disabled`, `enabled` | `SearchVisibilityInboundConfig` with `config.visibility` (`InboundVisibility`): `none`, `handle-only`, `handle-and-name`. Single source of truth: `effectiveInboundVisibility`; `inboundSearchableByAllTeams` drives the search index (stored as `SearchableByOwnTeam` (`searchable-by-own-team`), `SearchableByAllTeams` (`searchable-by-all-teams`)); `inboundBlocksHandles` and `Wire.HandleVisibility` (`crossTeamHandleBlocked`) drive handle blocking at request time |
 | Per-user searchability | User field `searchable`, request body `SetSearchable`, team feature `StealthUsersConfig` |
 | `search_policy` | `FederatedUserSearchPolicy`: `NoSearch`, `ExactHandleSearch`, `FullSearch` |

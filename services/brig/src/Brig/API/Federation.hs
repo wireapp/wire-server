@@ -61,7 +61,6 @@ import Wire.API.Routes.Internal.Brig.Connection
 import Wire.API.Routes.Named
 import Wire.API.Routes.Version qualified as V
 import Wire.API.Routes.Versioned qualified as V
-import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), SearchVisibilityHandleConfig)
 import Wire.API.Team.LegalHold (LegalholdProtectee (LegalholdPlusFederationNotImplemented))
 import Wire.API.User (UserProfile, profileSearchable, profileTeam)
 import Wire.API.User.Client
@@ -77,7 +76,8 @@ import Wire.ConnectionStore (ConnectionStore)
 import Wire.Error
 import Wire.FederationConfigStore (FederationConfigStore)
 import Wire.FederationConfigStore qualified as E
-import Wire.GalleyAPIAccess (GalleyAPIAccess, getFeatureConfigForTeamOrDefault)
+import Wire.GalleyAPIAccess (GalleyAPIAccess)
+import Wire.HandleVisibility (teamBlocksHandles)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
@@ -192,24 +192,15 @@ getUserByHandle domain handle = do
           case mProfile of
             Nothing -> pure Nothing
             Just profile -> do
-              -- searchVisibilityHandle (federated, inbound-only): only the
-              -- flag of the target's team applies.  If it is enabled, the
-              -- handle does not resolve, not even by exact handle.
-              targetFlagOn <- flagEnabled (profileTeam profile)
+              -- searchVisibilityInbound (federated, inbound-only): only the
+              -- effective visibility of the target's team applies.  If it is
+              -- none, the handle does not resolve, not even by exact handle.
+              -- (A teamless target is never protected.)
+              targetBlocks <- liftSem $ teamBlocksHandles (profileTeam profile)
               pure . fmap (V.Versioned @V.V18) $
-                if profileSearchable profile && not targetFlagOn
+                if profileSearchable profile && not targetBlocks
                   then Just profile
                   else Nothing
-
-  where
-    -- Is the searchVisibilityHandle flag enabled for this team?  (A user
-    -- without a team is never protected by the flag.)
-    flagEnabled mteam =
-      liftSem $
-        maybe
-          (pure False)
-          (fmap handleFlagIsEnabled . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityHandleConfig)
-          mteam
 
 getUsersByIds ::
   (Member UserSubsystem r) =>
@@ -319,10 +310,10 @@ searchUsers domain (SearchRequest searchTerm mTeam mOnlyInTeams mbUserTypeFilter
                 then do
                   mFoundUser <- lift . liftSem $ UserSubsystem.getLocalUserProfile localFoundUser
                   filtered <- fmap contactFromProfile <$> filterHandleResults localFoundUser (maybeToList mFoundUser)
-                  -- searchVisibilityHandle (federated, inbound-only): only
-                  -- the flag of the target's team applies.
-                  targetFlagOn <- lift $ flagEnabled mFoundUserTeamId
-                  pure $ if targetFlagOn then [] else filtered
+                  -- searchVisibilityInbound (federated, inbound-only): only
+                  -- the effective visibility of the target's team applies.
+                  targetBlocks <- lift . liftSem $ teamBlocksHandles mFoundUserTeamId
+                  pure $ if targetBlocks then [] else filtered
                 else pure []
           let filterTypes = case mbUserTypeFilter of
                 Just [] -> id
@@ -331,25 +322,10 @@ searchUsers domain (SearchRequest searchTerm mTeam mOnlyInTeams mbUserTypeFilter
           pure $ filterTypes matches
       | otherwise = pure []
 
-    -- Is the searchVisibilityHandle flag enabled for this team?  (A user
-    -- without a team is never protected by the flag.)
-    flagEnabled :: Maybe TeamId -> AppT r Bool
-    flagEnabled mteam =
-      liftSem $
-        maybe
-          (pure False)
-          (fmap handleFlagIsEnabled . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityHandleConfig)
-          mteam
-
     isTeamAllowed :: Maybe [TeamId] -> Maybe TeamId -> Bool
     isTeamAllowed Nothing _ = True
     isTeamAllowed (Just _) Nothing = False
     isTeamAllowed (Just teams) (Just tid) = tid `elem` teams
-
-handleFlagIsEnabled :: LockableFeature SearchVisibilityHandleConfig -> Bool
-handleFlagIsEnabled = \case
-  LockableFeature FeatureStatusEnabled _ _ -> True
-  _ -> False
 
 getUserClients :: (Member ClientSubsystem r) => Domain -> GetUserClients -> (Handler r) (UserMap (Set PubClient))
 getUserClients _ (GetUserClients uids) = lift (liftSem $ ClientSubsystem.lookupLocalPublicClientsBulk uids) !>> clientErrorToHttpError

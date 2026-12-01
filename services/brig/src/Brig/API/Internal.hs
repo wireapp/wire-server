@@ -1053,7 +1053,7 @@ updateUserNameH uid (NameUpdate nameUpd) =
 checkHandleInternalH :: (Member UserSubsystem r) => Handle -> Handler r CheckHandleResponse
 checkHandleInternalH h = lift $ liftSem do
   -- Trusted service-to-service call: no searcher, hence no enforcement of
-  -- the searchVisibilityHandle team feature.
+  -- the searchVisibilityInbound handle blocking.
   API.checkHandle Nothing (fromHandle h) <&> \case
     API.CheckHandleFound -> CheckHandleResponseFound
     API.CheckHandleNotFound -> CheckHandleResponseNotFound

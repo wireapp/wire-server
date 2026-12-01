@@ -184,5 +184,5 @@ migrateData interpreter pageSize = interpreter $ do
 
 teamSearchVisibilityInbound :: (Member GalleyAPIAccess r) => TeamId -> Sem r SearchVisibilityInbound
 teamSearchVisibilityInbound tid =
-  searchVisibilityInboundFromFeatureStatus . (.status)
+  searchVisibilityInboundFromFeature
     <$> getFeatureConfigForTeam @_ @SearchVisibilityInboundConfig tid

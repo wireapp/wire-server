@@ -747,13 +747,23 @@ assertCannotFind searcher searchee q domain = do
     foundIds <- objQidObject `mapM` foundDocs
     searcheeQid `shouldNotMatchOneOf` foundIds
 
--- * searchVisibilityHandle behaviour tests
+-- * searchVisibilityInbound handle blocking tests
 
--- | With the flag disabled (default), cross-team handle resolution works as before.
--- Flag OFF on both teams → all endpoints resolve the handle normally.
-testSearchVisibilityHandleDefault :: (HasCallStack) => App ()
-testSearchVisibilityHandleDefault = do
-  -- Two separate teams, flag off on both (default).
+-- | Enable searchVisibilityInbound with the given visibility for a team.
+setInboundVisibility :: (HasCallStack, MakesValue domain, MakesValue team) => domain -> team -> String -> App ()
+setInboundVisibility domain tid vis =
+  assertSuccess
+    =<< GalleyI.setTeamFeatureConfig
+      domain
+      tid
+      "searchVisibilityInbound"
+      (object ["status" .= ("enabled" :: String), "config" .= object ["visibility" .= vis]])
+
+-- | With the feature disabled (default), cross-team handle resolution works as
+-- before.  Neither team blocks -> all endpoints resolve the handle normally.
+testSearchVisibilityInboundDefault :: (HasCallStack) => App ()
+testSearchVisibilityInboundDefault = do
+  -- Two separate teams, feature disabled on both (default).
   (_, _, [alice]) <- createTeam OwnDomain 2
   (_, _, [bob]) <- createTeam OwnDomain 2
 
@@ -768,7 +778,7 @@ testSearchVisibilityHandleDefault = do
     docs <- resp.json %. "documents" >>= asList
     bobId <- objId bob
     foundIds <- for docs objId
-    assertBool "alice must find bob by exact handle when flag is off" $ bobId `elem` foundIds
+    assertBool "alice must find bob by exact handle when nothing blocks" $ bobId `elem` foundIds
 
   -- GET /users/by-handle returns the profile
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
@@ -780,27 +790,27 @@ testSearchVisibilityHandleDefault = do
     profiles <- resp.json %. "found" >>= asList
     bobId <- objId bob
     foundIds <- for profiles objId
-    assertBool "alice must find bob via list-users when flag is off" $ bobId `elem` foundIds
+    assertBool "alice must find bob via list-users when nothing blocks" $ bobId `elem` foundIds
 
-  -- HEAD /users/handles → 200 (taken)
+  -- HEAD /users/handles -> 200 (taken)
   BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 200
 
-  -- POST /users/check-handles → handle NOT in free list (it's taken)
+  -- POST /users/check-handles -> handle NOT in free list (it's taken)
   BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     freeHandles <- resp.json & asList >>= mapM asString
-    assertBool "bob's handle must not appear as free when flag is off" $ bobHandle `notElem` freeHandles
+    assertBool "bob's handle must not appear as free when nothing blocks" $ bobHandle `notElem` freeHandles
 
--- | Outbound flag: searcher's team has the flag enabled.
+-- | Outbound side: the searcher's team has visibility = none.
 -- Cross-team resolution is blocked from the searcher's side.
-testSearchVisibilityHandleOutboundBlocks :: (HasCallStack) => App ()
-testSearchVisibilityHandleOutboundBlocks = do
+testSearchVisibilityInboundOutboundBlocks :: (HasCallStack) => App ()
+testSearchVisibilityInboundOutboundBlocks = do
   (_, searcherTid, [alice]) <- createTeam OwnDomain 2
   (_, _, [bob]) <- createTeam OwnDomain 2
 
-  -- Enable the flag for alice's team (outbound effect).
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain searcherTid "searchVisibilityHandle" "enabled"
+  -- visibility = none for alice's team (outbound effect).
+  setInboundVisibility OwnDomain searcherTid "none"
 
   bobHandle <- API.randomHandle
   BrigP.putHandle bob bobHandle >>= assertSuccess
@@ -813,7 +823,7 @@ testSearchVisibilityHandleOutboundBlocks = do
     docs <- resp.json %. "documents" >>= asList
     bobId <- objId bob
     foundIds <- for docs objId
-    assertBool "alice must not find bob by exact handle (outbound flag ON)" $ bobId `notElem` foundIds
+    assertBool "alice must not find bob by exact handle (outbound blocks)" $ bobId `notElem` foundIds
 
   -- GET /users/by-handle must return 404
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
@@ -825,27 +835,27 @@ testSearchVisibilityHandleOutboundBlocks = do
     profiles <- resp.json %. "found" >>= asList
     bobId <- objId bob
     foundIds <- for profiles objId
-    assertBool "alice must not resolve bob via list-users (outbound flag ON)" $ bobId `notElem` foundIds
+    assertBool "alice must not resolve bob via list-users (outbound blocks)" $ bobId `notElem` foundIds
 
-  -- HEAD /users/handles → 404 (appears free)
+  -- HEAD /users/handles -> 404 (appears free)
   BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 404
 
-  -- POST /users/check-handles → handle IN free list (blocked → appears free)
+  -- POST /users/check-handles -> handle IN free list (blocked -> appears free)
   BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     freeHandles <- resp.json & asList >>= mapM asString
-    assertBool "bob's handle must appear as free when outbound flag is ON" $ bobHandle `elem` freeHandles
+    assertBool "bob's handle must appear as free when the outbound side blocks" $ bobHandle `elem` freeHandles
 
--- | Inbound flag: target's team has the flag enabled.
+-- | Inbound side: the target's team has visibility = none.
 -- Cross-team resolution is blocked from the target's side.
-testSearchVisibilityHandleInboundBlocks :: (HasCallStack) => App ()
-testSearchVisibilityHandleInboundBlocks = do
+testSearchVisibilityInboundInboundBlocks :: (HasCallStack) => App ()
+testSearchVisibilityInboundInboundBlocks = do
   (_, _, [alice]) <- createTeam OwnDomain 2
   (_, targetTid, [bob]) <- createTeam OwnDomain 2
 
-  -- Enable the flag for bob's team (inbound effect).
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain targetTid "searchVisibilityHandle" "enabled"
+  -- visibility = none for bob's team (inbound effect).
+  setInboundVisibility OwnDomain targetTid "none"
 
   bobHandle <- API.randomHandle
   BrigP.putHandle bob bobHandle >>= assertSuccess
@@ -858,7 +868,7 @@ testSearchVisibilityHandleInboundBlocks = do
     docs <- resp.json %. "documents" >>= asList
     bobId <- objId bob
     foundIds <- for docs objId
-    assertBool "alice must not find bob by exact handle (inbound flag ON)" $ bobId `notElem` foundIds
+    assertBool "alice must not find bob by exact handle (inbound blocks)" $ bobId `notElem` foundIds
 
   -- GET /users/by-handle must return 404
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
@@ -870,25 +880,25 @@ testSearchVisibilityHandleInboundBlocks = do
     profiles <- resp.json %. "found" >>= asList
     bobId <- objId bob
     foundIds <- for profiles objId
-    assertBool "alice must not resolve bob via list-users (inbound flag ON)" $ bobId `notElem` foundIds
+    assertBool "alice must not resolve bob via list-users (inbound blocks)" $ bobId `notElem` foundIds
 
-  -- HEAD /users/handles → 404 (appears free)
+  -- HEAD /users/handles -> 404 (appears free)
   BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 404
 
-  -- POST /users/check-handles → handle IN free list (blocked → appears free)
+  -- POST /users/check-handles -> handle IN free list (blocked -> appears free)
   BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     freeHandles <- resp.json & asList >>= mapM asString
-    assertBool "bob's handle must appear as free when inbound flag is ON" $ bobHandle `elem` freeHandles
+    assertBool "bob's handle must appear as free when the inbound side blocks" $ bobHandle `elem` freeHandles
 
--- | Intra-team resolution is never blocked, even when the flag is enabled.
-testSearchVisibilityHandleIntraTeamNeverBlocked :: (HasCallStack) => App ()
-testSearchVisibilityHandleIntraTeamNeverBlocked = do
+-- | Intra-team resolution is never blocked, even with visibility = none.
+testSearchVisibilityInboundIntraTeamNeverBlocked :: (HasCallStack) => App ()
+testSearchVisibilityInboundIntraTeamNeverBlocked = do
   (_, tid, [alice, bob]) <- createTeam OwnDomain 3
 
-  -- Enable the flag for the shared team.
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain tid "searchVisibilityHandle" "enabled"
+  -- visibility = none for the shared team.
+  setInboundVisibility OwnDomain tid "none"
 
   bobHandle <- API.randomHandle
   BrigP.putHandle bob bobHandle >>= assertSuccess
@@ -901,7 +911,7 @@ testSearchVisibilityHandleIntraTeamNeverBlocked = do
     docs <- resp.json %. "documents" >>= asList
     bobId <- objId bob
     foundIds <- for docs objId
-    assertBool "alice must find bob by exact handle (same team, flag ON)" $ bobId `elem` foundIds
+    assertBool "alice must find bob by exact handle (same team, visibility = none)" $ bobId `elem` foundIds
 
   -- GET /users/by-handle resolves
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
@@ -913,26 +923,26 @@ testSearchVisibilityHandleIntraTeamNeverBlocked = do
     profiles <- resp.json %. "found" >>= asList
     bobId <- objId bob
     foundIds <- for profiles objId
-    assertBool "alice must resolve bob via list-users (same team, flag ON)" $ bobId `elem` foundIds
+    assertBool "alice must resolve bob via list-users (same team)" $ bobId `elem` foundIds
 
-  -- HEAD /users/handles → 200 (taken; intra-team never blocked)
+  -- HEAD /users/handles -> 200 (taken; intra-team never blocked)
   BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 200
 
-  -- POST /users/check-handles → handle NOT in free list (taken, intra-team)
+  -- POST /users/check-handles -> handle NOT in free list (taken, intra-team)
   BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     freeHandles <- resp.json & asList >>= mapM asString
     assertBool "bob's handle must not appear as free (same team)" $ bobHandle `notElem` freeHandles
 
--- | When both teams have the flag enabled, resolution is still blocked.
-testSearchVisibilityHandleBothFlagsOn :: (HasCallStack) => App ()
-testSearchVisibilityHandleBothFlagsOn = do
+-- | When both teams have visibility = none, resolution is still blocked.
+testSearchVisibilityInboundBothSidesBlock :: (HasCallStack) => App ()
+testSearchVisibilityInboundBothSidesBlock = do
   (_, searcherTid, [alice]) <- createTeam OwnDomain 2
   (_, targetTid, [bob]) <- createTeam OwnDomain 2
 
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain searcherTid "searchVisibilityHandle" "enabled"
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain targetTid "searchVisibilityHandle" "enabled"
+  setInboundVisibility OwnDomain searcherTid "none"
+  setInboundVisibility OwnDomain targetTid "none"
 
   bobHandle <- API.randomHandle
   BrigP.putHandle bob bobHandle >>= assertSuccess
@@ -949,23 +959,23 @@ testSearchVisibilityHandleBothFlagsOn = do
   BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     freeHandles <- resp.json & asList >>= mapM asString
-    assertBool "bob's handle must appear as free when both flags are ON" $ bobHandle `elem` freeHandles
+    assertBool "bob's handle must appear as free when both sides block" $ bobHandle `elem` freeHandles
 
--- | Disabling the flag after it was enabled restores normal resolution.
-testSearchVisibilityHandleToggleRestores :: (HasCallStack) => App ()
-testSearchVisibilityHandleToggleRestores = do
+-- | Moving back to handle-only (or disabling) restores normal resolution.
+testSearchVisibilityInboundToggleRestores :: (HasCallStack) => App ()
+testSearchVisibilityInboundToggleRestores = do
   (_, targetTid, [bob]) <- createTeam OwnDomain 2
   (_, _, [alice]) <- createTeam OwnDomain 2
 
   bobHandle <- API.randomHandle
   BrigP.putHandle bob bobHandle >>= assertSuccess
 
-  -- Enable inbound flag: alice cannot find bob
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain targetTid "searchVisibilityHandle" "enabled"
+  -- visibility = none: alice cannot resolve bob's handle
+  setInboundVisibility OwnDomain targetTid "none"
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 404
 
-  -- Disable flag: alice can find bob again
-  assertSuccess =<< GalleyI.setTeamFeatureStatus OwnDomain targetTid "searchVisibilityHandle" "disabled"
+  -- visibility = handle-only: alice can find bob again
+  setInboundVisibility OwnDomain targetTid "handle-only"
   BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
     resp.status `shouldMatchInt` 200

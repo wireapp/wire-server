@@ -169,9 +169,9 @@ import Wire.Error
 import Wire.Events (Events)
 import Wire.FederationAPIAccess
 import Wire.FederationConfigStore (FederationConfigStore)
-import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), SearchVisibilityHandleConfig)
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess qualified as GalleyAPIAccess
+import Wire.HandleVisibility (crossTeamHandleBlocked, teamBlocksHandles)
 import Wire.HashPassword (HashPassword)
 import Wire.IndexedUserStore (IndexedUserStore)
 import Wire.InvitationStore
@@ -1099,18 +1099,19 @@ listUsersByIdsOrHandlesV3 self q = do
     Public.ListUsersByHandles hs -> do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
       us' <- Handle.filterHandleResults lself =<< byIds lself us
-      -- searchVisibilityHandle: block cross-team handle resolution.  The
-      -- flag is resolved once per distinct target team (not per handle).
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The setting is resolved once per distinct target team
+      -- (not per handle).
       searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
-      searcherFlagOn <- flagEnabled searcherTeam
+      searcherBlocks <- lift . liftSem $ teamBlocksHandles searcherTeam
       let targetTeams = Map.keys (Map.fromList [(t, ()) | Just t <- Public.profileTeam <$> us'])
-      teamFlags <- Map.fromList <$> traverse (\t -> (,) t <$> flagEnabled (Just t)) targetTeams
+      teamBlocks <- Map.fromList <$> traverse (\t -> (,) t <$> lift (liftSem (teamBlocksHandles (Just t)))) targetTeams
       pure $
         filter
           ( \p ->
               let targetTeam = Public.profileTeam p
-                  flagOn = maybe False (teamFlags Map.!) targetTeam
-               in not (searcherTeam /= targetTeam && (searcherFlagOn || flagOn))
+                  ownerBlocks = maybe False (teamBlocks Map.!) targetTeam
+               in not (crossTeamHandleBlocked searcherTeam targetTeam searcherBlocks ownerBlocks)
           )
           us'
   case foundUsers of
@@ -1119,15 +1120,6 @@ listUsersByIdsOrHandlesV3 self q = do
   where
     byIds :: Local UserId -> [Qualified UserId] -> (Handler r) [Public.UserProfile]
     byIds lself uids = (lift . liftSem $ getUserProfiles lself uids) !>> fedError
-
-    -- Is the searchVisibilityHandle flag enabled for this team?  (A user
-    -- without a team is never protected by, or restricted by, the flag.)
-    flagEnabled mteam =
-      lift . liftSem $
-        maybe
-          (pure False)
-          (fmap handleFlagIsEnabled . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityHandleConfig)
-          mteam
 
 -- Similar to listUsersByIdsOrHandlesV3, except that it allows partial successes
 -- using a new return type
@@ -1147,18 +1139,19 @@ listUsersByIdsOrHandles self includeContactStatus q = do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
       (l, r) <- byIds lself us
       r' <- Handle.filterHandleResults lself r
-      -- searchVisibilityHandle: block cross-team handle resolution.  The
-      -- flag is resolved once per distinct target team (not per handle).
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The setting is resolved once per distinct target team
+      -- (not per handle).
       searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
-      searcherFlagOn <- flagEnabled searcherTeam
+      searcherBlocks <- lift . liftSem $ teamBlocksHandles searcherTeam
       let targetTeams = Map.keys (Map.fromList [(t, ()) | Just t <- Public.profileTeam <$> r'])
-      teamFlags <- Map.fromList <$> traverse (\t -> (,) t <$> flagEnabled (Just t)) targetTeams
+      teamBlocks <- Map.fromList <$> traverse (\t -> (,) t <$> lift (liftSem (teamBlocksHandles (Just t)))) targetTeams
       let r'' =
             filter
               ( \p ->
                   let targetTeam = Public.profileTeam p
-                      flagOn = maybe False (teamFlags Map.!) targetTeam
-                   in not (searcherTeam /= targetTeam && (searcherFlagOn || flagOn))
+                      ownerBlocks = maybe False (teamBlocks Map.!) targetTeam
+                   in not (crossTeamHandleBlocked searcherTeam targetTeam searcherBlocks ownerBlocks)
               )
               r'
       pure (l, r'')
@@ -1175,20 +1168,6 @@ listUsersByIdsOrHandles self includeContactStatus q = do
       [Qualified UserId] ->
       Handler r ([(Qualified UserId, FederationError)], [Public.UserProfile])
     byIds lself uids = lift (liftSem (getUserProfilesWithErrors lself uids))
-
-    -- Is the searchVisibilityHandle flag enabled for this team?  (A user
-    -- without a team is never protected by, or restricted by, the flag.)
-    flagEnabled mteam =
-      lift . liftSem $
-        maybe
-          (pure False)
-          (fmap handleFlagIsEnabled . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityHandleConfig)
-          mteam
-
-handleFlagIsEnabled :: LockableFeature SearchVisibilityHandleConfig -> Bool
-handleFlagIsEnabled = \case
-  LockableFeature FeatureStatusEnabled _ _ -> True
-  _ -> False
 
 newtype GetActivationCodeResp
   = GetActivationCodeResp (Public.ActivationKey, Public.ActivationCode)
@@ -1280,8 +1259,8 @@ changeSupportedProtocols u conn (Public.SupportedProtocolUpdate prots) =
     upd = def {supportedProtocols = Just prots}
 
 -- | (checking handles is allowed as long as you have *any* account; the
--- zusr is used to enforce the searchVisibilityHandle flag, not for
--- authorization.)
+-- zusr is used to enforce the searchVisibilityInbound handle blocking,
+-- not for authorization.)
 checkHandle :: (Member UserSubsystem r) => UserId -> Text -> Handler r ()
 checkHandle uid hndl = do
   luid <- qualifyLocal uid
@@ -1290,8 +1269,8 @@ checkHandle uid hndl = do
     API.CheckHandleNotFound -> throwStd (errorToWai @'E.HandleNotFound)
 
 -- | (checking handles is allowed as long as you have *any* account; the
--- zusr is used to enforce the searchVisibilityHandle flag, not for
--- authorization.)
+-- zusr is used to enforce the searchVisibilityInbound handle blocking,
+-- not for authorization.)
 checkHandles :: (Member UserSubsystem r) => UserId -> Public.CheckHandles -> Handler r [Handle]
 checkHandles uid (Public.CheckHandles hs num) = do
   luid <- qualifyLocal uid
