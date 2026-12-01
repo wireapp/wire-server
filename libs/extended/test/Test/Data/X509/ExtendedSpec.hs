@@ -246,8 +246,9 @@ mkSignedCert distinguishedNameIssuer distinguishedNameSubject =
    in fst $
         objectToSignedExact
           (\msg -> (signMsgWithPrivateKey privKey msg, SignatureALG HashSHA256 PubKeyALG_RSA, ()))
+          -- X.509 v3; see Testlib.Certs.mkSignedCert for why this must not be 3.
           Certificate
-            { certVersion = 3,
+            { certVersion = 2,
               certSerial = 1,
               certSignatureAlg = SignatureALG HashSHA256 PubKeyALG_RSA,
               certIssuerDN = distinguishedNameIssuer,

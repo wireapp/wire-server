@@ -490,7 +490,8 @@ genDistinguishedName = do
 mkArbitrarySignedCert :: QC.Gen X509.SignedCertificate
 mkArbitrarySignedCert = do
   serial <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 (2 ^ (31 :: Int)))
-  certVer <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 3)
+  -- Raw DER version field (1 = v2, 2 = v3); 2 is the highest value crypton-x509 decodes.
+  certVer <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 2)
   dn <- TQH.hedgehog genDistinguishedName
   pure $
     fst $

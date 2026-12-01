@@ -132,8 +132,10 @@ mkSignedCert pubKey privKey caName ownerName =
    in fst
         $ objectToSignedExact
           (\msg -> (signMsgWithPrivateKey privKey msg, SignatureALG HashSHA256 PubKeyALG_RSA, ()))
+          -- 'certVersion' is written verbatim into the DER version field, so X.509 v3 is 2.
+          -- crypton-x509 1.10.3 and later refuse to decode anything above 2.
           Certificate
-            { certVersion = 3,
+            { certVersion = 2,
               certSerial = 1,
               certSignatureAlg = SignatureALG HashSHA256 PubKeyALG_RSA,
               certIssuerDN = distinguishedName caName,
