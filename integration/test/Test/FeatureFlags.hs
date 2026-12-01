@@ -70,6 +70,17 @@ testAllFeatures = do
     resp.status `shouldMatchInt` 200
     resp.json `shouldMatch` defAllFeatures
 
+-- | Like 'testAllFeatures', but at API v19, which still lists chatBubbles.
+testAllFeaturesV19 :: (HasCallStack) => App ()
+testAllFeaturesV19 = withAPIVersion 19 $ do
+  (_, tid, m : _) <- createTeam OwnDomain 2
+  bindResponse (Public.getTeamFeatures m tid) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `shouldMatch` defAllFeaturesV19
+  bindResponse (Public.getFeatureConfigs m) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `shouldMatch` defAllFeaturesV19
+
 testFeatureConfigConsistency :: (HasCallStack) => App ()
 testFeatureConfigConsistency = do
   (_, tid, m : _) <- createTeam OwnDomain 2
@@ -91,12 +102,15 @@ testNonMemberAccess :: (HasCallStack) => Feature -> App ()
 testNonMemberAccess (Feature featureName) = do
   (_, tid, _) <- createTeam OwnDomain 0
   nonMember <- randomUser OwnDomain def
-  -- meetingsPremium's public per-feature GET is version-gated at v17
-  -- (WPB-26771): it 404s there. Hit it at v16 so the non-member-access
-  -- authz check (403 no-team-member) is still exercised.
+  -- Some public per-feature GETs are version-gated: meetingsPremium
+  -- (WPB-26771) and backgroundEffects (WPB-27912) 404 from v17, chatBubbles
+  -- (WPB-22104) from v20. Hit them at the last version that serves them, so
+  -- the non-member-access authz check (403 no-team-member) is still exercised.
   let getFeature = Public.getTeamFeature nonMember tid featureName
-  resp <-
-    if featureName `elem` ["meetingsPremium", "backgroundEffects"]
-      then withAPIVersion 16 getFeature
-      else getFeature
+      lastVersion = case featureName of
+        "meetingsPremium" -> Just 16
+        "backgroundEffects" -> Just 16
+        "chatBubbles" -> Just 19
+        _ -> Nothing
+  resp <- maybe getFeature (`withAPIVersion` getFeature) lastVersion
   assertForbidden resp

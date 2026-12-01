@@ -21,15 +21,20 @@
 
 module Galley.API.Public.Feature where
 
+import Data.Id
+import Data.Qualified
 import Galley.API.Teams
 import Galley.API.Teams.Features
 import Galley.App
 import Imports
+import Polysemy
 import Wire.API.Routes.API
 import Wire.API.Routes.Public.Galley.Feature
 import Wire.API.Routes.Version
+import Wire.API.Routes.Versioned
 import Wire.API.Team.Feature
-import Wire.FeaturesConfigSubsystem
+import Wire.FeaturesConfigSubsystem hiding (getAllTeamFeaturesForTeamMember, getAllTeamFeaturesForUser)
+import Wire.FeaturesConfigSubsystem qualified as FeaturesConfig
 
 featureAPIGetPut :: forall cfg r. (_) => API (FeatureAPIGetPut cfg) r
 featureAPIGetPut =
@@ -62,7 +67,9 @@ featureAPI =
     <@> hoistAPI id featureAPIGetPut
     <@> hoistAPI id featureAPIGetPut
     <@> mkNamedAPI @'("get", LimitedEventFanoutConfig) getFeature
+    <@> mkNamedAPI @"get-all-feature-configs-for-user@v19" getAllTeamFeaturesForUserV19
     <@> mkNamedAPI @"get-all-feature-configs-for-user" getAllTeamFeaturesForUser
+    <@> mkNamedAPI @"get-all-feature-configs-for-team@v19" getAllTeamFeaturesForTeamMemberV19
     <@> mkNamedAPI @"get-all-feature-configs-for-team" getAllTeamFeaturesForTeamMember
     <@> deprecatedFeatureConfigAPI
     <@> deprecatedFeatureAPI
@@ -87,6 +94,36 @@ featureAPI =
     <@> mkNamedAPI @'("put", MeetingsPremiumConfig) setFeature
     <@> hoistAPI id featureAPIGetPut
     <@> featureAPIGetPut @TotpConfig
+
+getAllTeamFeaturesForUser ::
+  (Member FeaturesConfigSubsystem r) =>
+  UserId ->
+  Sem r (Versioned 'V20 AllTeamFeatures)
+getAllTeamFeaturesForUser uid =
+  Versioned
+    <$> FeaturesConfig.getAllTeamFeaturesForUser uid
+
+getAllTeamFeaturesForUserV19 ::
+  (Member FeaturesConfigSubsystem r) =>
+  UserId ->
+  Sem r AllTeamFeatures
+getAllTeamFeaturesForUserV19 = FeaturesConfig.getAllTeamFeaturesForUser
+
+getAllTeamFeaturesForTeamMember ::
+  (Member FeaturesConfigSubsystem r) =>
+  Local UserId ->
+  TeamId ->
+  Sem r (Versioned 'V20 AllTeamFeatures)
+getAllTeamFeaturesForTeamMember lusr tid =
+  Versioned
+    <$> FeaturesConfig.getAllTeamFeaturesForTeamMember lusr tid
+
+getAllTeamFeaturesForTeamMemberV19 ::
+  (Member FeaturesConfigSubsystem r) =>
+  Local UserId ->
+  TeamId ->
+  Sem r AllTeamFeatures
+getAllTeamFeaturesForTeamMemberV19 = FeaturesConfig.getAllTeamFeaturesForTeamMember
 
 deprecatedFeatureConfigAPI :: API DeprecatedFeatureAPI GalleyEffects
 deprecatedFeatureConfigAPI =
