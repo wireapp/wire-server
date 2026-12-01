@@ -240,7 +240,7 @@ interpretMeetingsSubsystem cfg = interpret $ \case
   AddInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     addInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   RemoveInvitedEmails zUser mConn mOAuthClient meetingId emails ->
-      removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod cfg.emailsEnabled
+    removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod cfg.emailsEnabled
   ReplaceInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     replaceInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   CleanupOldMeetings cutoffTime batchSize ->
@@ -1183,7 +1183,8 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       -- (re-)invited as well.
       let newlyAdded = List.nubOrd emails \\ storedMeeting.invitedEmails
       unless (null newlyAdded) $
-        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded (Email.conversationMemberIds conv) mLocale DispatchInvitation
+        lift $
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded (Email.conversationMemberIds conv) mLocale DispatchInvitation
 
   pure $ isJust result
 
@@ -1225,9 +1226,11 @@ removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod email
       -- Addresses that were invited until now get the cancellation email.
       let removed = List.intersect storedMeeting.invitedEmails emails
       unless (null removed) $
-        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
+        lift $
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
 
   pure $ isJust result
+
 replaceInvitedEmailsImpl ::
   ( Member Store.MeetingsStore r,
     Member ConversationSubsystem r,
@@ -1272,9 +1275,11 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       let added = List.nubOrd emails \\ storedMeeting.invitedEmails
           removed = storedMeeting.invitedEmails \\ emails
       unless (null added) $
-        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale Email.DispatchInvitation
+        lift $
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale Email.DispatchInvitation
       unless (null removed) $
-        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
+        lift $
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel
   pure $ isJust result
 
 cleanupOldMeetingsImpl ::

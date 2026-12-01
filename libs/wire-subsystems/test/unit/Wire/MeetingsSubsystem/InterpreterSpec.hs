@@ -3376,6 +3376,21 @@ specMeetingEmails =
           rpcsAfterNoop `shouldBe` rpcsAfterChange
         Right (_, _, Nothing, _) -> expectationFailure "update unexpectedly returned Nothing"
 
+    it "sends an update RPC with a summary and no previous meeting for a time zone change only" $ do
+      let newTz = fromJust (API.parseTimeZone "America/New_York")
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
+        _ <- updateMeeting zUser1 (Just testConnId) Nothing meeting.meeting.id (API.UpdateMeeting Nothing Nothing Nothing Nothing (Just newTz))
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right [rpc] -> do
+          rpc.kind `shouldBe` MeetingEmailUpdate
+          rpc.changeSummary `shouldBe` Just "Time zone changed"
+          rpc.previousMeeting `shouldBe` Nothing
+        Right rpcs -> expectationFailure ("expected exactly one update RPC, got " <> show (length rpcs))
+
     it "sends a \'Join link changed\' update RPC on refreshMeetingLink" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
@@ -3653,7 +3668,7 @@ specMeetingEmails =
     let memberEmail = unsafeEmailAddress "member" "example.com"
         addConversationMember cid uid =
           modify @(Map ConvId StoredConversation) $
-            Map.adjust (\c -> c{localMembers = newMember uid : c.localMembers}) cid
+            Map.adjust (\c -> c {localMembers = newMember uid : c.localMembers}) cid
         convIdOf meeting = qUnqualified meeting.meeting.conversationId
         memberAdd actor convId added = notifyMeetingMembersAdded (Qualified actor dom) (Qualified convId dom) Nothing added
 
@@ -3716,7 +3731,7 @@ specMeetingEmails =
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 Nothing hostLocale
         appUser <- liftIO (mkTestUser uid3 "App" (Just appEmail) hostLocale)
-        modify (Map.insert uid3 appUser{userType = UserTypeApp})
+        modify (Map.insert uid3 appUser {userType = UserTypeApp})
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
         memberAdd uid1 (convIdOf meeting) [uid2, uid3, uid4]
         sentRpcs

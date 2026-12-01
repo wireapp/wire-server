@@ -67,9 +67,9 @@ import Wire.Licensing.Effect (Licensing, getLicense)
 import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingsStore qualified as Store
 import Wire.ParseException (ParseException)
+import Wire.RpcException
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
-import Wire.RpcException
 import Wire.StoredConversation (LocalMember (..), StoredConversation (..), localBotsAndUsers)
 
 -- | Resolve the join-link base for a domain. 'Nothing' means the deployment
@@ -379,8 +379,9 @@ dispatchMeetingEmails ::
   Sem r ()
 dispatchMeetingEmails (hostName, hostEmail, loc, mtg) recipients mInviter dispatch =
   let (kind, _, _) = dispatchPayload dispatch
-   in void . P.async $ meetingEmailChild (qUnqualified mtg.id) kind $
-        sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch
+   in void . P.async $
+        meetingEmailChild (qUnqualified mtg.id) kind $
+          sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch
 
 -- | 'prepareMeetingEmails' followed immediately by 'dispatchMeetingEmails':
 -- the common pairing for lifecycle paths that send emails right away.
@@ -444,13 +445,13 @@ sendMeetingMembersAddedEmailAsync ::
   -- | The member who committed the add.
   UserId ->
   Sem r ()
-sendMeetingMembersAddedEmailAsync domain qConvId mTeamId addedUsers adder = void . P.async $ do
-  meetingsEnabled <- teamMeetingsEnabled mTeamId
-  when meetingsEnabled $ do
-    now <- Now.get
-    meetings <- Store.listMeetingsByConversation (qUnqualified qConvId) now
-    for_ meetings $ \meeting ->
-      meetingEmailChild meeting.id MeetingEmailInvitation $
+sendMeetingMembersAddedEmailAsync domain qConvId mTeamId addedUsers adder =
+  void . P.async . meetingEmailChild (Id (toUUID (qUnqualified qConvId))) MeetingEmailInvitation $ do
+    meetingsEnabled <- teamMeetingsEnabled mTeamId
+    when meetingsEnabled $ do
+      now <- Now.get
+      meetings <- Store.listMeetingsByConversation (qUnqualified qConvId) now
+      for_ meetings $ \meeting ->
         -- Meeting emails are enabled: the caller gated on it.
         prepareMeetingEmails True domain meeting [] addedUsers
           >>= mapM_ \(ctx, recipients) -> do

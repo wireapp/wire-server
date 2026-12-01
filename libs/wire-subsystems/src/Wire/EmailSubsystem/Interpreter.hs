@@ -24,6 +24,7 @@ module Wire.EmailSubsystem.Interpreter where
 import Data.Code qualified as Code
 import Data.Id
 import Data.Json.Util
+import Data.List qualified as List
 import Data.Map as Map
 import Data.Misc (httpsUrlToText)
 import Data.Range (fromRange)
@@ -778,8 +779,14 @@ sendMeetingUpdateMailImpl ::
   Sem r ()
 sendMeetingUpdateMailImpl meetingTemplates branding replyTo email hostName hostEmail meeting changeSummary previous mLocale = do
   let kind = "meeting update email"
-      tpl = meetingUpdateEmail . snd $ forLocale mLocale meetingTemplates
-  mail <- logEmailRenderErrors kind $ renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary previous tpl (meetingUpdateBlocks . snd $ forLocale mLocale meetingTemplates) branding replyTo
+      -- A locale whose update email predates the change blocks gets the
+      -- default locale's, which shows the updated/previous values.
+      localized = snd (forLocale mLocale meetingTemplates)
+      ts =
+        if localized.meetingUpdateHasBlocks
+          then localized
+          else snd (locDefault meetingTemplates)
+  mail <- logEmailRenderErrors kind $ renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary previous ts.meetingUpdateEmail ts.meetingUpdateBlocks branding replyTo
   sendMeetingMailBestEffort kind email (sendMail mail)
 
 sendMeetingCancelMailImpl ::
@@ -831,7 +838,8 @@ meetingEmailReplace meeting MeetingEmailContext {..} =
     & Map.insert "host_clause" (maybe "" (const (", hosted by " <> noCrLf hostName <> " (" <> fromEmail hostEmail <> ")")) ctxInviter)
     & Map.insert "change_summary" (T.filter (/= '\r') ctxChangeSummary)
     & Map.insert "join_url" (httpsUrlToText meeting.link)
-    & ((<> foldMap previousPlaceholders ctxPrevious) . Map.insert "ics_url" icsCidUrl)
+    & Map.insert "ics_url" icsCidUrl
+    & (`Map.union` foldMap previousPlaceholders ctxPrevious)
   where
     (hostName, hostEmail) = ctxHost
     noCrLf = T.filter (\c -> c /= '\r' && c /= '\n')
@@ -855,7 +863,7 @@ meetingEmailReplace meeting MeetingEmailContext {..} =
 
     zoned tzid t = utcToZonedTime (timeZoneForUTCTime (timeZoneTZ tzid) t) t
 
-    -- | (date, time range, zone abbreviation) of a meeting slot in its time
+    -- \| (date, time range, zone abbreviation) of a meeting slot in its time
     -- zone, in the format of the email designs: @Tuesday, Sep. 12, 2025@,
     -- @10:20 – 11:00 PM@ (the start keeps its meridiem when it differs from
     -- the end's). English names are used for all locales (deterministic
@@ -863,7 +871,8 @@ meetingEmailReplace meeting MeetingEmailContext {..} =
     meetingSlot :: TimeZone -> UTCTime -> UTCTime -> (Text, Text, Text)
     meetingSlot tzid start end =
       ( T.pack (formatTime defaultTimeLocale "%A, %b. %-d, %Y" zonedStart),
-        T.pack (formatTime defaultTimeLocale "%-I:%M" zonedStart) <> startMeridiem
+        T.pack (formatTime defaultTimeLocale "%-I:%M" zonedStart)
+          <> startMeridiem
           <> " – "
           <> T.pack (formatTime defaultTimeLocale "%-I:%M %p" zonedEnd),
         T.pack (timeZoneName (timeZoneForUTCTime (timeZoneTZ tzid) start))
@@ -937,7 +946,10 @@ renderUpdateBlocks meeting (Just MeetingUpdateBlocks {..}) MeetingEmailContext {
   html <- mapM (\b -> renderHtmlWithBrandingSemWith escapeHtmlLines (blockHtml b) replace) selected
   -- The fragments carry no trailing newline; end the text blocks on a line
   -- of their own so they do not run into the template's next line.
-  pure (TL.intercalate "\n" txt <> "\n", TL.concat html)
+  pure $
+    if List.null selected
+      then ("", "")
+      else (TL.intercalate "\n\n" txt <> "\n\n", TL.concat html)
 
 renderMeetingInvitationEmail ::
   (Member (Output Text) r) =>

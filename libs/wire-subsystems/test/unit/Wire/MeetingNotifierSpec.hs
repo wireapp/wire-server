@@ -42,8 +42,8 @@ import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MeetingNotifier
 import Wire.MeetingNotifier.Interpreter
 import Wire.MeetingsStore qualified as Store
-import Wire.MockInterpreters.Now (interpretNowConst)
 import Wire.MockInterpreters.NotificationSubsystem (inMemoryNotificationSubsystemInterpreter)
+import Wire.MockInterpreters.Now (interpretNowConst)
 import Wire.NotificationSubsystem
 import Wire.Sem.Logger.TinyLog (discardTinyLogs)
 import Wire.Sem.Now (Now)
