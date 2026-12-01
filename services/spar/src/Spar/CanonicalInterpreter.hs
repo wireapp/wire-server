@@ -66,7 +66,7 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -138,13 +138,21 @@ runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx =
   let scimTokenStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimTokens of
         CassandraStorage -> scimTokenStoreToCassandra
-        -- Unreachable: 'validateScimStores' rejects this at startup.
-        MigrationToPostgresql -> interpretScimTokenStoreToPostgres
+        -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
+        -- rather than silently reading an empty postgres store.
+        MigrationToPostgresql ->
+          error $
+            fromMaybe "unreachable" $
+              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimTokens" MigrationToPostgresql
         PostgresqlStorage -> interpretScimTokenStoreToPostgres
       scimExternalIdsStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
         CassandraStorage -> scimExternalIdStoreToCassandra
-        -- Unreachable: 'validateScimStores' rejects this at startup.
-        MigrationToPostgresql -> interpretScimExternalIdStoreToPostgres
+        -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
+        -- rather than silently reading an empty postgres store.
+        MigrationToPostgresql ->
+          error $
+            fromMaybe "unreachable" $
+              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
         PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
    in runFinal
         . embedToFinal @IO
