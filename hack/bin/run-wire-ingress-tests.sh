@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script="$script_dir/run-wire-ingress-tests.sh"
+cd "$script_dir/../.."
 
-chart=charts/wire-ingress
-if [[ -z "${1:-}" ]]; then
-    "$chart/test/check-scan-tests.sh"
-    # Give each child's EXIT trap time to delete its namespace on cancellation.
-    for values in "$chart"/test/*/values.yaml; do basename "$(dirname "$values")"; done |
-        parallel --tag --line-buffer --term-seq TERM,10000,KILL,25 --jobs "${HELM_PARALLELISM:-2}" "$0" '{}'
-    exit
-fi
-profile=$1
-[[ "$profile" =~ ^[a-z0-9-]+$ && -f "$chart/test/$profile/values.yaml" ]] || { echo "Unknown TLS profile: $profile" >&2; exit 2; }
-mkdir -p tmp/ingress-tests
-results=$(mktemp -d "$PWD/tmp/ingress-tests/$profile.XXXXXX")
-echo "TLS test results: $results"
+chart_tmp=
 namespace=
 cleanup() {
     local status=$?
@@ -28,10 +18,34 @@ cleanup() {
     if [[ -n "$namespace" ]]; then
         kubectl --request-timeout=5s delete namespace "$namespace" --wait=false || true
     fi
+    if [[ -n "$chart_tmp" ]]; then
+        rm -rf "$chart_tmp"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Pull once per run and share the chart and its fixtures with the profile workers.
+if [[ -z "${WIRE_INGRESS_TEST_CHART_DIR:-}" ]]; then
+    chart_tmp=$(mktemp -d)
+    helm pull oci://quay.io/wire/charts/stable/wire-ingress --version 6.0.0 --untar --untardir "$chart_tmp"
+    export WIRE_INGRESS_TEST_CHART_DIR="$chart_tmp/wire-ingress"
+fi
+chart="$WIRE_INGRESS_TEST_CHART_DIR"
+
+if [[ -z "${1:-}" ]]; then
+    bash "$chart/test/check-scan-tests.sh"
+    # Give each child's EXIT trap time to delete its namespace on cancellation.
+    for values in "$chart"/test/*/values.yaml; do basename "$(dirname "$values")"; done |
+        parallel --tag --line-buffer --term-seq TERM,10000,KILL,25 --jobs "${HELM_PARALLELISM:-2}" "$script" '{}'
+    exit
+fi
+profile=$1
+[[ "$profile" =~ ^[a-z0-9-]+$ && -f "$chart/test/$profile/values.yaml" ]] || { echo "Unknown TLS profile: $profile" >&2; exit 2; }
+mkdir -p tmp/ingress-tests
+results=$(mktemp -d "$PWD/tmp/ingress-tests/$profile.XXXXXX")
+echo "TLS test results: $results"
 
 # One namespace per process: profile runs share no mutable state or resources.
 namespace=$(jq -n --arg owner "${NAMESPACE:-standalone}" '

@@ -15,18 +15,6 @@ export ENVOY_GATEWAY_NAMESPACE
 CHARTS_DIR="${TOP_LEVEL}/.local/charts"
 HELM_PARALLELISM=${HELM_PARALLELISM:-1}
 
-changed_files=$(git --no-pager diff-tree --no-commit-id -r --name-only HEAD)
-
-if [[ "$WIRE_INGRESS_MODE" != "nginx" ]] && echo "$changed_files" | grep -q "^charts/nginx-ingress-services"; then
-  echo "ERROR: Changes detected in charts/nginx-ingress-services but WIRE_INGRESS_MODE is '${WIRE_INGRESS_MODE}'." >&2
-echo "This failure is intentional: changes to nginx-ingress-services are not exercised by the" >&2
-echo "integration test suite when running in envoy mode, and would be merged without any test coverage."  >&2
-echo "To test these changes, change to WIRE_INGRESS_MODE=nginx. and merge the changes"  >&2
-  echo "Then in a follow-up PR change WIRE_INGRESS_MODE=envoy and re-implement the changes also in charts/wire-ingress"
-  echo "FUTUREWORK: Remove WIRE_INGRESS_MODE once ingress-nginx is no longer supported by wire-server"
-  exit 1
-fi
-
 # shellcheck disable=SC1091
 . "$DIR/helm_overrides.sh"
 "${DIR}"/integration-cleanup.sh
@@ -42,13 +30,8 @@ if [[ -n "${INTEGRATION_CHART_REPOSITORY:-}${INTEGRATION_CHART_VERSION:-}" ]]; t
     trap 'rm -rf "$CHARTS_DIR"' EXIT
     export INTEGRATION_PUBLISHED_CHARTS_DIR="$CHARTS_DIR"
 
-    charts=(wire-server wire-server-enterprise fake-aws databases-ephemeral
-            redis-ephemeral elasticsearch-ephemeral k8ssandra-test-cluster)
-    if [[ "$WIRE_INGRESS_MODE" == "nginx" ]]; then
-        charts+=(nginx-ingress-services)
-    else
-        charts+=(wire-ingress)
-    fi
+    charts=(wire-server wire-server-enterprise fake-aws
+            elasticsearch-ephemeral k8ssandra-test-cluster)
 
     chart_repository=${INTEGRATION_CHART_REPOSITORY%/}
     if [[ "$chart_repository" != oci://* ]]; then
@@ -62,8 +45,6 @@ if [[ -n "${INTEGRATION_CHART_REPOSITORY:-}${INTEGRATION_CHART_VERSION:-}" ]]; t
         fi
         helm pull "$chart_ref" --version "$INTEGRATION_CHART_VERSION" --untar --untardir "$CHARTS_DIR"
     done
-    # Cassandra is published as a dependency of databases-ephemeral.
-    mv "$CHARTS_DIR/databases-ephemeral/charts/cassandra-ephemeral" "$CHARTS_DIR/"
 else
     # FUTUREWORK explore: have helmfile do the interpolation (and skip the "make charts" step) https://wearezeta.atlassian.net/browse/SQPIT-722
     #
@@ -71,9 +52,9 @@ else
     #
     # Sadly, even with helmfile, we still need to use use this recursive update
     # script beforehand on all relevant charts to download the nested dependencies
-    # (e.g. cassandra from underneath databases-ephemeral)
+    # (e.g. the Elasticsearch dependency of databases-ephemeral).
     echo "updating recursive dependencies ..."
-    charts=(fake-aws databases-ephemeral rabbitmq wire-server nginx-ingress-services wire-ingress)
+    charts=(fake-aws databases-ephemeral rabbitmq wire-server)
     mkdir -p ~/.parallel && touch ~/.parallel/will-cite
     printf '%s\n' "${charts[@]}" | parallel -P "${HELM_PARALLELISM}" "$DIR/update.sh" "$CHARTS_DIR/{}"
 fi

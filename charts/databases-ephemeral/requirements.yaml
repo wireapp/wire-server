@@ -14,8 +14,8 @@ dependencies:
 # requires all pods to be in a 'Ready' state before starting (condition for post-install); this is impossible.
 #####################################################
 - name: redis-ephemeral
-  version: "0.0.42"
-  repository: "file://../redis-ephemeral"
+  version: "6.0.0"
+  repository: "oci://quay.io/wire/charts/stable"
   tags:
     - redis-ephemeral
     - databases-ephemeral
@@ -28,8 +28,8 @@ dependencies:
     - databases-ephemeral
     - demo
 - name: cassandra-ephemeral
-  version: "0.0.42"
-  repository: "file://../cassandra-ephemeral"
+  version: "6.0.0"
+  repository: "oci://quay.io/wire/charts/stable"
   tags:
     - cassandra-ephemeral
     - databases-ephemeral

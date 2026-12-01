@@ -110,11 +110,25 @@ releases:
     values:
       - './helm_vars/fake-aws/values.yaml'
 
+  - name: 'fake-aws-sqs'
+    namespace: '{{ .Values.namespace1 }}'
+    chart: 'wire_stable/fake-aws-sqs'
+    version: '6.0.0'
+    values:
+      - './helm_vars/fake-aws-sqs/values.yaml'
+
   - name: 'fake-aws'
     namespace: '{{ .Values.namespace2 }}'
     chart: '{{ $chartsDir }}/fake-aws'
     values:
       - './helm_vars/fake-aws/values.yaml'
+
+  - name: 'fake-aws-sqs'
+    namespace: '{{ .Values.namespace2 }}'
+    chart: 'wire_stable/fake-aws-sqs'
+    version: '6.0.0'
+    values:
+      - './helm_vars/fake-aws-sqs/values.yaml'
 
   - name: 'certs'
     namespace: '{{ .Values.namespace1 }}'
@@ -124,7 +138,8 @@ releases:
 
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/redis-ephemeral'
+    chart: 'wire_stable/redis-ephemeral'
+    version: '6.0.0'
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -133,7 +148,8 @@ releases:
 
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/cassandra-ephemeral'
+    chart: 'wire_stable/cassandra-ephemeral'
+    version: '6.0.0'
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
@@ -157,7 +173,8 @@ releases:
 
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/redis-ephemeral'
+    chart: 'wire_stable/redis-ephemeral'
+    version: '6.0.0'
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -166,7 +183,8 @@ releases:
 
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/cassandra-ephemeral'
+    chart: 'wire_stable/cassandra-ephemeral'
+    version: '6.0.0'
 
   - name: "postgresql"
     namespace: "{{ .Values.namespace1 }}"
@@ -227,7 +245,8 @@ releases:
   # Required for testing redis migration
   - name: redis-ephemeral-2
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/redis-ephemeral'
+    chart: 'wire_stable/redis-ephemeral'
+    version: '6.0.0'
     values:
       - redis-ephemeral:
           image:
@@ -297,7 +316,8 @@ releases:
   {{- if eq (env "WIRE_INGRESS_MODE") "nginx" }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/nginx-ingress-services'
+    chart: 'wire_stable/nginx-ingress-services'
+    version: '6.0.0'
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -310,7 +330,8 @@ releases:
   {{- else }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/wire-ingress'
+    chart: 'wire_stable/wire-ingress'
+    version: '6.0.0'
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:
@@ -323,7 +344,8 @@ releases:
   {{- if eq (env "WIRE_INGRESS_MODE") "nginx" }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/nginx-ingress-services'
+    chart: 'wire_stable/nginx-ingress-services'
+    version: '6.0.0'
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -336,7 +358,8 @@ releases:
   {{- else }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/wire-ingress'
+    chart: 'wire_stable/wire-ingress'
+    version: '6.0.0'
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:

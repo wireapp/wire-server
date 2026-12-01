@@ -11,8 +11,8 @@ dependencies:
     - aws-mocks
     - demo
 - name: fake-aws-sqs
-  version: "0.0.42"
-  repository: "file://../fake-aws-sqs"
+  version: "6.0.0"
+  repository: "oci://quay.io/wire/charts/stable"
   condition: fake-aws-sqs.enabled,global.fake-aws-sqs.enabled
   tags:
     - fake-aws-sqs
