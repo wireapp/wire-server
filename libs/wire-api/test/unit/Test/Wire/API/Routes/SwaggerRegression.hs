@@ -18,7 +18,7 @@
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
 -- | CI enforcement of the OpenAPI baseline regression check: the live-rendered
--- spec of every frozen API version (v5..v18) must remain backward compatible
+-- spec of every frozen API version (v5..v19) must remain backward compatible
 -- with its committed baseline @services/brig/docs/swagger-v*.json@.
 --
 -- Frozen baselines of shipped versions never change; when this test fails, fix
@@ -86,7 +86,7 @@ ignoreDir =
   $(litE . stringL =<< makeRelativeToProject "test/unit/ignore")
 
 -- | Frozen, OpenAPI-3 baselines only: v0..v4 are Swagger 2.0, which the linter
--- does not support (@LintOpenAPI.Baseline.isOpenAPI3File@); v19 is the dev
+-- does not support (@LintOpenAPI.Baseline.isOpenAPI3File@); v20 is the dev
 -- version and has no baseline.
 tests :: TestTree
 tests =
@@ -105,7 +105,8 @@ tests =
       checkVersion 15 (Proxy @'V15) (VersionNumber V15),
       checkVersion 16 (Proxy @'V16) (VersionNumber V16),
       checkVersion 17 (Proxy @'V17) (VersionNumber V17),
-      checkVersion 18 (Proxy @'V18) (VersionNumber V18)
+      checkVersion 18 (Proxy @'V18) (VersionNumber V18),
+      checkVersion 19 (Proxy @'V19) (VersionNumber V19)
     ]
 
 checkVersion ::
