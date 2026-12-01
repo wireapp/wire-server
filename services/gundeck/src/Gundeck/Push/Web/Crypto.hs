@@ -54,7 +54,7 @@ where
 
 import Control.Lens ((^.))
 import Crypto.Cipher.AES (AES128)
-import Crypto.Cipher.Types (AEADMode (AEAD_GCM), aeadEncrypt, aeadFinalize, aeadInit, cipherInit)
+import Crypto.Cipher.Types (AEADMode (AEAD_GCM), aeadEncrypt, aeadFinalize, aeadInit, cipherInit, unAuthTag)
 import Crypto.ECC (Curve_P256R1)
 import Crypto.Error (CryptoFailable (..), onCryptoFailure)
 import Crypto.Hash (SHA256 (..))
@@ -259,7 +259,7 @@ aesGcmEncrypt cek nonce msg =
           (const (Left CryptoAeadInitFailed))
           ( \aead ->
               let (ct, aead') = aeadEncrypt aead msg
-                  tag = convert (aeadFinalize aead' 16) :: ByteString
+                  tag = convert (unAuthTag (aeadFinalize aead' 16)) :: ByteString
                in Right (ct <> tag)
           )
           (aeadInit AEAD_GCM cipher nonce)

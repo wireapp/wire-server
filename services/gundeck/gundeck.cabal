@@ -152,7 +152,6 @@ library
     , imports
     , lens                                  >=4.4
     , lens-aeson                            >=1.0
-    , memory
     , metrics-core                          >=0.2.1
     , metrics-wai
     , mtl                                   >=2.2
@@ -160,6 +159,7 @@ library
     , polysemy
     , prometheus-client
     , psqueues                              >=0.2.2
+    , ram
     , raw-strings-qq
     , resourcet                             >=1.1
     , retry                                 >=0.5
@@ -576,7 +576,6 @@ test-suite gundeck-tests
     , http-types
     , imports
     , lens
-    , memory
     , MonadRandom
     , mtl
     , multiset
@@ -585,6 +584,7 @@ test-suite gundeck-tests
     , QuickCheck
     , quickcheck-instances
     , quickcheck-state-machine
+    , ram
     , scientific
     , string-conversions
     , tasty

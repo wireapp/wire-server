@@ -44,7 +44,6 @@
 , lens
 , lens-aeson
 , lib
-, memory
 , metrics-core
 , metrics-wai
 , MonadRandom
@@ -59,6 +58,7 @@
 , QuickCheck
 , quickcheck-instances
 , quickcheck-state-machine
+, ram
 , random
 , raw-strings-qq
 , resourcet
@@ -136,7 +136,6 @@ mkDerivation {
     imports
     lens
     lens-aeson
-    memory
     metrics-core
     metrics-wai
     mtl
@@ -144,6 +143,7 @@ mkDerivation {
     polysemy
     prometheus-client
     psqueues
+    ram
     raw-strings-qq
     resourcet
     retry
@@ -230,7 +230,6 @@ mkDerivation {
     http-types
     imports
     lens
-    memory
     MonadRandom
     mtl
     multiset
@@ -239,6 +238,7 @@ mkDerivation {
     QuickCheck
     quickcheck-instances
     quickcheck-state-machine
+    ram
     scientific
     string-conversions
     tasty
