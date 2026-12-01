@@ -20,7 +20,7 @@
 -- These exercise the Polysemy stack /assembly/ (the order of interpreters and
 -- the 'Wire.Postgres.PGConstraints' plumbing) without touching a real database:
 -- @'runWebPush' pool ('pure' x)@ never invokes any effect handler, so the pool
--- is acquired but never connected to. 'Hasql.Pool.acquire' is itself lazy — it
+-- is acquired but never connected to. 'initPostgresPool' is itself lazy — it
 -- only opens connections on demand — so a bogus libpq settings 'Map' is
 -- sufficient.
 module WebPushRunner where
@@ -30,7 +30,7 @@ import Data.Misc (Duration (..))
 import Data.Time.Clock (secondsToDiffTime)
 import Gundeck.Push.Web.Runner
 import Hasql.Pool qualified as Hasql
-import Hasql.Pool.Extended (PoolConfig (..), initPostgresPool)
+import Hasql.Pool.Extended (Pool (..), PoolConfig (..), initPostgresPool)
 import Imports
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -42,15 +42,15 @@ tests =
     [ testCase "runWebPush pool (pure ()) returns Right ()" $ do
         pool <- acquireDummyPool
         result <- runWebPush pool (pure ())
-        Hasql.release pool
+        Hasql.release pool.rawPool
         result @?= Right ()
     ]
 
 -- | A pool whose connection settings are immaterial: the runner's trivial
--- program never reaches the database, and 'Hasql.Pool.acquire' does not open
+-- program never reaches the database, and 'initPostgresPool' does not open
 -- connections eagerly. We still pick a tiny @size@ and short timeouts so the
 -- pool allocates no background resources of note.
-acquireDummyPool :: IO Hasql.Pool
+acquireDummyPool :: IO Pool
 acquireDummyPool =
   initPostgresPool dummyPoolConfig dummyPgSettings Nothing
   where
@@ -62,6 +62,5 @@ acquireDummyPool =
       PoolConfig
         { size = 1,
           acquisitionTimeout = Duration (secondsToDiffTime 1),
-          agingTimeout = Duration (secondsToDiffTime 1),
           idlenessTimeout = Duration (secondsToDiffTime 1)
         }

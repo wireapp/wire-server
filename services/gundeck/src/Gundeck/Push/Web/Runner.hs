@@ -23,7 +23,7 @@
 -- 'Gundeck.Monad.Gundeck'). Rather than rewrite it, we run only the thin effect
 -- stack that 'Wire.WebPushStore.Postgres.interpretWebPushStoreToPostgres'
 -- demands — exactly the three effects in 'Wire.Postgres.PGConstraints'
--- (@'Polysemy.Input.Input' 'Hasql.Pool.Pool'@, @'Polysemy.Embed.Embed' 'IO'@,
+-- (@'Polysemy.Input.Input' 'Hasql.Pool.Extended.Pool'@, @'Polysemy.Embed.Embed' 'IO'@,
 -- @'Polysemy.Error.Error' 'Hasql.Errors.UsageError'@) — plus the store effect
 -- on top. This mirrors the "effect in lib, minimal Sem runner in gundeck".
 --
@@ -37,7 +37,8 @@
 -- @
 module Gundeck.Push.Web.Runner (runWebPush) where
 
-import Hasql.Pool (Pool, UsageError)
+import Hasql.Pool (UsageError)
+import Hasql.Pool.Extended (Pool)
 import Imports
 import Polysemy
 import Polysemy.Error (Error, runError)

@@ -142,7 +142,7 @@ library
     , extended
     , extra                                 >=1.1
     , foldl
-    , hasql-pool
+    , hasql-resource-pool
     , hedis                                 >=0.14.0
     , hs-opentelemetry-instrumentation-wai
     , hs-opentelemetry-sdk
@@ -571,7 +571,7 @@ test-suite gundeck-tests
     , exceptions
     , extended
     , gundeck
-    , hasql-pool
+    , hasql-resource-pool
     , HsOpenSSL
     , http-types
     , imports

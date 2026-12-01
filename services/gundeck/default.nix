@@ -31,7 +31,7 @@
 , extended
 , extra
 , foldl
-, hasql-pool
+, hasql-resource-pool
 , hedis
 , hs-opentelemetry-instrumentation-wai
 , hs-opentelemetry-sdk
@@ -126,7 +126,7 @@ mkDerivation {
     extended
     extra
     foldl
-    hasql-pool
+    hasql-resource-pool
     hedis
     hs-opentelemetry-instrumentation-wai
     hs-opentelemetry-sdk
@@ -225,7 +225,7 @@ mkDerivation {
     crypton
     exceptions
     extended
-    hasql-pool
+    hasql-resource-pool
     HsOpenSSL
     http-types
     imports

@@ -48,8 +48,7 @@ import Gundeck.Options qualified as O
 import Gundeck.Push.Web.Ssrf (isPrivateLiteralHost)
 import Gundeck.Redis qualified as Redis
 import Gundeck.ThreadBudget
-import Hasql.Pool qualified as Hasql
-import Hasql.Pool.Extended (initPostgresPool)
+import Hasql.Pool.Extended (Pool (..), initPostgresPool)
 import Imports
 import Network.AMQP (Channel)
 import Network.AMQP.Extended qualified as Q
@@ -103,7 +102,7 @@ data Env = Env
     -- remains on Cassandra. Acquired unconditionally at startup and migrated
     -- via 'Wire.PostgresMigrations.runAllMigrations' (runs every migration
     -- embedded in @wire-subsystems@, idempotent on a shared schema).
-    _pgPool :: !Hasql.Pool,
+    _pgPool :: !Pool,
     -- | Hardened HTTP 'Manager' used exclusively by web push dispatch
     -- ('Gundeck.Push.Web') to POST encrypted notifications to browser push
     -- services (RFC 8030). Hardening: proxy disabled via
@@ -165,7 +164,7 @@ createEnv o = do
   -- already-applied migrations is a no-op, so a shared schema with galley/brig
   -- is safe).
   pool <- initPostgresPool (o ^. postgresqlPool) (o ^. postgresql) (o ^. postgresqlPassword)
-  PgMigrations.runAllMigrations pool l
+  PgMigrations.runAllMigrations pool.rawPool l
 
   -- VAPID keypair, only when the @webpush:@ config section is present. The env
   -- var @GUNDECK_WEBPUSH_VAPID_PRIVATE_KEY@ overrides the YAML value, mirroring
