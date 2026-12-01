@@ -4,6 +4,8 @@ all development, CI, and Helm chart deployments (WPB-12109):
 - `elasticsearch-ephemeral`, `elasticsearch-index`, `elasticsearch-external`,
   and `elasticsearch-curator` charts are renamed to `opensearch-*` and run
   `opensearchproject/opensearch:1.3.20`.
+- The unused `kibana` chart is removed; it only worked with the fluent-bit
+  logging stack.
 - The dockerephemeral compose setup drops the `elasticsearch:6.8.23` service;
   OpenSearch is now the only search service, exposed on `localhost:9200`.
 - Brig's `elasticsearch:` configuration keys are unchanged; existing
@@ -21,6 +23,7 @@ part):
    in your deployment values and umbrella charts must be renamed to
    `opensearch-ephemeral`, `opensearch-index`, `opensearch-external`, and
    `opensearch-curator` (both the dependency names and the values keys).
+   In the same step, drop the `kibana` dependency (the chart is removed).
 2. Run `helm dependency update` for `wire-server` and `databases-ephemeral`
    and re-render; the subcharts are vendored from `file://../opensearch-*`.
 3. Migrate data into the new-index layout if you are coming from
