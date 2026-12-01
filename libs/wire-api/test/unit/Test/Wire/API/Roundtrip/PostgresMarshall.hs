@@ -53,6 +53,7 @@ import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
 import Wire.API.Password.Scrypt (encodeScryptPassword)
 import Wire.API.PostgresMarshall
+import Wire.API.Properties qualified as Property
 import Wire.API.Team.Feature
 import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
@@ -76,7 +77,9 @@ tests =
       testRoundTrip @Text @OAuth.OAuthAuthorizationCode,
       testRoundTrip @Text @OAuth.OAuthCodeChallenge,
       testRoundTrip @Text @OAuth.RedirectUrl,
-      testRoundTrip @(Vector Text) @OAuth.OAuthScopes
+      testRoundTrip @(Vector Text) @OAuth.OAuthScopes,
+      testRoundTrip @Text @Property.PropertyKey,
+      testRoundTrip @ByteString @Property.RawPropertyValue
     ]
 
 testRoundTrip ::
