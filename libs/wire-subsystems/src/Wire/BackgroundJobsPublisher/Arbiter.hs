@@ -76,7 +76,6 @@ insertUserGroupsJob schemaName payload userGroupId = do
   let arbiterEnv = mkNewWireArbiterEnv schemaName pool
       groupKey = "user-group-sync:" <> idToText userGroupId
       arbiterJob =
-        (ArbiterCore.defaultGroupedJob groupKey payload)
-          { ArbiterCore.maxAttempts = Just 3
-          }
+        ArbiterCore.defaultGroupedJob groupKey payload
+          & ArbiterCore.setMaxAttempts (Just 3)
   embed $ void $ runWireArbiter arbiterEnv $ ArbiterCore.insertJob @UserGroupsJobPayload @(WireArbiter JobRegistry) arbiterJob
