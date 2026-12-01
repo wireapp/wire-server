@@ -11,10 +11,9 @@ ${start_time} – ${end_time} (${timezone_short})
 
 Das Meeting wurde aus Ihrem Kalender entfernt.
 
-Was ist Wire? Wire ist die sicherste Plattform für Ihre Kommunikation. Wo auch
-immer Sie sind, arbeiten Sie mit Ihrem Team und externen Partnern zusammen –
-mittels Nachrichten, Videokonferenzen und Dateifreigabe. Stets Ende-zu-Ende
-verschlüsselt.
+Was ist Wire? Sichere Nachrichtenübermittlung, Videokonferenzen und
+Dateifreigabe für Organisationen – standardmäßig durch
+Ende-zu-Ende-Verschlüsselung geschützt.
 Mehr erfahren [https://wire.com/].
 
 Haben Sie Fragen? Kontaktieren Sie uns [${support}]

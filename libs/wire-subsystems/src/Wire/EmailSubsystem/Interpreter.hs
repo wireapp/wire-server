@@ -935,7 +935,9 @@ renderUpdateBlocks meeting (Just MeetingUpdateBlocks {..}) MeetingEmailContext {
           <> [updateBlockSummary | not (T.null (T.strip ctxChangeSummary))]
   txt <- mapM (\b -> renderTextWithBrandingSem (blockText b) replace) selected
   html <- mapM (\b -> renderHtmlWithBrandingSemWith escapeHtmlLines (blockHtml b) replace) selected
-  pure (TL.intercalate "\n" txt, TL.concat html)
+  -- The fragments carry no trailing newline; end the text blocks on a line
+  -- of their own so they do not run into the template's next line.
+  pure (TL.intercalate "\n" txt <> "\n", TL.concat html)
 
 renderMeetingInvitationEmail ::
   (Member (Output Text) r) =>
