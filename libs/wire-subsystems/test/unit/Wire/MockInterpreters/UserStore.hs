@@ -65,6 +65,13 @@ inMemoryUserStoreInterpreterWithDeleteHook onDelete = interpret $ \case
   CreateUser new _ -> do
     modify (newStoredUserToStoredUser new :)
     forM_ new.password $ modify . Map.insert new.id
+  CreateUserWithHandle new h -> do
+    taken <- gets @[StoredUser] (any (\u -> u.handle == Just h))
+    unless taken $ do
+      let user = (newStoredUserToStoredUser new) {handle = Just h} :: StoredUser
+      modify (user :)
+      forM_ new.password $ modify . Map.insert new.id
+    pure (not taken)
   GetUsers uids -> do
     gets $ filter (\user -> user.id `elem` uids)
   DoesUserExist uid -> gets @[StoredUser] (any (\u -> u.id == uid))

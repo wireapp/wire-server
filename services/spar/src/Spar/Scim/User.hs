@@ -600,18 +600,19 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
     )
     logScimUserId
     $ do
-      previousOwner <- lift (ScimExternalIdStore.lookupStatus stiTeam externalId) >>= \case
-        Just (uid, ScimUserCreated) ->
-          -- An expired invitation may leave a mapping behind after Brig deletes the account.
-          -- Replace that mapping only if it still points to this user.
-          lift (BrigAPIAccess.getStatusMaybe uid) >>= \case
-            Just Deleted -> pure (Just uid)
-            Nothing -> pure (Just uid)
-            Just _ -> throwError externalIdTakenError
-        -- A missing Brig account does not prove that the creator has crashed:
-        -- it may simply not have reached Brig yet. Do not steal its reservation.
-        Just (_, ScimUserCreating) -> throwError externalIdTakenError
-        Nothing -> pure Nothing
+      previousOwner <-
+        lift (ScimExternalIdStore.lookupStatus stiTeam externalId) >>= \case
+          Just (uid, ScimUserCreated) ->
+            -- An expired invitation may leave a mapping behind after Brig deletes the account.
+            -- Replace that mapping only if it still points to this user.
+            lift (BrigAPIAccess.getStatusMaybe uid) >>= \case
+              Just Deleted -> pure (Just uid)
+              Nothing -> pure (Just uid)
+              Just _ -> throwError externalIdTakenError
+          -- A missing Brig account does not prove that the creator has crashed:
+          -- it may simply not have reached Brig yet. Do not steal its reservation.
+          Just (_, ScimUserCreating) -> throwError externalIdTakenError
+          Nothing -> pure Nothing
 
       assertExternalIdUnused stiTeam externalId
       assertHandleUnused handle
@@ -625,12 +626,16 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
             -- to `createValidScimUserSpar`?
             void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
           doEmail email = do
-            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role)
-            when (isNothing created) $ do
-              -- Only this rejection guarantees Brig did not start creating the invitation.
-              lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
-              throwError $ Scim.conflict {Scim.detail = Just "The given e-mail address is in use."}
-            lift $ BrigAPIAccess.setHandle buid handle -- FUTUREWORK: possibly do the same one req as we do for saml?
+            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
+            case created of
+              Right _ -> pure ()
+              Left conflict -> do
+                -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.
+                lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
+                throwError $ Scim.conflict {Scim.detail = Just (conflictDetail conflict)}
+          conflictDetail = \case
+            BrigAPIAccess.ScimInviteEmailTaken -> "The given e-mail address is in use."
+            BrigAPIAccess.ScimInviteHandleTaken -> "The given handle is already taken."
       these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
       lift $ do
         Logger.debug ("createValidScimUser: brig says " <> show buid)

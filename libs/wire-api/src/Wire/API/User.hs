@@ -2006,7 +2006,8 @@ data NewUserScimInvitation = NewUserScimInvitation
     newUserScimInvLocale :: Maybe Locale,
     newUserScimInvName :: Name,
     newUserScimInvEmail :: EmailAddress,
-    newUserScimInvRole :: Role
+    newUserScimInvRole :: Role,
+    newUserScimInvHandle :: Handle
   }
   deriving (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform NewUserScimInvitation)
@@ -2023,6 +2024,7 @@ instance Schema.ToSchema NewUserScimInvitation where
         <*> newUserScimInvName Schema..= Schema.field "name" Schema.schema
         <*> newUserScimInvEmail Schema..= Schema.field "email" Schema.schema
         <*> newUserScimInvRole Schema..= Schema.field "role" Schema.schema
+        <*> newUserScimInvHandle Schema..= Schema.field "handle" Schema.schema
 
 -----------------------------------------------------------------------------
 -- SndFactorPasswordChallenge

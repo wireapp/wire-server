@@ -31,6 +31,7 @@ data TeamInvitationSubsystemError
   | TeamInvitationBlacklistedEmail
   | TeamInvitationEmailTaken
   | ScimInvitationEmailTaken
+  | ScimInvitationHandleTaken
   | TeamInvitationInvalidEmail
   | TeamInvitationNotAllowedForEmail
   | TeamInvitationBlockedDomain
@@ -47,6 +48,7 @@ teamInvitationErrorToHttpError =
     TeamInvitationBlacklistedEmail -> errorToWai @E.BlacklistedEmail
     TeamInvitationEmailTaken -> errorToWai @E.EmailExists
     ScimInvitationEmailTaken -> Wai.mkError status409 "scim-invitation-email-taken" "A SCIM invitation for this address already exists or is being created."
+    ScimInvitationHandleTaken -> Wai.mkError status409 "scim-invitation-handle-taken" "The given handle is already taken."
     TeamInvitationInvalidEmail -> errorToWai @E.InvalidEmail
     TeamInvitationNotAllowedForEmail -> Wai.mkError status403 "condition-failed" "Emails from this domain are not allowed to be invited to this team"
     TeamInvitationBlockedDomain -> errorToWai @E.CustomerExtensionBlockedDomain

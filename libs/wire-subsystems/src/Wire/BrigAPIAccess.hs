@@ -137,7 +137,7 @@ data BrigAPIAccess m a where
     Maybe Locale ->
     Role ->
     BrigAPIAccess m UserId
-  -- | Returns 'Nothing' only when Brig rejected an invite-address claim before creating the invitation.
+  -- | Returns a conflict only when Brig rejected a claim before creating the invitation.
   CreateNoSAML ::
     Text ->
     EmailAddress ->
@@ -146,7 +146,8 @@ data BrigAPIAccess m a where
     Name ->
     Maybe Locale ->
     Role ->
-    BrigAPIAccess m (Maybe UserId)
+    Handle ->
+    BrigAPIAccess m (Either ScimInvitationConflict UserId)
   UpdateEmail :: UserId -> EmailAddress -> EmailActivation -> BrigAPIAccess m ()
   GetInvitationRole :: TeamId -> InvitationId -> BrigAPIAccess m Role
   UpdateInvitationRole :: TeamId -> InvitationId -> Role -> BrigAPIAccess m ()
@@ -175,6 +176,8 @@ data BrigAPIAccess m a where
   -- replyTo) and the SMTP/SES transport — the same delegation pattern as team
   -- emails.  Fire-and-forget from the meeting-operation perspective.
   SendMeetingEmails :: SendMeetingEmails -> BrigAPIAccess m ()
+
+data ScimInvitationConflict = ScimInviteEmailTaken | ScimInviteHandleTaken
 
 makeSem ''BrigAPIAccess
 

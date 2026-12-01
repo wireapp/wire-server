@@ -159,7 +159,7 @@ runInviteScenarioObserved ::
   InviteScenarioInput ->
   Either LocalErrors InviteScenarioObservation
 runInviteScenarioObserved input =
-  runAllEffectsWithUserKeys [input.inviter] args . runTeamInvitationSubsystem config $ do
+  runAllEffectsWithUserKeys [input.inviter] args . runTeamInvitationSubsystem config (\_ _ createAccount -> createAccount) $ do
     for_ input.liveInvitations $ \inv -> void $ insertInvitation inv 3_000_000
     for_ input.pendingScimUsers $ \(indexTeam, email, uid) ->
       deleteKey (mkEmailKey email) >> insertPendingScimUser indexTeam email uid
@@ -228,6 +228,26 @@ spec = do
             blocked <- reserveScimInvitation tid email contender
             completeScimInvitation tid email owner
             -- The completed claim's invitation is no longer present.
+            reclaimed <- reserveScimInvitation tid email contender
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
+  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner
+            cancelScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender
+            cancelScimInvitation tid email owner
+            reclaimed <- reserveScimInvitation tid email contender
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
+  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner
+            cancelScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender
+            cancelScimInvitation tid email owner
             reclaimed <- reserveScimInvitation tid email contender
             pure (reserved, blocked, reclaimed)
        in actual === Right (True, False, True)
@@ -554,7 +574,7 @@ spec = do
               -- run the test
               --
               outcome :: Either LocalErrors ()
-              outcome = runAllEffects args . runTeamInvitationSubsystem cfg $ do
+              outcome = runAllEffects args . runTeamInvitationSubsystem cfg (\_ _ createAccount -> createAccount) $ do
                 void $ inviteUser inviterLuid tid invReq
 
               -- result invariants
@@ -645,6 +665,6 @@ spec = do
                   }
 
               outcome :: Either LocalErrors ()
-              outcome = runAllEffects interpreterArgs . runTeamInvitationSubsystem config $ do
+              outcome = runAllEffects interpreterArgs . runTeamInvitationSubsystem config (\_ _ createAccount -> createAccount) $ do
                 void $ inviteUser inviterLuid tid invitationRequest
            in pure $ outcome === Left (ESubsystem TeamInvitationBlockedDomain)

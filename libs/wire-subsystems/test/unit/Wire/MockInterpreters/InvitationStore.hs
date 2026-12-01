@@ -71,6 +71,8 @@ inMemoryInvitationStoreInterpreter = interpret \case
     pure available
   CompleteScimInvitation tid email iid ->
     modify $ M.adjust (\claim@(owner, _) -> if owner == iid then (iid, True) else claim) (tid, emailKeyUniq (mkEmailKey email))
+  CancelScimInvitation tid email iid ->
+    modify $ M.update (\claim -> if claim == (iid, False) then Nothing else Just claim) (tid, emailKeyUniq (mkEmailKey email))
   InsertPendingScimUser tid email uid ->
     modify @(Map (TeamId, EmailAddress) [UserId]) (M.insertWith (++) (tid, email) [uid])
   LookupPendingScimUsers tid email ->
