@@ -183,7 +183,8 @@ import Wire.UserGroupSubsystem
 import Wire.UserGroupSubsystem.Interpreter
 import Wire.UserKeyStore
 import Wire.UserKeyStore.Cassandra
-import Wire.UserPendingActivationStore (UserPendingActivationStore)
+import Wire.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
+import Wire.UserPendingActivationStore qualified as PendingActivation
 import Wire.UserPendingActivationStore.Cassandra (userPendingActivationStoreToCassandra)
 import Wire.UserStore
 import Wire.UserStore.Cassandra
@@ -652,7 +653,15 @@ runBrigToIO e (AppT ma) = do
                 runEnterpriseLoginSubsystemNoConfig
                 runEnterpriseLoginSubsystemWithConfig
                 (mkEnterpriseLoginSubsystemConfig e)
-              . runTeamInvitationSubsystem teamInvitationSubsystemConfig
+              . runTeamInvitationSubsystem
+                teamInvitationSubsystemConfig
+                ( \uid expiresAt createAccount -> do
+                    -- Register expiry first so GC can find an account even if creation is interrupted.
+                    PendingActivation.add @InternalPaging (UserPendingActivation uid expiresAt)
+                    created <- createAccount
+                    unless created $ PendingActivation.remove @InternalPaging uid
+                    pure created
+                )
           )
     )
     $ runReaderT ma e

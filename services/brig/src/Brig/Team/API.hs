@@ -99,6 +99,7 @@ import Wire.UserPendingActivationStore qualified as UserPendingActivationStore
 import Wire.UserStore
 import Wire.UserSubsystem
 import Wire.UserSubsystem.Error
+import Wire.UserSubsystem.HandleBlacklist (isBlacklistedHandle)
 
 servantAPI ::
   forall p r.
@@ -184,9 +185,7 @@ data CreateInvitationInviter = CreateInvitationInviter
 createInvitationViaScim ::
   ( Member BlockListStore r,
     Member UserKeyStore r,
-    Member UserStore r,
     Member InvitationStore r,
-    Member (UserPendingActivationStore p) r,
     Member TinyLog r,
     Member TeamInvitationSubsystem r,
     Member (Input (Local ())) r,
@@ -195,7 +194,8 @@ createInvitationViaScim ::
   TeamId ->
   NewUserScimInvitation ->
   Handler r User
-createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> invId)) _eid loc name email role) = do
+createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> invId)) _eid loc name email role handle) = do
+  when (isBlacklistedHandle handle) $ throwStd $ errorToWai @'InvalidHandle
   env <- ask
   let inviteeRole = role
       fromEmail = env.emailSender
@@ -214,13 +214,12 @@ createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> 
           . logEmail email
 
   localNothing <- lift . liftSem $ qualifyLocal' Nothing
-  void $
-    logInvitationRequest context $
-      lift $
-        liftSem $
-          internalCreateInvitation tid (Just invId) inviteeRole localNothing fromEmail invreq
-
-  user <- createUserInviteViaScim newUser
+  user <- createUserInviteViaScim newUser $ \account ->
+    void $
+      logInvitationRequest context $
+        lift $
+          liftSem $
+            internalCreateInvitation tid invId account handle inviteeRole localNothing fromEmail invreq
   lift . liftSem $ Store.completeScimInvitation tid email invId
   pure user
 

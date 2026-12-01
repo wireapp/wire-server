@@ -14,7 +14,6 @@
 --
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
-
 {-# LANGUAGE QuasiQuotes #-}
 
 module Wire.InvitationStore.Cassandra
@@ -50,6 +49,7 @@ interpretInvitationStore casClient = interpret $ \case
   LookupInvitationsByEmail email -> runCas $ lookupInvitationsByEmailImpl email
   ReserveScimInvitation tid email iid -> reserveScimInvitationImpl casClient tid email iid
   CompleteScimInvitation tid email iid -> completeScimInvitationImpl tid email iid
+  CancelScimInvitation tid email iid -> cancelScimInvitationImpl tid email iid
   InsertPendingScimUser tid email uid -> runCas $ insertPendingScimUserImpl tid email uid
   LookupPendingScimUsers tid email -> runCas $ lookupPendingScimUsersImpl tid email
   DeletePendingScimUser tid email uid -> runCas $ deletePendingScimUserImpl tid email uid
@@ -192,8 +192,10 @@ reserveScimInvitationImpl casClient tid email iid = do
       |]
   case current of
     Nothing ->
-      isJust <$> runStatement (team, key, invitation)
-        [maybeStatement|
+      isJust
+        <$> runStatement
+          (team, key, invitation)
+          [maybeStatement|
           INSERT INTO scim_invitation_claim (team, email, invitation, claim_status)
           VALUES ($1 :: uuid, $2 :: text, $3 :: uuid, 0)
           ON CONFLICT (team, email) DO NOTHING
@@ -204,8 +206,11 @@ reserveScimInvitationImpl casClient tid email iid = do
       -- A missing invitation says nothing about whether an unfinished claim is still live.
       existing <- embed $ runClient casClient (lookupInvitationImpl tid (Id previous))
       if isNothing existing
-        then isJust <$> runStatement (team, key, invitation, previous)
-          [maybeStatement|
+        then
+          isJust
+            <$> runStatement
+              (team, key, invitation, previous)
+              [maybeStatement|
             UPDATE scim_invitation_claim SET invitation = $3 :: uuid, claim_status = 0
             WHERE team = $1 :: uuid AND email = $2 :: text
               AND invitation = $4 :: uuid AND claim_status = 1
@@ -213,6 +218,15 @@ reserveScimInvitationImpl casClient tid email iid = do
           |]
         else pure False
     Just _ -> pure False
+
+cancelScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
+cancelScimInvitationImpl tid email iid =
+  runStatement (toUUID tid, emailKeyUniq (mkEmailKey email), toUUID iid) $
+    [resultlessStatement|
+      DELETE FROM scim_invitation_claim
+      WHERE team = $1 :: uuid AND email = $2 :: text
+        AND invitation = $3 :: uuid AND claim_status = 0
+    |]
 
 completeScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
 completeScimInvitationImpl tid email iid =

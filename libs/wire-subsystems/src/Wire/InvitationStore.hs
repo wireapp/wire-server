@@ -102,6 +102,8 @@ data InvitationStore :: Effect where
   ReserveScimInvitation :: TeamId -> EmailAddress -> InvitationId -> InvitationStore m Bool
   -- | Allow a later claim to replace this one once the invitation is gone.
   CompleteScimInvitation :: TeamId -> EmailAddress -> InvitationId -> InvitationStore m ()
+  -- | Release only the caller's unfinished claim after a confirmed rejection.
+  CancelScimInvitation :: TeamId -> EmailAddress -> InvitationId -> InvitationStore m ()
   InsertPendingScimUser :: TeamId -> EmailAddress -> UserId -> InvitationStore m ()
   LookupPendingScimUsers :: TeamId -> EmailAddress -> InvitationStore m [UserId]
   DeletePendingScimUser :: TeamId -> EmailAddress -> UserId -> InvitationStore m ()

@@ -70,7 +70,7 @@ import Wire.API.User.Client.Prekey
 import Wire.API.User.RichInfo
 import Wire.API.UserGroup (NewUserGroup, UserGroup)
 import Wire.API.UserGroup.Pagination
-import Wire.BrigAPIAccess (BrigAPIAccess (..), DeleteGroupManagedError (..), OpaqueAuthToken (..))
+import Wire.BrigAPIAccess (BrigAPIAccess (..), DeleteGroupManagedError (..), OpaqueAuthToken (..), ScimInvitationConflict (..))
 import Wire.ParseException
 import Wire.Rpc
 import Wire.RpcException
@@ -152,8 +152,8 @@ interpretBrigAccess brigEndpoint =
         deleteApp teamId uid
       CreateSAML uref buid teamid name managedBy handle richInfo mLocale role ->
         createSAML uref buid teamid name managedBy handle richInfo mLocale role
-      CreateNoSAML extId email uid teamid uname locale role ->
-        createNoSAML extId email uid teamid uname locale role
+      CreateNoSAML extId email uid teamid uname locale role handle ->
+        createNoSAML extId email uid teamid uname locale role handle
       UpdateEmail uid email activation ->
         updateEmail uid email activation
       GetInvitationRole tid iid -> getInvitationRole tid iid
@@ -839,18 +839,20 @@ createNoSAML ::
   Name ->
   Maybe Locale ->
   Role ->
-  Sem r (Maybe UserId)
-createNoSAML extId email uid teamid uname locale role = do
-  let newUser = NewUserScimInvitation teamid uid extId locale uname email role
+  Handle ->
+  Sem r (Either ScimInvitationConflict UserId)
+createNoSAML extId email uid teamid uname locale role handle = do
+  let newUser = NewUserScimInvitation teamid uid extId locale uname email role handle
   resp <-
     brigRequest $
       method POST
         . paths ["/i/teams", toByteString' teamid, "invitations"]
         . json newUser
   case (statusCode resp, Wai.label <$> responseJsonMaybe resp) of
-    (200, _) -> Just . userId <$> decodeBodyOrThrow @User "brig" resp
-    (201, _) -> Just . userId <$> decodeBodyOrThrow @User "brig" resp
-    (409, Just "scim-invitation-email-taken") -> pure Nothing
+    (200, _) -> Right . userId <$> decodeBodyOrThrow @User "brig" resp
+    (201, _) -> Right . userId <$> decodeBodyOrThrow @User "brig" resp
+    (409, Just "scim-invitation-email-taken") -> pure (Left ScimInviteEmailTaken)
+    (409, Just "scim-invitation-handle-taken") -> pure (Left ScimInviteHandleTaken)
     _ -> rethrow "brig" resp
 
 getInvitationRole ::
