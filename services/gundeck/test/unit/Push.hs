@@ -256,7 +256,7 @@ singleUserEnv uid cid isWsReachable isNativeReachable webSubs =
 
 -- | Build a 'WebPushAddress' for the given @(user, client)@ deterministically.
 -- The @conn@ field is 'fakeConnId' of the client (matching what production
--- filtering by @pushConnections@ / @pushOriginConnection@ expects).
+-- filtering by @pushOriginConnection@ expects).
 mkWebSub :: UserId -> ClientId -> WebPushAddress
 mkWebSub uid cid = generateWith 3 (genWebPushAddress uid cid)
 

@@ -588,8 +588,7 @@ nativeTargets psh rcps' dontPush =
 -- | Web push counterpart to 'nativeTargets'. Looks up 'WebPushAddress'es per
 -- recipient via 'mpaWebTargets' and filters them with the same semantics as
 -- 'nativeTargets': exclude the origin connection, require the client to be
--- in the recipient's client set, require the connection to be on the push
--- allowlist (or no allowlist), and skip any client already served over
+-- in the recipient's client set, and skip any client already served over
 -- websocket (the @dontPush@ set).
 --
 -- A single user may have multiple web push subscriptions per client (e.g.
@@ -613,17 +612,11 @@ webTargets psh rcps' dontPush =
       | Just a.wpaUser == psh ^. pushOrigin && Just a.wpaConn == psh ^. pushOriginConnection = False
       -- Is the specific client an intended recipient?
       | not (eligibleWebClient a (u ^. recipientClients)) = False
-      -- Is the connection not on the push allowlist (or no allowlist)?
-      | not (whitelistedOrNoWebWhitelist a) = False
       -- Skip clients already served over websocket.
       | otherwise = (a.wpaUser, a.wpaClient) `notElem` dontPush
     eligibleWebClient :: WebPushAddress -> RecipientClients -> Bool
     eligibleWebClient _ RecipientClientsAll = True
     eligibleWebClient a (RecipientClientsSome cs) = a.wpaClient `elem` cs
-    whitelistedOrNoWebWhitelist :: WebPushAddress -> Bool
-    whitelistedOrNoWebWhitelist a =
-      null (psh ^. pushConnections)
-        || a.wpaConn `elem` psh ^. pushConnections
     check :: Either SomeException [a] -> m [a]
     check (Left e) = mntgtLogErr e >> pure []
     check (Right r) = pure r

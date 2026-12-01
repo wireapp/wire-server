@@ -247,8 +247,8 @@ instance FromJSON WebPushAddress where
 
 -- | Generate a 'WebPushAddress' for a specific @(user, client)@ pair, with the
 -- @conn@ derived from the client (matching 'fakeConnId' so production
--- filtering by @pushConnections@ / @pushOriginConnection@ behaves correctly)
--- and the @endpoint@\/@keys@ fully random. Multiple calls yield distinct
+-- filtering by @pushOriginConnection@ behaves correctly) and the
+-- @endpoint@\/@keys@ fully random. Multiple calls yield distinct
 -- addresses (different endpoints), modelling a user with multiple browsers.
 genWebPushAddress :: UserId -> ClientId -> Gen WebPushAddress
 genWebPushAddress wpaUser wpaClient = do
@@ -656,7 +656,6 @@ handlePushNative Push {..} = do
 --    BOTH 'pushAllLegacy' and 'pushAllViaRabbitMq', whereas web push is
 --    dispatched only from 'pushAllLegacy'.
 -- 6. Origin rules match native.
--- 7. The connection allowlist permits delivery.
 handlePushWeb ::
   (HasCallStack, m ~ MockGundeck) =>
   Push ->
@@ -687,15 +686,9 @@ handlePushWeb Push {..} = do
           isOriginDevice = origin == (Just uid, Just cid)
           isAllowedPerOriginRules =
             not isOriginUser || (_pushNativeIncludeOrigin && not isOriginDevice)
-      -- Condition 7: connection allowlist (matches native). Each
-      -- subscription's wpaConn is derived from fakeConnId cid in the
-      -- generator, so all subs for the same cid share the same conn —
-      -- checking any one of them suffices, but we check per-sub to be
-      -- future-proof against a generator that diverges them.
       when (isWebEligible && hasSub && notWsServed && notConsumable && isAllowedPerOriginRules) $
-        forM_ subsForClient $ \sub ->
-          when (null _pushConnections || sub.wpaConn `elem` _pushConnections) $
-            msWebPushQueue %= deliver (uid, cid) _pushPayload
+        forM_ subsForClient $ \_ ->
+          msWebPushQueue %= deliver (uid, cid) _pushPayload
   where
     origin = (_pushOrigin, clientIdFromConnId <$> _pushOriginConnection)
 
