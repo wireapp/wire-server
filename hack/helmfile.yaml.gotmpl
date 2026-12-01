@@ -104,11 +104,19 @@ repositories:
 
 {{- $chartsDir := env "INTEGRATION_PUBLISHED_CHARTS_DIR" | default "../.local/charts" }}
 releases:
-  - name: 'fake-aws'
+  - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/fake-aws'
+    chart: '{{ $chartsDir }}/fake-aws-s3'
+
+  - name: 'fake-aws-sns'
+    namespace: '{{ .Values.namespace1 }}'
+    chart: '{{ $chartsDir }}/fake-aws-sns'
+
+  - name: 'fake-aws-ses'
+    namespace: '{{ .Values.namespace1 }}'
+    chart: '{{ $chartsDir }}/fake-aws-ses'
     values:
-      - './helm_vars/fake-aws/values.yaml'
+      - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace1 }}'
@@ -117,11 +125,19 @@ releases:
     values:
       - './helm_vars/fake-aws-sqs/values.yaml'
 
-  - name: 'fake-aws'
+  - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/fake-aws'
+    chart: '{{ $chartsDir }}/fake-aws-s3'
+
+  - name: 'fake-aws-sns'
+    namespace: '{{ .Values.namespace2 }}'
+    chart: '{{ $chartsDir }}/fake-aws-sns'
+
+  - name: 'fake-aws-ses'
+    namespace: '{{ .Values.namespace2 }}'
+    chart: '{{ $chartsDir }}/fake-aws-ses'
     values:
-      - './helm_vars/fake-aws/values.yaml'
+      - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace2 }}'

@@ -30,21 +30,51 @@ if [[ -n "${INTEGRATION_CHART_REPOSITORY:-}${INTEGRATION_CHART_VERSION:-}" ]]; t
     trap 'rm -rf "$CHARTS_DIR"' EXIT
     export INTEGRATION_PUBLISHED_CHARTS_DIR="$CHARTS_DIR"
 
-    charts=(wire-server wire-server-enterprise fake-aws
-            elasticsearch-ephemeral k8ssandra-test-cluster)
-
     chart_repository=${INTEGRATION_CHART_REPOSITORY%/}
     if [[ "$chart_repository" != oci://* ]]; then
         helm repo add wire-integration-published "$chart_repository"
     fi
-    for chart in "${charts[@]}"; do
+
+    pull_chart() {
+        local chart=$1 chart_ref
         if [[ "$chart_repository" == oci://* ]]; then
             chart_ref="$chart_repository/$chart"
         else
             chart_ref="wire-integration-published/$chart"
         fi
         helm pull "$chart_ref" --version "$INTEGRATION_CHART_VERSION" --untar --untardir "$CHARTS_DIR"
+    }
+
+    for chart in wire-server wire-server-enterprise elasticsearch-ephemeral k8ssandra-test-cluster; do
+        pull_chart "$chart"
     done
+
+    missing_aws_charts=()
+    for chart in fake-aws-s3 fake-aws-sns fake-aws-ses; do
+        if ! pull_chart "$chart"; then
+            missing_aws_charts+=("$chart")
+        fi
+    done
+
+    # Older releases only published some of the mocks inside the fake-aws package.
+    # Extract the missing charts so Helmfile can install them as separate releases.
+    if ((${#missing_aws_charts[@]})); then
+        pull_chart fake-aws
+        for chart in "${missing_aws_charts[@]}"; do
+            legacy_dir="$CHARTS_DIR/fake-aws/charts"
+            if [[ -d "$legacy_dir/$chart" ]]; then
+                mv "$legacy_dir/$chart" "$CHARTS_DIR/"
+            else
+                archives=("$legacy_dir/$chart-"*.tgz)
+                if [[ ${#archives[@]} -ne 1 || ! -f "${archives[0]}" ]]; then
+                    echo "Could not find $chart in the published fake-aws bundle" >&2
+                    exit 1
+                fi
+                tar -xzf "${archives[0]}" -C "$CHARTS_DIR"
+                test -f "$CHARTS_DIR/$chart/Chart.yaml"
+            fi
+        done
+    fi
 else
     # FUTUREWORK explore: have helmfile do the interpolation (and skip the "make charts" step) https://wearezeta.atlassian.net/browse/SQPIT-722
     #
@@ -54,7 +84,7 @@ else
     # script beforehand on all relevant charts to download the nested dependencies
     # (e.g. the Elasticsearch dependency of databases-ephemeral).
     echo "updating recursive dependencies ..."
-    charts=(fake-aws databases-ephemeral rabbitmq wire-server)
+    charts=(fake-aws-s3 databases-ephemeral wire-server)
     mkdir -p ~/.parallel && touch ~/.parallel/will-cite
     printf '%s\n' "${charts[@]}" | parallel -P "${HELM_PARALLELISM}" "$DIR/update.sh" "$CHARTS_DIR/{}"
 fi

@@ -1,6 +1,0 @@
-fake-aws-ses:
-  enabled: true
-  sesSender: "backend-integrationk8s@wire.com"
-
-fake-aws-sqs:
-  enabled: false
