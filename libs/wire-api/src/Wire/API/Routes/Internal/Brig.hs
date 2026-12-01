@@ -716,6 +716,11 @@ data SendMeetingEmails = SendMeetingEmails
     -- | Display name of the meeting creator (templates render "${host_name} (${host_email})").
     hostName :: !Text,
     hostEmail :: !EmailAddress,
+    -- | Display name of the user who added the recipient, for invitations
+    -- (templates render "${inviter_name}"): the member who committed the add
+    -- for conversation members. 'Nothing' means the creator; optional so that
+    -- an older galley's payloads still parse during a rolling upgrade.
+    inviterName :: !(Maybe Text),
     -- | Locale for template selection; brig falls back to its default locale.
     locale :: !(Maybe Locale),
     -- | Deduplicated by galley; brig sends one email per address.
@@ -733,6 +738,7 @@ instance ToSchema SendMeetingEmails where
         <*> meeting .= field "meeting" schema
         <*> hostName .= field "host_name" schema
         <*> hostEmail .= field "host_email" schema
+        <*> inviterName .= maybe_ (optField "inviter_name" schema)
         <*> locale .= maybe_ (optField "locale" schema)
         <*> recipients .= field "recipients" (array schema)
 

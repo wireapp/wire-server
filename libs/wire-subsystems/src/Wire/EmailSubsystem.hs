@@ -62,11 +62,13 @@ data EmailSubsystem m a where
     Maybe URI ->
     Maybe Locale ->
     EmailSubsystem m ()
-  -- | Send a meeting invitation email to one invited email address.
-  SendMeetingInvitationEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
-  -- | Send a meeting update email to one invited email address.
+  -- | Send a meeting invitation email to one recipient: an invited email
+  -- address (added by the meeting creator) or a registered conversation
+  -- member (added by @inviterName@).
+  SendMeetingInvitationEmail :: EmailAddress -> Text -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
+  -- | Send a meeting update email to one recipient (invited address or member).
   SendMeetingUpdateEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Text -> Maybe Locale -> EmailSubsystem m ()
-  -- | Send a meeting cancellation email to one invited email address.
+  -- | Send a meeting cancellation email to one recipient (invited address or member).
   SendMeetingCancelEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
 
 makeSem ''EmailSubsystem
