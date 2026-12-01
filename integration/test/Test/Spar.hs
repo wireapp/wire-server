@@ -49,6 +49,7 @@ import Testlib.PTest
 import Testlib.Prelude
 import qualified Text.XML.DSig as SAML
 import qualified Time.System as Hourglass
+import UnliftIO.Async (forConcurrently)
 
 ----------------------------------------------------------------------
 -- scim stuff
@@ -102,6 +103,61 @@ testTeamInvitationWhenScimInvitationExpired = do
     -- The regular internal users API filters deleted records, so it cannot
     -- distinguish a deleted SCIM account from an account that is not found.
     shouldBeEmpty $ getUsersId domain [scid] >>= getJSON 200 >>= asList
+
+-- | Concurrent POSTs for one external ID must not leave duplicate invitations.
+testConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    email <- randomEmail
+    replicateM count $ do
+      user <- randomScimUserWithEmail email email >>= removeField "emails"
+      pure (email, user)
+
+-- | Distinct external IDs must still conflict when they select the same primary email.
+testConcurrentScimCreatesWithSamePrimaryEmailLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesWithSamePrimaryEmailLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    email <- randomEmail
+    replicateM count $ do
+      externalId <- randomExternalId -- (never parses as an email address)
+      user <- randomScimUserWithEmail externalId email
+      userWithPrimary <- setField "emails" [object ["value" .= email, "primary" .= True]] user
+      pure (email, userWithPrimary)
+
+-- | A handle conflict must not send an invitation to the losing address.
+testConcurrentScimCreatesWithSameHandleLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesWithSameHandleLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    handle <- randomHandle
+    replicateM count $ do
+      email <- randomEmail
+      externalId <- randomExternalId
+      user <- randomScimUserWithEmail externalId email >>= setField "userName" handle
+      pure (email, user)
+
+assertConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => (Int -> App [(String, Value)]) -> App ()
+assertConcurrentScimCreatesLeaveOneInvitation mkUsers = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  -- A burst widens the race window without relying on sleeps or retries.
+  users <- mkUsers 8
+  results <- forConcurrently users $ \(email, user) -> do
+    resp <- createScimUser OwnDomain token user
+    pure ((email, user), resp)
+
+  let expectedStatuses = 201 : replicate (length users - 1) (409 :: Int)
+  sort (map (\(_, resp) -> resp.status) results) `shouldMatch` expectedStatuses
+  ((email, request), response) <- assertOne $ filter (\(_, resp) -> resp.status == 201) results
+  uid <- response.json %. "id" >>= asString
+
+  invitation <- Brig.listInvitations owner tid >>= getJSON 200 >>= (%. "invitations") >>= asList >>= assertOne
+  invitation %. "id" `shouldMatch` uid
+  invitation %. "email" `shouldMatch` email
+
+  registerInvitedUser OwnDomain tid email
+  registered <- getUsersId OwnDomain [uid] >>= getJSON 200 >>= asList >>= assertOne
+  registered %. "handle" `shouldMatch` (request %. "userName")
 
 testTeamInvitationWhenScimInvitationPending :: (HasCallStack) => App ()
 testTeamInvitationWhenScimInvitationPending = do
