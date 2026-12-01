@@ -25,6 +25,7 @@ import Data.Aeson (FromJSON)
 import Data.ByteString qualified as BS
 import Data.Map qualified as Map
 import Data.Text (pack, unpack)
+import Data.Text qualified as DT
 import Data.Text.Encoding qualified as T
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Template
@@ -94,20 +95,38 @@ renderHtmlWithBranding :: Template -> (Text -> Text) -> TemplateBranding -> Lazy
 renderHtmlWithBranding tpl replace branding = render tpl (HTML.text . replace . branding)
 
 renderHtmlWithBrandingSem :: (Member (Output Text) r) => Template -> Branding -> Sem r Lazy.Text
-renderHtmlWithBrandingSem = renderWithBrandingSem HTML.text
+renderHtmlWithBrandingSem = renderWithBrandingSem (const HTML.text)
 
 renderTextWithBrandingSem :: (Member (Output Text) r) => Template -> Branding -> Sem r Lazy.Text
-renderTextWithBrandingSem = renderWithBrandingSem id
+renderTextWithBrandingSem = renderWithBrandingSem (\_ v -> v)
+
+-- | Like 'renderHtmlWithBrandingSem', with a custom escaper for the
+-- substituted values.
+renderHtmlWithBrandingSemWith ::
+  (Member (Output Text) r) => (Text -> Text) -> Template -> Branding -> Sem r Lazy.Text
+renderHtmlWithBrandingSemWith = renderWithBrandingSem . const
+
+-- | Like 'renderHtmlWithBrandingSem', but the listed placeholders are
+-- inserted verbatim (already rendered HTML).
+renderHtmlWithBrandingSemRaw ::
+  (Member (Output Text) r) => [Text] -> Template -> Branding -> Sem r Lazy.Text
+renderHtmlWithBrandingSemRaw rawKeys =
+  renderWithBrandingSem \k v -> if k `elem` rawKeys then v else HTML.text v
+
+-- | Escapes a value line by line for an HTML template, so that the line
+-- breaks of multi-line values survive.
+escapeHtmlLines :: Text -> Text
+escapeHtmlLines = DT.intercalate "<br />" . map HTML.text . DT.splitOn "\n"
 
 -- If a template field is not declared, do not replace it and drop key to `Output` effect.  This way we catch all errors, not just the first, and the caller gets to decide what to do with the error.
-renderWithBrandingSem :: (Member (Output Text) r) => (Text -> Text) -> Template -> Branding -> Sem r Lazy.Text
-renderWithBrandingSem escapeHtml tpl replace = do
+renderWithBrandingSem :: (Member (Output Text) r) => (Text -> Text -> Text) -> Template -> Branding -> Sem r Lazy.Text
+renderWithBrandingSem escape tpl replace = do
   let f x = case Map.lookup x replace of
         Just v -> pure v
         Nothing -> do
           output x
           pure x
-  renderA tpl (escapeHtml <$$> f)
+  renderA tpl (\k -> escape k <$> f k)
 
 logEmailRenderErrors :: (Member TinyLog r) => Text -> Sem (Output Text : r) a -> Sem r a
 logEmailRenderErrors tplName =
@@ -291,9 +310,15 @@ loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale te
             <*> pure sender
             <*> readText' fp "email/sender.txt"
         )
+    <*> ( MeetingUpdateBlocks
+            <$> block fp "../partials/meeting-update-time"
+            <*> block fp "../partials/meeting-update-name"
+            <*> block fp "../partials/meeting-update-summary"
+        )
   where
     readTemplate' = readTemplateWithDefault templatesDir defLocale "meeting"
     readText' = readTextWithDefault templatesDir defLocale "meeting"
+    block fp name = MeetingBlockTemplate <$> readTemplate' fp (name <> ".html") <*> readTemplate' fp (name <> ".txt")
 
 -- | URL templates needed to render the user email templates. These are plain
 -- 'Text' 'Data.Text.Template.template' strings, mirroring the corresponding

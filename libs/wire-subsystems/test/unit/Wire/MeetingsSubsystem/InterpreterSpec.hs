@@ -3359,7 +3359,9 @@ specMeetingEmails =
           case drop 1 rpcsAfterChange of
             [rpc] -> do
               rpc.kind `shouldBe` MeetingEmailUpdate
-              rpc.changeSummary `shouldBe` Just "Title changed"
+              -- A title change alone has no summary line.
+              rpc.changeSummary `shouldBe` Just ""
+              rpc.previousMeeting `shouldBe` Just (API.PreviousMeeting createdMeeting.title createdMeeting.startTime createdMeeting.endTime createdMeeting.tzid)
               rpc.recipients `shouldBe` [addrA, addrB]
               rpc.meeting `shouldBe` updated.meeting
             _ -> expectationFailure "expected exactly one update RPC"
@@ -3383,6 +3385,7 @@ specMeetingEmails =
             [rpc] -> do
               rpc.kind `shouldBe` MeetingEmailUpdate
               rpc.changeSummary `shouldBe` Just "Join link changed"
+              rpc.previousMeeting `shouldBe` Nothing
               rpc.recipients `shouldBe` [addrA]
               -- The update RPC carries the fresh (rotated) link.
               rpc.meeting.link `shouldBe` refreshed.meeting.link
@@ -3409,7 +3412,7 @@ specMeetingEmails =
               rpc.meeting `shouldBe` m
             _ -> expectationFailure "expected exactly one cancel RPC"
 
-    it "sends invitations only for newly added addresses (add/replace/remove)" $ do
+    it "sends invitations for added addresses and cancellations for removed ones" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3421,12 +3424,44 @@ specMeetingEmails =
       case result of
         Left err -> fail $ "Error: " <> show err
         Right (rpcs, m) -> do
-          length rpcs `shouldBe` 3
-          -- addrA only in the create invitation; addrB added by add; addrC by
-          -- add; addrD only ever invited by replace.
-          concatMap (.recipients) rpcs `shouldBe` [addrA, addrB, addrC, addrD]
-          all (\rpc -> rpc.kind == MeetingEmailInvitation) rpcs `shouldBe` True
+          [(rpc.kind, rpc.recipients) | rpc <- rpcs]
+            `shouldBe` [ (MeetingEmailInvitation, [addrA]),
+                         (MeetingEmailInvitation, [addrB, addrC]),
+                         (MeetingEmailInvitation, [addrD]),
+                         (MeetingEmailCancel, [addrA, addrB]),
+                         (MeetingEmailCancel, [addrD])
+                       ]
           all (\rpc -> rpc.meeting.id == m.id) rpcs `shouldBe` True
+
+    it "sends a cancellation to removed invited addresses" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
+        _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB]
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailCancel, [addrB])]
+
+    it "sends nothing when removing an address that was not invited" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
+        _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB]
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> rpcs `shouldBe` []
+
+    it "sends no cancellation for an immediate meeting" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Immediate [addrA])
+        _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrA]
+        sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> rpcs `shouldBe` []
 
     it "uses the caller-provided locale for invitation emails" $ do
       let customLocale = Locale (Language DE) Nothing
@@ -3735,8 +3770,9 @@ specMeetingEmails =
       case result of
         Left err -> fail $ "Error: " <> show err
         Right rpcs -> do
-          map (.kind) rpcs `shouldBe` [MeetingEmailInvitation, MeetingEmailInvitation]
-          map (.recipients) rpcs `shouldBe` [[addrB, memberEmail], [addrC, memberEmail]]
+          map (.kind) rpcs `shouldBe` [MeetingEmailInvitation, MeetingEmailInvitation, MeetingEmailCancel]
+          -- The replace drops addrB, who gets the cancellation.
+          map (.recipients) rpcs `shouldBe` [[addrB, memberEmail], [addrC, memberEmail], [addrB]]
 
     it "emails a member once when their address is also an invited address" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
@@ -3784,7 +3820,7 @@ specMeetingEmails =
             calendarAdded <- addInvitedEmails zUser1 Nothing (Just calendarCid) mid [addrC] Nothing
             calendarReplaced <- replaceInvitedEmails zUser1 Nothing (Just calendarCid) mid [addrD] Nothing
             removed <- removeInvitedEmails zUser1 (Just testConnId) Nothing mid [addrA]
-            rpcsAfter <- length <$> sentRpcs
+            rpcsAfter <- drop 2 <$> sentRpcs
             stored <- gets @(Map MeetingId Store.StoredMeeting) (Map.lookup (qUnqualified mid))
             pure (addedWhileVisible, rpcsBefore, (added || calendarAdded, replaced || calendarReplaced, removed), rpcsAfter, (.invitedEmails) <$> stored)
           case result of
@@ -3795,7 +3831,8 @@ specMeetingEmails =
               rpcsBefore `shouldBe` 2
               -- add and replace are rejected; remove still succeeds.
               outcomes `shouldBe` (False, False, True)
-              rpcsAfter `shouldBe` rpcsBefore
+              -- Removing addrA sends it one cancellation email.
+              [(rpc.kind, rpc.recipients) | rpc <- rpcsAfter] `shouldBe` [(MeetingEmailCancel, [addrA])]
               -- Neither addrC (add) nor addrD (replace) was written; addrA was removed.
               storedEmails `shouldBe` Just [addrB]
 

@@ -27,7 +27,7 @@ import Polysemy
 import SAML2.WebSSO
 import URI.ByteString (URI)
 import Wire.API.Locale
-import Wire.API.Meeting (Meeting)
+import Wire.API.Meeting (Meeting, PreviousMeeting)
 import Wire.API.User
 import Wire.API.User.Activation (ActivationCode, ActivationKey)
 import Wire.API.User.Client (Client (..))
@@ -64,10 +64,14 @@ data EmailSubsystem m a where
     EmailSubsystem m ()
   -- | Send a meeting invitation email to one recipient: an invited email
   -- address (added by the meeting creator) or a registered conversation
-  -- member (added by @inviterName@).
-  SendMeetingInvitationEmail :: EmailAddress -> Text -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
-  -- | Send a meeting update email to one recipient (invited address or member).
-  SendMeetingUpdateEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Text -> Maybe Locale -> EmailSubsystem m ()
+  -- member (added by the named member). The template names the adder: the
+  -- creator's address when it is the creator, only the member's name
+  -- otherwise (their address is not disclosed).
+  SendMeetingInvitationEmail :: EmailAddress -> Maybe Text -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
+  -- | Send a meeting update email to one recipient (invited address or
+  -- member); the previous meeting is present when the title or the times
+  -- changed.
+  SendMeetingUpdateEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Text -> Maybe PreviousMeeting -> Maybe Locale -> EmailSubsystem m ()
   -- | Send a meeting cancellation email to one recipient (invited address or member).
   SendMeetingCancelEmail :: EmailAddress -> Text -> EmailAddress -> Meeting -> Maybe Locale -> EmailSubsystem m ()
 

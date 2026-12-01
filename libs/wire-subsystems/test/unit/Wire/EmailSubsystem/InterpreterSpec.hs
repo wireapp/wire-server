@@ -58,8 +58,8 @@ spec = do
               . mockEmailSending attemptsRef
               . emailSubsystemInterpreter emailTemplates branding Nothing
             $ do
-              sendMeetingInvitationEmail to hostName hostName hostEmail meetingFixture Nothing
-              sendMeetingInvitationEmail to2 hostName hostName hostEmail meetingFixture Nothing
+              sendMeetingInvitationEmail to Nothing hostName hostEmail meetingFixture Nothing
+              sendMeetingInvitationEmail to2 Nothing hostName hostEmail meetingFixture Nothing
               liftIO (readIORef attemptsRef)
         case result of
           Left e -> expectationFailure ("unexpected exception: " <> displayException e)

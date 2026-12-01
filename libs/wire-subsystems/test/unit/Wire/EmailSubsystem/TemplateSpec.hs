@@ -119,8 +119,8 @@ joinUrlFixture = HttpsUrl (fromRight (error "invalid test join URL") (parseURI s
 testMeetingInvitationEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingInvitationEmail templates = do
   let tpl = templates.meetingInvitationEmail
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing hostName
-      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail) hostName
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing Nothing
+      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail) Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   assertNoErrors rtErrs
@@ -144,6 +144,7 @@ testMeetingInvitationEmail templates = do
   ics `shouldSatisfy` T.isInfixOf "ORGANIZER;CN=\"Alice Host\":mailto:host@example.com"
   ics `shouldSatisfy` T.isInfixOf "mailto:invitee@example.com"
   ics `shouldSatisfy` T.isInfixOf "URL:https://meet.example.com/join/"
+  ics `shouldSatisfy` T.isInfixOf "DESCRIPTION:Join the meeting on Wire: https://meet.example.com/join/"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CONFIRMED"
 
 testMeetingUpdateEmail :: (HasCallStack) => MeetingTemplates -> Expectation
@@ -153,7 +154,7 @@ testMeetingUpdateEmail templates = do
       -- The update email carries a strictly larger SEQUENCE than the
       -- invitation (same UID) because updatedAt has moved on.
       meeting = meetingFixture {updatedAt = UTCTime (fromGregorian 2026 10 1) (secondsToDiffTime 3600)}
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingUpdateEmail to hostName hostEmail meeting summary tpl branding Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingUpdateEmail to hostName hostEmail meeting summary Nothing tpl templates.meetingUpdateBlocks branding Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   mail.mailFrom.addressEmail `shouldBe` fromEmail tpl.meetingEmailSender
@@ -161,7 +162,7 @@ testMeetingUpdateEmail templates = do
   lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingUpdate"
   plainTextOf mail `shouldContain` T.unpack summary
-  plainTextOf mail `shouldContain` "Monday, 12 October 2026"
+  plainTextOf mail `shouldContain` "Monday, Oct. 12, 2026"
   let ics = unfoldIcs (icsRaw mail)
   ics `shouldSatisfy` T.isInfixOf "METHOD:REQUEST"
   ics `shouldSatisfy` T.isInfixOf "DTSTAMP:20261001T010000Z"
@@ -177,7 +178,7 @@ testMeetingCancelEmail templates = do
   mail.mailTo `shouldBe` [Address Nothing "invitee@example.com"]
   lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingCancellation"
-  plainTextOf mail `shouldContain` "Monday, 12 October 2026"
+  plainTextOf mail `shouldContain` "Monday, Oct. 12, 2026"
   let ics = unfoldIcs (icsRaw mail)
   ics `shouldSatisfy` T.isInfixOf "METHOD:CANCEL"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CANCELLED"
@@ -222,10 +223,10 @@ testMeetingIcsEscapesAndFoldsText templates = do
       crTitle = unsafeRange "Standup\rURL:http://evil.example\rEND:VEVENT\rBEGIN:VALARM"
       crHost = "Alice\rHost \"Injected\""
       to = fromJust $ emailAddressText "invitee@example.com"
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing hostName
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing Nothing
       (crErrs, crMail) =
         run . runOutputList @Text $
-          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing crHost
+          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing Nothing
   assertNoErrors errs
   assertNoErrors crErrs
   let ics = icsRaw mail
