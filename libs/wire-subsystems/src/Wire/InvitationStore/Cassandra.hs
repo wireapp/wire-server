@@ -29,10 +29,12 @@ import Data.Id
 import Data.Json.Util (UTCTimeMillis)
 import Data.Range (Range, fromRange)
 import Database.CQL.Protocol (Record (..), TupleType, asRecord)
-import Hasql.TH (maybeStatement, resultlessStatement)
+import Data.Vector qualified as Vector
+import Hasql.TH (maybeStatement, resultlessStatement, vectorStatement)
 import Imports
 import Polysemy
 import UnliftIO.Async (pooledMapConcurrentlyN_)
+import UnliftIO.Exception (tryAny)
 import Util.Timeout
 import Wire.API.Team.Role (Role)
 import Wire.API.User
@@ -47,7 +49,8 @@ interpretInvitationStore casClient = interpret $ \case
   LookupInvitation tid iid -> runCas $ lookupInvitationImpl tid iid
   UpdateInvitationRole tid iid role -> runCas $ updateInvitationRoleImpl tid iid role
   LookupInvitationsByEmail email -> runCas $ lookupInvitationsByEmailImpl email
-  ReserveScimInvitation tid email iid -> reserveScimInvitationImpl casClient tid email iid
+  ReserveScimInvitation tid email iid expiresAt -> reserveScimInvitationImpl casClient tid email iid expiresAt
+  CleanupScimInvitationClaims now -> cleanupScimInvitationClaimsImpl casClient now
   CompleteScimInvitation tid email iid -> completeScimInvitationImpl tid email iid
   CancelScimInvitation tid email iid -> cancelScimInvitationImpl tid email iid
   InsertPendingScimUser tid email uid -> runCas $ insertPendingScimUserImpl tid email uid
@@ -179,8 +182,8 @@ lookupInvitationsByEmailImpl email = do
       SELECT team, role, id, created_at, created_by, email, name, code FROM team_invitation WHERE team = ? AND id = ?
       |]
 
-reserveScimInvitationImpl :: (PGConstraints r) => ClientState -> TeamId -> EmailAddress -> InvitationId -> Sem r Bool
-reserveScimInvitationImpl casClient tid email iid = do
+reserveScimInvitationImpl :: (PGConstraints r) => ClientState -> TeamId -> EmailAddress -> InvitationId -> UTCTime -> Sem r Bool
+reserveScimInvitationImpl casClient tid email iid expiresAt = do
   let team = toUUID tid
       key = emailKeyUniq (mkEmailKey email)
       invitation = toUUID iid
@@ -194,10 +197,10 @@ reserveScimInvitationImpl casClient tid email iid = do
     Nothing ->
       isJust
         <$> runStatement
-          (team, key, invitation)
+          (team, key, invitation, expiresAt)
           [maybeStatement|
-          INSERT INTO scim_invitation_claim (team, email, invitation, claim_status)
-          VALUES ($1 :: uuid, $2 :: text, $3 :: uuid, 0)
+          INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at)
+          VALUES ($1 :: uuid, $2 :: text, $3 :: uuid, 0, $4 :: timestamptz)
           ON CONFLICT (team, email) DO NOTHING
           RETURNING invitation :: uuid
         |]
@@ -209,15 +212,55 @@ reserveScimInvitationImpl casClient tid email iid = do
         then
           isJust
             <$> runStatement
-              (team, key, invitation, previous)
+              (team, key, invitation, previous, expiresAt)
               [maybeStatement|
-            UPDATE scim_invitation_claim SET invitation = $3 :: uuid, claim_status = 0
+            UPDATE scim_invitation_claim SET invitation = $3 :: uuid, claim_status = 0, expires_at = $5 :: timestamptz
             WHERE team = $1 :: uuid AND email = $2 :: text
               AND invitation = $4 :: uuid AND claim_status = 1
             RETURNING invitation :: uuid
           |]
         else pure False
     Just _ -> pure False
+
+-- | Page by the last checked row, including when it was retained, so old
+-- live invitations or failed lookups do not starve the rest of the sweep.
+cleanupScimInvitationClaimsImpl :: (PGConstraints r) => ClientState -> UTCTime -> Sem r ()
+cleanupScimInvitationClaimsImpl casClient now = do
+  firstPage <-
+    runStatement now $
+      [vectorStatement|
+        SELECT expires_at :: timestamptz, team :: uuid, email :: text, invitation :: uuid, claim_status :: int4
+        FROM scim_invitation_claim
+        WHERE expires_at <= $1 :: timestamptz
+        ORDER BY expires_at, team, email LIMIT 100
+      |]
+  go firstPage
+  where
+    go page = do
+      for_ page $ \(expiresAt, team, email, invitation, status) -> do
+        -- tryAny catches synchronous lookup failures, not worker cancellation.
+        found <- embed $ tryAny $ runClient casClient (lookupInvitationImpl (Id team) (Id invitation))
+        case found of
+          Right Nothing ->
+            runStatement (team, email, invitation, status, expiresAt) $
+              [resultlessStatement|
+                DELETE FROM scim_invitation_claim
+                WHERE team = $1 :: uuid AND email = $2 :: text AND invitation = $3 :: uuid
+                  AND claim_status = $4 :: int4 AND expires_at = $5 :: timestamptz
+              |]
+          _ -> pure ()
+      when (Vector.length page == 100) $ do
+        let (expiresAt, team, email, _, _) = Vector.last page
+        nextPage <-
+          runStatement (now, expiresAt, team, email) $
+            [vectorStatement|
+              SELECT expires_at :: timestamptz, team :: uuid, email :: text, invitation :: uuid, claim_status :: int4
+              FROM scim_invitation_claim
+              WHERE expires_at <= $1 :: timestamptz
+                AND (expires_at, team, email) > ($2 :: timestamptz, $3 :: uuid, $4 :: text)
+              ORDER BY expires_at, team, email LIMIT 100
+            |]
+        go nextPage
 
 cancelScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
 cancelScimInvitationImpl tid email iid =

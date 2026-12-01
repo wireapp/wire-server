@@ -60,7 +60,8 @@ inMemoryInvitationStoreInterpreter = interpret \case
   LookupInvitationsByEmail em ->
     let c i = guard (i.email == em) $> i
      in mapMaybe c . elems <$> get @(Map (TeamId, InvitationId) _)
-  ReserveScimInvitation tid email iid -> do
+  CleanupScimInvitationClaims _ -> error "CleanupScimInvitationClaims"
+  ReserveScimInvitation tid email iid _expiresAt -> do
     let key = (tid, emailKeyUniq (mkEmailKey email))
     previous <- gets (!? key)
     available <- case previous of

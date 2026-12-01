@@ -27,6 +27,8 @@ import qualified API.Nginz as Nginz
 import API.Spar
 import API.SparInternal
 import Control.Lens (to, (^.))
+import Control.Monad.Codensity (runCodensity)
+import Control.Monad.Reader (asks)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.KeyMap as KeyMap
 import qualified Data.Aeson.Types as A
@@ -45,8 +47,10 @@ import qualified SAML2.WebSSO.XML as SAMLXML
 import SetupHelpers
 import Testlib.Assertions
 import Testlib.JSON
+import qualified Testlib.PG as PG
 import Testlib.PTest
 import Testlib.Prelude
+import Testlib.ResourcePool (acquireResources)
 import qualified Text.XML.DSig as SAML
 import qualified Time.System as Hourglass
 import UnliftIO.Async (forConcurrently)
@@ -103,6 +107,64 @@ testTeamInvitationWhenScimInvitationExpired = do
     -- The regular internal users API filters deleted records, so it cannot
     -- distinguish a deleted SCIM account from an account that is not found.
     shouldBeEmpty $ getUsersId domain [scid] >>= getJSON 200 >>= asList
+
+-- | Brig reclaims stale SCIM email claims without a SCIM request, including after restore.
+testScimInvitationClaimCleanup :: (HasCallStack) => App ()
+testScimInvitationClaimCleanup = do
+  pool <- asks (.resourcePool)
+  runCodensity (acquireResources 1 pool) $ \[backend] -> do
+    let overrides cleanupInterval =
+          def
+            { brigCfg =
+                setField "optSettings.setTeamInvitationTimeout" (3600 :: Int)
+                  . setField "optSettings.setExpiredUserCleanupTimeout" (cleanupInterval :: Int)
+            }
+        sql = PG.execSql backend . ST.pack
+    (team, liveInvitation) <- runCodensity (startDynamicBackend backend (overrides 3600)) $ \domain -> do
+      (owner, tid, _) <- createTeam domain 1
+      token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+      email <- randomEmail
+      request <- randomExternalId >>= flip randomScimUserWithEmail email
+      uid <- createScimUser domain token request >>= getJSON 201 >>= (%. "id") >>= asString
+      -- Parse server IDs before using them in fixture SQL.
+      Just team <- pure (UUID.fromString tid)
+      Just invitation <- pure (UUID.fromString uid)
+      pure (team, invitation)
+
+    let forTeam = "team = '" <> UUID.toString team <> "'"
+        liveClaim = "invitation = '" <> UUID.toString liveInvitation <> "'"
+        assertSql condition message =
+          sql ("DO $$ BEGIN IF NOT (" <> condition <> ") THEN RAISE EXCEPTION '" <> message <> "'; END IF; END $$")
+        exists predicate = "EXISTS (SELECT 1 FROM scim_invitation_claim WHERE " <> forTeam <> " AND " <> predicate <> ")"
+    assertSql
+      (exists $ liveClaim <> " AND claim_status = 1 AND expires_at BETWEEN now() + interval '72 hours 55 minutes' AND now() + interval '73 hours'")
+      "New claim did not store the invitation deadline plus the grace period"
+
+    -- Age the live invitation's claim, but leave the Cassandra invitation alone.
+    sql $ "UPDATE scim_invitation_claim SET expires_at = now() - interval '5 days' WHERE " <> forTeam <> " AND " <> liveClaim
+    sql $
+      "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
+        <> "('" <> UUID.toString team <> "', 'restored@example.com', gen_random_uuid(), 0, now() - interval '4 days'), "
+        <> "('" <> UUID.toString team <> "', 'grace@example.com', gen_random_uuid(), 0, now() + interval '2 days');"
+
+    -- Simulate logical restore: reinsert the serialized values while Brig is down.
+    sql $
+      "CREATE TEMP TABLE saved_claim AS SELECT * FROM scim_invitation_claim WHERE "
+        <> forTeam <> " AND email = 'restored@example.com'; "
+        <> "DELETE FROM scim_invitation_claim WHERE " <> forTeam <> " AND email = 'restored@example.com'; "
+        <> "INSERT INTO scim_invitation_claim SELECT * FROM saved_claim;"
+
+    runCodensity (startDynamicBackend backend (overrides 2)) $ \_ -> do
+      -- Insert after startup so a startup-only cleanup would fail this check.
+      sql $
+        "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
+          <> "('" <> UUID.toString team <> "', 'completed@example.com', gen_random_uuid(), 1, now() - interval '4 days');"
+      eventually $
+        assertSql
+          ("NOT " <> exists "email IN ('restored@example.com', 'completed@example.com')")
+          "Expired claims have not been reclaimed"
+      assertSql (exists liveClaim) "Cleanup removed a claim with a live invitation"
+      assertSql (exists "email = 'grace@example.com'") "Cleanup removed a claim within the grace period"
 
 -- | Concurrent POSTs for one external ID must not leave duplicate invitations.
 testConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => App ()
