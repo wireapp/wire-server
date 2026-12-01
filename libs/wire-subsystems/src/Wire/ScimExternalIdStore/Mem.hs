@@ -27,7 +27,7 @@ import Data.Map qualified as M
 import Imports
 import Polysemy
 import Polysemy.State
-import Wire.API.User.Scim (ScimUserCreationStatus, ValidScimId (..))
+import Wire.API.User.Scim (ScimUserCreationStatus (..), ValidScimId (..))
 import Wire.ScimExternalIdStore
 
 scimExternalIdStoreToMem ::
@@ -40,3 +40,13 @@ scimExternalIdStoreToMem = (runState mempty .) $
     Delete tid eid -> modify $ M.delete (tid, eid)
     InsertStatus tid veid uid status -> modify $ M.insert (tid, veid.validScimIdExternal) (uid, Just status)
     LookupStatus tid veid -> ((=<<) (\(uid, mStatus) -> (uid,) <$> mStatus)) <$> gets (M.lookup (tid, veid.validScimIdExternal))
+    ReserveCreation tid veid previous uid -> do
+      let key = (tid, veid.validScimIdExternal)
+      matches <- gets $ (== previous) . fmap fst . M.lookup key
+      when matches $ modify $ M.insert key (uid, Just ScimUserCreating)
+      pure matches
+    CompleteCreation tid veid uid -> do
+      let key = (tid, veid.validScimIdExternal)
+      matches <- gets $ (== Just (uid, Just ScimUserCreating)) . M.lookup key
+      when matches $ modify $ M.insert key (uid, Just ScimUserCreated)
+      pure matches
