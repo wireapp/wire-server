@@ -15,8 +15,10 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
+{-# LANGUAGE QuasiQuotes #-}
+
 module Wire.InvitationStore.Cassandra
-  ( interpretInvitationStoreToCassandra,
+  ( interpretInvitationStore,
   )
 where
 
@@ -28,31 +30,37 @@ import Data.Id
 import Data.Json.Util (UTCTimeMillis)
 import Data.Range (Range, fromRange)
 import Database.CQL.Protocol (Record (..), TupleType, asRecord)
+import Hasql.TH (maybeStatement, resultlessStatement)
 import Imports
 import Polysemy
-import Polysemy.Embed
 import UnliftIO.Async (pooledMapConcurrentlyN_)
 import Util.Timeout
 import Wire.API.Team.Role (Role)
 import Wire.API.User
 import Wire.InvitationStore
+import Wire.Postgres (PGConstraints, runStatement)
+import Wire.UserKeyStore (emailKeyUniq, mkEmailKey)
 
-interpretInvitationStoreToCassandra :: (Member (Embed IO) r) => ClientState -> InterpreterFor InvitationStore r
-interpretInvitationStoreToCassandra casClient =
-  interpret $
-    runEmbedded (runClient casClient) . \case
-      InsertInvitation newInv timeout -> embed $ insertInvitationImpl newInv timeout
-      LookupInvitation tid iid -> embed $ lookupInvitationImpl tid iid
-      UpdateInvitationRole tid iid role -> embed $ updateInvitationRoleImpl tid iid role
-      LookupInvitationsByEmail email -> embed $ lookupInvitationsByEmailImpl email
-      InsertPendingScimUser tid email uid -> embed $ insertPendingScimUserImpl tid email uid
-      LookupPendingScimUsers tid email -> embed $ lookupPendingScimUsersImpl tid email
-      DeletePendingScimUser tid email uid -> embed $ deletePendingScimUserImpl tid email uid
-      LookupInvitationByCode code -> embed $ lookupInvitationByCodeImpl code
-      LookupInvitationsPaginated mSize tid miid -> embed $ lookupInvitationsPaginatedImpl mSize tid miid
-      CountInvitations tid -> embed $ countInvitationsImpl tid
-      DeleteInvitation tid invId -> embed $ deleteInvitationImpl tid invId
-      DeleteAllTeamInvitations tid -> embed $ deleteInvitationsImpl tid
+-- | Invitation records are in Cassandra; new SCIM address claims are in Postgres.
+interpretInvitationStore :: forall r. (PGConstraints r) => ClientState -> InterpreterFor InvitationStore r
+interpretInvitationStore casClient = interpret $ \case
+  InsertInvitation newInv timeout -> runCas $ insertInvitationImpl newInv timeout
+  LookupInvitation tid iid -> runCas $ lookupInvitationImpl tid iid
+  UpdateInvitationRole tid iid role -> runCas $ updateInvitationRoleImpl tid iid role
+  LookupInvitationsByEmail email -> runCas $ lookupInvitationsByEmailImpl email
+  ReserveScimInvitation tid email iid -> reserveScimInvitationImpl casClient tid email iid
+  CompleteScimInvitation tid email iid -> completeScimInvitationImpl tid email iid
+  InsertPendingScimUser tid email uid -> runCas $ insertPendingScimUserImpl tid email uid
+  LookupPendingScimUsers tid email -> runCas $ lookupPendingScimUsersImpl tid email
+  DeletePendingScimUser tid email uid -> runCas $ deletePendingScimUserImpl tid email uid
+  LookupInvitationByCode code -> runCas $ lookupInvitationByCodeImpl code
+  LookupInvitationsPaginated mSize tid miid -> runCas $ lookupInvitationsPaginatedImpl mSize tid miid
+  CountInvitations tid -> runCas $ countInvitationsImpl tid
+  DeleteInvitation tid invId -> runCas $ deleteInvitationImpl tid invId
+  DeleteAllTeamInvitations tid -> runCas $ deleteInvitationsImpl tid
+  where
+    runCas :: Client a -> Sem r a
+    runCas = embed . runClient casClient
 
 insertInvitationImpl ::
   InsertInvitation ->
@@ -170,6 +178,50 @@ lookupInvitationsByEmailImpl email = do
       [sql|
       SELECT team, role, id, created_at, created_by, email, name, code FROM team_invitation WHERE team = ? AND id = ?
       |]
+
+reserveScimInvitationImpl :: (PGConstraints r) => ClientState -> TeamId -> EmailAddress -> InvitationId -> Sem r Bool
+reserveScimInvitationImpl casClient tid email iid = do
+  let team = toUUID tid
+      key = emailKeyUniq (mkEmailKey email)
+      invitation = toUUID iid
+  current <-
+    runStatement (team, key) $
+      [maybeStatement|
+        SELECT invitation :: uuid, claim_status :: int4
+        FROM scim_invitation_claim WHERE team = $1 :: uuid AND email = $2 :: text
+      |]
+  case current of
+    Nothing ->
+      isJust <$> runStatement (team, key, invitation)
+        [maybeStatement|
+          INSERT INTO scim_invitation_claim (team, email, invitation, claim_status)
+          VALUES ($1 :: uuid, $2 :: text, $3 :: uuid, 0)
+          ON CONFLICT (team, email) DO NOTHING
+          RETURNING invitation :: uuid
+        |]
+    Just (previous, 1) -> do
+      -- A completed invitation can disappear through expiry, revocation or registration.
+      -- A missing invitation says nothing about whether an unfinished claim is still live.
+      existing <- embed $ runClient casClient (lookupInvitationImpl tid (Id previous))
+      if isNothing existing
+        then isJust <$> runStatement (team, key, invitation, previous)
+          [maybeStatement|
+            UPDATE scim_invitation_claim SET invitation = $3 :: uuid, claim_status = 0
+            WHERE team = $1 :: uuid AND email = $2 :: text
+              AND invitation = $4 :: uuid AND claim_status = 1
+            RETURNING invitation :: uuid
+          |]
+        else pure False
+    Just _ -> pure False
+
+completeScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
+completeScimInvitationImpl tid email iid =
+  runStatement (toUUID tid, emailKeyUniq (mkEmailKey email), toUUID iid) $
+    [resultlessStatement|
+      UPDATE scim_invitation_claim SET claim_status = 1
+      WHERE team = $1 :: uuid AND email = $2 :: text
+        AND invitation = $3 :: uuid AND claim_status = 0
+    |]
 
 insertPendingScimUserImpl :: TeamId -> EmailAddress -> UserId -> Client ()
 insertPendingScimUserImpl team email uid =

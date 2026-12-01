@@ -137,6 +137,7 @@ data BrigAPIAccess m a where
     Maybe Locale ->
     Role ->
     BrigAPIAccess m UserId
+  -- | Returns 'Nothing' only when Brig rejected an invite-address claim before creating the invitation.
   CreateNoSAML ::
     Text ->
     EmailAddress ->
@@ -145,7 +146,7 @@ data BrigAPIAccess m a where
     Name ->
     Maybe Locale ->
     Role ->
-    BrigAPIAccess m UserId
+    BrigAPIAccess m (Maybe UserId)
   UpdateEmail :: UserId -> EmailAddress -> EmailActivation -> BrigAPIAccess m ()
   GetInvitationRole :: TeamId -> InvitationId -> BrigAPIAccess m Role
   UpdateInvitationRole :: TeamId -> InvitationId -> Role -> BrigAPIAccess m ()

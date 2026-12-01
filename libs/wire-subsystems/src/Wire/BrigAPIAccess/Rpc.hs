@@ -839,7 +839,7 @@ createNoSAML ::
   Name ->
   Maybe Locale ->
   Role ->
-  Sem r UserId
+  Sem r (Maybe UserId)
 createNoSAML extId email uid teamid uname locale role = do
   let newUser = NewUserScimInvitation teamid uid extId locale uname email role
   resp <-
@@ -847,10 +847,11 @@ createNoSAML extId email uid teamid uname locale role = do
       method POST
         . paths ["/i/teams", toByteString' teamid, "invitations"]
         . json newUser
-  if statusCode resp `elem` [200, 201]
-    then userId <$> decodeBodyOrThrow @User "brig" resp
-    else
-      rethrow "brig" resp
+  case (statusCode resp, Wai.label <$> responseJsonMaybe resp) of
+    (200, _) -> Just . userId <$> decodeBodyOrThrow @User "brig" resp
+    (201, _) -> Just . userId <$> decodeBodyOrThrow @User "brig" resp
+    (409, Just "scim-invitation-email-taken") -> pure Nothing
+    _ -> rethrow "brig" resp
 
 getInvitationRole ::
   (Member Rpc r, Member (Input Endpoint) r, Member (Error ParseException) r, Member (Error RpcException) r) =>

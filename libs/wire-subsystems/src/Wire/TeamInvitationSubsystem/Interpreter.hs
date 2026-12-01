@@ -257,6 +257,9 @@ createInvitation' tid mExpectedInvId inviteeRole mbInviterUid inviterEmail invRe
     now <- Now.get
     timeout <- teamInvitationTimeout <$> input
     code <- mkInvitationCode
+    for_ mExpectedInvId $ \scimInvId -> do
+      reserved <- Store.reserveScimInvitation tid email scimInvId
+      unless reserved $ throw ScimInvitationEmailTaken
     newInv <-
       let insertInv =
             Store.MkInsertInvitation
