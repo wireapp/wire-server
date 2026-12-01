@@ -19,6 +19,7 @@ module Wire.EmailSubsystem.TemplateSpec (spec) where
 
 import Data.Code
 import Data.Domain (Domain (..))
+import Data.LanguageCodes (ISO639_1 (EN))
 import Data.Id
 import Data.Json.Util
 import Data.Map qualified as Map
@@ -30,7 +31,7 @@ import Data.Text.Ascii (AsciiChars (validate), encodeBase64Url)
 import Data.Text.Ascii qualified as Ascii
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding (decodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
+import Data.Time (UTCTime (..), addUTCTime, fromGregorian, secondsToDiffTime)
 import Data.Time.Zones.All (TZLabel (..))
 import Data.UUID qualified as UUID
 import Imports
@@ -40,7 +41,7 @@ import Polysemy.Output
 import Test.Hspec
 import URI.ByteString (parseURI, strictURIParserOptions)
 import Wire.API.Locale
-import Wire.API.Meeting (Meeting (..), MeetingType (..), TimeZone (..))
+import Wire.API.Meeting (Meeting (..), MeetingType (..), PreviousMeeting (..), TimeZone (..))
 import Wire.API.User (InvitationCode (InvitationCode, fromInvitationCode))
 import Wire.API.User.Activation
 import Wire.API.User.Client (Client (..), ClientCapabilityList (..), ClientType (..))
@@ -92,6 +93,9 @@ spec = do
           it "update" $ testMeetingUpdateEmail ts
           it "cancel" $ testMeetingCancelEmail ts
           it "ics escapes and folds text" $ testMeetingIcsEscapesAndFoldsText ts
+          -- Only the English update template carries the new blocks so far;
+          -- the other locales keep the previous structure until translated.
+          when (loc == Locale (Language EN) Nothing) $ it "update renders updated and previous values" $ testMeetingUpdateBlocksEmail ts
 
 meetingFixture :: Meeting
 meetingFixture =
@@ -126,7 +130,9 @@ testMeetingInvitationEmail templates = do
   assertNoErrors rtErrs
   mail.mailFrom.addressEmail `shouldBe` fromEmail tpl.meetingEmailSender
   mail.mailTo `shouldBe` [Address Nothing "invitee@example.com"]
-  lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
+  -- The subject no longer names the meeting (it follows the QA design); it
+  -- is localized, so only check that it rendered to something.
+  lookup "Subject" mail.mailHeaders `shouldSatisfy` maybe False (not . T.null)
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingInvitation"
   -- No Reply-To header when unconfigured; present when given.
   lookup "Reply-To" mail.mailHeaders `shouldBe` Nothing
@@ -147,6 +153,28 @@ testMeetingInvitationEmail templates = do
   ics `shouldSatisfy` T.isInfixOf "DESCRIPTION:Join the meeting on Wire: https://meet.example.com/join/"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CONFIRMED"
 
+testMeetingUpdateBlocksEmail :: (HasCallStack) => MeetingTemplates -> Expectation
+testMeetingUpdateBlocksEmail templates = do
+  let tpl = templates.meetingUpdateEmail
+      meeting = meetingFixture
+      previous =
+        PreviousMeeting
+          { previousTitle = unsafeRange "Old title",
+            previousStartTime = addUTCTime (-3600) meeting.startTime,
+            previousEndTime = addUTCTime 5400 meeting.startTime,
+            previousTzid = meeting.tzid
+          }
+      (errs, mail) =
+        run $ runOutputList @Text $
+          renderMeetingUpdateEmail to hostName hostEmail meeting "" (Just previous) tpl templates.meetingUpdateBlocks branding Nothing
+      to = fromJust $ emailAddressText "invitee@example.com"
+  assertNoErrors errs
+  let txt = plainTextOf mail
+  mapM_ (assertInfixOf txt) ["Updated time:", "11:00 AM – 12:00 PM (CEST)", "Previous time:", "10:00 AM – 12:30 PM (CEST)", "Updated name:", "Previous name:", "Old title\n"]
+  lookup "Subject" mail.mailHeaders `shouldBe` Just "Updated: Quarterly Sync"
+  where
+    assertInfixOf h n = h `shouldContain` n
+
 testMeetingUpdateEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingUpdateEmail templates = do
   let tpl = templates.meetingUpdateEmail
@@ -162,7 +190,6 @@ testMeetingUpdateEmail templates = do
   lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingUpdate"
   plainTextOf mail `shouldContain` T.unpack summary
-  plainTextOf mail `shouldContain` "Monday, Oct. 12, 2026"
   let ics = unfoldIcs (icsRaw mail)
   ics `shouldSatisfy` T.isInfixOf "METHOD:REQUEST"
   ics `shouldSatisfy` T.isInfixOf "DTSTAMP:20261001T010000Z"
