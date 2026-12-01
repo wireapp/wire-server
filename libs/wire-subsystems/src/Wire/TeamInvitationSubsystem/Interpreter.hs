@@ -261,10 +261,15 @@ createInvitation' tid scimAccount inviteeRole mbInviterUid inviterEmail invReque
     now <- Now.get
     timeout <- teamInvitationTimeout <$> input
     code <- mkInvitationCode
+    let expiresAt = addUTCTime (realToFrac timeout) now
+        -- A paused SCIM request may hold the claim without having written the
+        -- invitation yet. Give it 72 extra hours to resume before cleanup can
+        -- free the email for another request.
+        claimExpiresAt = addUTCTime (72 * 60 * 60) expiresAt
     for_ scimAccount $ \(_, createAccount) -> do
-      reserved <- Store.reserveScimInvitation tid email iid
+      reserved <- Store.reserveScimInvitation tid email iid claimExpiresAt
       unless reserved $ throw ScimInvitationEmailTaken
-      created <- createAccount (addUTCTime (realToFrac timeout) now)
+      created <- createAccount expiresAt
       unless created $ do
         Store.cancelScimInvitation tid email iid
         throw ScimInvitationHandleTaken
