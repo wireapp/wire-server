@@ -1,6 +1,6 @@
 -- This file is part of the Wire Server implementation.
 --
--- Copyright (C) 2025 Wire Swiss GmbH <opensource@wire.com>
+-- Copyright (C) 2026 Wire Swiss GmbH <opensource@wire.com>
 --
 -- This program is free software: you can redistribute it and/or modify it under
 -- the terms of the GNU Affero General Public License as published by the Free
@@ -25,7 +25,6 @@ module Wire.MeetingsSubsystem.Email
   ( MeetingEmailDispatch (..),
     codeURIBase,
     conversationMemberIds,
-    dedup,
     dispatchMeetingEmails,
     mkApiMeeting,
     prepareMeetingEmails,
@@ -68,6 +67,8 @@ import Wire.Licensing.Effect (Licensing, getLicense)
 import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingsStore qualified as Store
 import Wire.ParseException (ParseException)
+import Wire.Sem.Now (Now)
+import Wire.Sem.Now qualified as Now
 import Wire.RpcException
 import Wire.StoredConversation (LocalMember (..), StoredConversation (..), localBotsAndUsers)
 
@@ -158,7 +159,7 @@ meetingHostProfileBestEffort ::
   Store.StoredMeeting ->
   Sem r (Maybe (Text, EmailAddress, Locale))
 meetingHostProfileBestEffort meeting =
-  brigLookupBestEffort "host profile lookup failed" meeting.id (meetingHostProfile meeting) Imports.id
+  brigLookupBestEffort "host profile lookup failed" meeting.id (meetingHostProfile meeting) id
 
 -- | Display name of a user, for attributing an invitation to the member who
 -- added its recipient. 'Nothing' when brig does not know the user or the
@@ -223,10 +224,6 @@ mkApiMeeting domain link hasPw sm =
       API.hasPassword = hasPw
     }
 
--- | Deduplicate recipient addresses, preserving first-occurrence order.
-dedup :: (Ord a) => [a] -> [a]
-dedup = List.nubOrd
-
 -- | Prepare the host identity/locale and the rendered 'API.Meeting' for
 -- meeting emails, along with the deduplicated recipients: the invited
 -- addresses, then the registered conversation members (regular users with a
@@ -271,7 +268,7 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
         False -> pure Nothing
         True -> do
           memberAddrs <- memberEmailAddresses sm candidates
-          let recipients = dedup (invited <> memberAddrs)
+          let recipients = List.nubOrd (invited <> memberAddrs)
           if null recipients
             then pure Nothing
             else do
@@ -295,6 +292,12 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
 -- summary rendered into the update email.
 data MeetingEmailDispatch = DispatchInvitation | DispatchUpdate !Text | DispatchCancel
 
+dispatchPayload :: MeetingEmailDispatch -> (MeetingEmailKind, Maybe Text)
+dispatchPayload = \case
+  DispatchInvitation -> (MeetingEmailInvitation, Nothing)
+  DispatchUpdate summary -> (MeetingEmailUpdate, Just summary)
+  DispatchCancel -> (MeetingEmailCancel, Nothing)
+
 -- | Dispatch the meeting emails as ONE batch RPC to brig, synchronously.
 sendMeetingEmailsPayload ::
   (Member BrigAPIAccess r) =>
@@ -308,23 +311,18 @@ sendMeetingEmailsPayload ::
   MeetingEmailDispatch ->
   Sem r ()
 sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch =
-  BrigAPIAccess.sendMeetingEmails
-    SendMeetingEmails
-      { kind = dispatchKind dispatch,
-        changeSummary = case dispatch of DispatchUpdate summary -> Just summary; _ -> Nothing,
-        meeting = mtg,
-        hostName = hostName,
-        hostEmail = hostEmail,
-        inviterName = mInviter,
-        locale = Just loc,
-        recipients = recipients
-      }
-
-dispatchKind :: MeetingEmailDispatch -> MeetingEmailKind
-dispatchKind = \case
-  DispatchInvitation -> MeetingEmailInvitation
-  DispatchUpdate _ -> MeetingEmailUpdate
-  DispatchCancel -> MeetingEmailCancel
+  let (kind, changeSummary) = dispatchPayload dispatch
+   in BrigAPIAccess.sendMeetingEmails
+        SendMeetingEmails
+          { kind = kind,
+            changeSummary = changeSummary,
+            meeting = mtg,
+            hostName = hostName,
+            hostEmail = hostEmail,
+            inviterName = mInviter,
+            locale = Just loc,
+            recipients = recipients
+          }
 
 -- | Body of a detached meeting-email child. Typed RPC errors ('RpcException',
 -- 'ParseException') and transport IO exceptions (brig entirely down, thrown
@@ -374,8 +372,9 @@ dispatchMeetingEmails ::
   MeetingEmailDispatch ->
   Sem r ()
 dispatchMeetingEmails (hostName, hostEmail, loc, mtg) recipients mInviter dispatch =
-  void . P.async $ meetingEmailChild (qUnqualified mtg.id) (dispatchKind dispatch) $
-    sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch
+  let (kind, _) = dispatchPayload dispatch
+   in void . P.async $ meetingEmailChild (qUnqualified mtg.id) kind $
+        sendMeetingEmailsPayload (hostName, hostEmail, loc, mtg) recipients mInviter dispatch
 
 -- | 'prepareMeetingEmails' followed immediately by 'dispatchMeetingEmails':
 -- the common pairing for lifecycle paths that send emails right away.
@@ -403,46 +402,57 @@ sendMeetingEmailsFor ::
   MeetingEmailDispatch ->
   Sem r ()
 sendMeetingEmailsFor emailsEnabled domain sm invited memberIds callerLocale dispatch =
-  prepareMeetingEmails emailsEnabled domain sm invited memberIds >>= \case
-    Nothing -> pure ()
-    Just ((hn, he, creatorLoc, mtg), recipients) ->
+  prepareMeetingEmails emailsEnabled domain sm invited memberIds
+    >>= mapM_ \((hn, he, creatorLoc, mtg), recipients) ->
       dispatchMeetingEmails (hn, he, fromMaybe creatorLoc callerLocale, mtg) recipients Nothing dispatch
 
 -- | Invitation email to the registered users among the users a member just
 -- added to the meeting conversation, attributed to that member (the creator
 -- when the adder is the creator or brig does not know them). Everything,
--- preparation included, runs in a detached 'Async' child: this is on the
--- MLS commit path, and the brig lookups and code-store read of
--- 'prepareMeetingEmails' must not add to the latency the committer's client
--- waits on. The adder is only looked up once the gates of
--- 'prepareMeetingEmails' have passed.
+-- the team-feature gate and the meeting lookup included, runs in a detached
+-- 'Async' child: this is on the MLS commit path, and nothing email related
+-- may add to the latency the committer's client waits on. The adder is only
+-- looked up once the gates of 'prepareMeetingEmails' have passed.
+--
+-- Callers gate on meeting emails being enabled; this is additionally gated
+-- on the owning team's meetings feature.
 sendMeetingMembersAddedEmailAsync ::
-  ( Member CodeStore r,
+  ( Member Store.MeetingsStore r,
+    Member CodeStore r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
     Member Licensing r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member FeaturesConfigSubsystem r,
+    Member Now r
   ) =>
-  -- | Whether @settings.meetings.emailsEnabled@ is set.
-  Bool ->
+  -- | Domain of the conversation (and of its meetings).
   Domain ->
-  Store.StoredMeeting ->
+  -- | Conversation whose alive meetings each send one email.
+  Qualified ConvId ->
+  -- | Owning team of the conversation.
+  Maybe TeamId ->
   -- | Users added to the conversation.
   [UserId] ->
   -- | The member who committed the add.
   UserId ->
   Sem r ()
-sendMeetingMembersAddedEmailAsync emailsEnabled domain sm addedUsers adder =
-  void . P.async . meetingEmailChild sm.id MeetingEmailInvitation $
-    prepareMeetingEmails emailsEnabled domain sm [] addedUsers >>= \case
-      Nothing -> pure ()
-      Just (ctx, recipients) -> do
-        -- The creator's name is already the fallback, so no lookup is needed
-        -- when the creator added the users.
-        mInviter <-
-          if adder == sm.creator then pure Nothing else userDisplayNameBestEffort sm adder
-        sendMeetingEmailsPayload ctx recipients mInviter DispatchInvitation
+sendMeetingMembersAddedEmailAsync domain qConvId mTeamId addedUsers adder = void . P.async $ do
+  meetingsEnabled <- teamMeetingsEnabled mTeamId
+  when meetingsEnabled $ do
+    now <- Now.get
+    meetings <- Store.listMeetingsByConversation (qUnqualified qConvId) now
+    for_ meetings $ \meeting ->
+      meetingEmailChild meeting.id MeetingEmailInvitation $
+        -- Meeting emails are enabled: the caller gated on it.
+        prepareMeetingEmails True domain meeting [] addedUsers
+          >>= mapM_ \(ctx, recipients) -> do
+            -- The creator's name is already the fallback, so no lookup is
+            -- needed when the creator added the users.
+            mInviter <-
+              if adder == meeting.creator then pure Nothing else userDisplayNameBestEffort meeting adder
+            sendMeetingEmailsPayload ctx recipients mInviter DispatchInvitation
 
 -- | Convert a 'Store.StoredMeeting' to an 'API.Meeting'; performs exactly
 -- one code-store lookup. Fails with 'LinkUnavailable' when the meeting has

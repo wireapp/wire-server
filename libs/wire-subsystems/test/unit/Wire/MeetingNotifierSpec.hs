@@ -18,7 +18,6 @@
 module Wire.MeetingNotifierSpec (spec) where
 
 import Data.Aeson (Result (..), Value (Object), fromJSON)
-import Data.Default (def)
 import Data.Domain (Domain (..))
 import Data.Id
 import Data.Qualified (Qualified (..))
@@ -34,10 +33,9 @@ import Test.Hspec
 import Wire.API.Event.Meeting qualified as MeetingEvent
 import Wire.API.Meeting qualified as API
 import Wire.API.Push.V2 qualified as PushV2
-import Wire.API.Team.Feature (AllTeamFeatures, npProject)
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.CodeStore (CodeStore)
-import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem (GetFeatureForTeam))
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
 import Wire.Licensing.Effect (Licensing)
 import Wire.Licensing.License (fullLicense)
 import Wire.Licensing.Mock (runLicenseMocked)
@@ -188,7 +186,6 @@ runMeetingNotifier ::
        BrigAPIAccess,
        Licensing,
        FeaturesConfigSubsystem,
-       State AllTeamFeatures,
        Async,
        State [Push],
        Embed IO,
@@ -201,8 +198,7 @@ runMeetingNotifier now meetings =
     . embedToFinal @IO
     . execState ([] :: [Push])
     . asyncToIOFinal
-    . evalState (def :: AllTeamFeatures)
-    . featuresConfigSubsystemPure
+    . errorFeaturesConfigSubsystem
     . runLicenseMocked fullLicense
     . errorBrigAPIAccess
     . errorCodeStore
@@ -220,11 +216,10 @@ errorBrigAPIAccess = interpret (\_ -> error "BrigAPIAccess: not implemented in t
 errorCodeStore :: InterpreterFor CodeStore r
 errorCodeStore = interpret (\_ -> error "CodeStore: not implemented in this spec")
 
--- | Every team has the default team features.
-featuresConfigSubsystemPure :: (Member (State AllTeamFeatures) r) => InterpreterFor FeaturesConfigSubsystem r
-featuresConfigSubsystemPure = interpret $ \case
-  GetFeatureForTeam _tid -> gets npProject
-  _ -> error "FeaturesConfigSubsystem: not implemented in this spec"
+-- | Team features are only read on the email path of member-add, which is
+-- disabled in this spec (meeting emails off).
+errorFeaturesConfigSubsystem :: InterpreterFor FeaturesConfigSubsystem r
+errorFeaturesConfigSubsystem = interpret (\_ -> error "FeaturesConfigSubsystem: not implemented in this spec")
 
 interpretMeetingsStore ::
   [Store.StoredMeeting] ->

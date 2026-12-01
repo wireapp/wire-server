@@ -15,8 +15,8 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- | Interpreter for 'MeetingNotifier': pushes and (on member-add) invitation
--- emails for meeting conversations.
+-- | Interpreter for 'MeetingNotifier': pushes for meeting conversations and
+-- (when meeting emails are enabled) invitation emails on member-add.
 module Wire.MeetingNotifier.Interpreter
   ( interpretMeetingNotifier,
   )
@@ -66,34 +66,27 @@ interpretMeetingNotifier ::
   Bool ->
   InterpreterFor MeetingNotifier r
 interpretMeetingNotifier emailsEnabled = interpret $ \case
-  NotifyMeetingMembersAdded qUser qConvId mTeamId users ->
-    notifyMeetingMembersAddedImpl emailsEnabled qUser qConvId mTeamId users
+  NotifyMeetingMembersAdded qUser qConvId mTeamId users -> do
+    notifyMeetingMembersAddedImpl qUser qConvId mTeamId users
+    when emailsEnabled $ emailMeetingMembersAddedImpl qUser qConvId mTeamId users
   NotifyMeetingMembersRemoved qUser qConvId mTeamId users ->
     notifyMeetingMembersRemovedImpl qUser qConvId mTeamId users
   NotifyMeetingEvent lUser conn members qConvId mTeamId meetingType qMeetingId ->
     notifyMeetingEventImpl lUser conn members qConvId mTeamId meetingType qMeetingId
 
--- | Deliver @meeting.member-add@ notifications fire-and-forget via 'pushNotificationAsync' and email an invitation to the registered users added. Resolve each alive meeting for the conversation and notify only the users added by the successful membership commit, logging a warning when no alive meeting is found.
+-- | Deliver @meeting.member-add@ notifications fire-and-forget via 'pushNotificationAsync'. Resolve each alive meeting for the conversation and notify only the users added by the successful membership commit, logging a warning when no alive meeting is found.
 notifyMeetingMembersAddedImpl ::
   ( Member Store.MeetingsStore r,
     Member NotificationSubsystem r,
     Member Now r,
-    Member TinyLog r,
-    Member CodeStore r,
-    Member BrigAPIAccess r,
-    Member Licensing r,
-    Member FeaturesConfigSubsystem r,
-    Member Async r,
-    Member (Final IO) r
+    Member TinyLog r
   ) =>
-  -- | Whether @settings.meetings.emailsEnabled@ is set.
-  Bool ->
   Qualified UserId ->
   Qualified ConvId ->
   Maybe TeamId ->
   [UserId] ->
   Sem r ()
-notifyMeetingMembersAddedImpl emailsEnabled qUser qConvId mTeamId users = do
+notifyMeetingMembersAddedImpl qUser qConvId mTeamId users = do
   now <- Now.get
   meetings <- Store.listMeetingsByConversation (qUnqualified qConvId) now
   when (null meetings) $
@@ -104,11 +97,8 @@ notifyMeetingMembersAddedImpl emailsEnabled qUser qConvId mTeamId users = do
   -- member, so it is structurally absent from `users` and member-add is never
   -- echoed back to them. conn is Nothing: every client connection of each
   -- added user should be notified.
-  -- The team-feature lookup is a synchronous read on the MLS commit path:
-  -- skip it entirely when meeting emails are off (the default).
-  meetingsEnabled <- if emailsEnabled then Email.teamMeetingsEnabled mTeamId else pure False
-  for_ meetings $ \meeting -> do
-    void $ pushNotificationAsync $
+  for_ meetings $ \meeting ->
+    pushNotificationAsync $
       mkMeetingEventPush
         now
         qUser
@@ -118,18 +108,37 @@ notifyMeetingMembersAddedImpl emailsEnabled qUser qConvId mTeamId users = do
         mTeamId
         MeetingEvent.MemberAdd
         (Qualified meeting.id (qDomain qConvId))
-    -- Invitation email to the registered users among the added users,
-    -- attributed to the committer, who is never a recipient: a self-add is
-    -- a join, not an invitation. Gated on the owning team's meetings feature
-    -- like every other email path: a team that disabled meetings must not
-    -- keep mailing invitations with the join link.
-    when (emailsEnabled && meetingsEnabled) $
-      Email.sendMeetingMembersAddedEmailAsync
-        emailsEnabled
-        (qDomain qConvId)
-        meeting
-        (filter (/= qUnqualified qUser) users)
-        (qUnqualified qUser)
+
+-- | Invitation emails for a member-add, one per alive meeting of the
+-- conversation. Only reached when meeting emails are enabled; every lookup
+-- happens in the detached child, see
+-- 'Email.sendMeetingMembersAddedEmailAsync'.
+emailMeetingMembersAddedImpl ::
+  ( Member Store.MeetingsStore r,
+    Member CodeStore r,
+    Member BrigAPIAccess r,
+    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
+    Member Async r,
+    Member (Final IO) r,
+    Member TinyLog r,
+    Member Now r
+  ) =>
+  Qualified UserId ->
+  Qualified ConvId ->
+  Maybe TeamId ->
+  [UserId] ->
+  Sem r ()
+emailMeetingMembersAddedImpl qUser qConvId mTeamId users =
+  -- The committer is never a recipient: a self-add is a join, not an
+  -- invitation (a pure external commit can list the committer among the
+  -- added users).
+  Email.sendMeetingMembersAddedEmailAsync
+    (qDomain qConvId)
+    qConvId
+    mTeamId
+    (filter (/= qUnqualified qUser) users)
+    (qUnqualified qUser)
 
 -- | Deliver @meeting.delete@ notifications fire-and-forget via 'pushNotificationAsync'. Resolve each alive meeting for the conversation and notify only the users removed by the successful membership commit, logging a warning when no alive meeting is found.
 notifyMeetingMembersRemovedImpl ::

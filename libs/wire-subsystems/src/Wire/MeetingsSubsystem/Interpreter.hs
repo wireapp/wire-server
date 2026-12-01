@@ -69,7 +69,8 @@ import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent)
 import Wire.MeetingsStore qualified as Store
 import Wire.MeetingsSubsystem
-import Wire.MeetingsSubsystem.Email (MeetingEmailDispatch (..), codeURIBase, conversationMemberIds, dispatchMeetingEmails, dedup, mkApiMeeting, prepareMeetingEmails, sendMeetingEmailsFor, storedMeetingToMeeting, teamMeetingsEnabled)
+import Wire.MeetingsSubsystem.Email (MeetingEmailDispatch (..))
+import Wire.MeetingsSubsystem.Email qualified as Email
 import Wire.RateLimit (RateLimit, RateLimitKey (RateLimitIp, RateLimitUser))
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
@@ -103,7 +104,7 @@ checkMeetingsEnabled ::
   Maybe TeamId ->
   Sem r ()
 checkMeetingsEnabled maybeTeamId =
-  unlessM (teamMeetingsEnabled maybeTeamId) $
+  unlessM (Email.teamMeetingsEnabled maybeTeamId) $
     throw MeetingsFeatureDisabled
 
 -- | Whether the meeting's owning team (the team of its conversation) has the
@@ -143,7 +144,7 @@ keepOwnerEnabled convs meetings = do
       convTeamOf m = Map.lookup m.conversationId convTeams
   enabledTeams <-
     fmap Map.fromList . for (List.nubOrd (mapMaybe (join . convTeamOf) meetings)) $ \tid ->
-      (tid,) <$> teamMeetingsEnabled (Just tid)
+      (tid,) <$> Email.teamMeetingsEnabled (Just tid)
   let isVisible m = case convTeamOf m of
         Nothing -> False
         Just Nothing -> True
@@ -402,7 +403,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   -- 'LinkUnavailable' before any side effect. Code-store modes that cannot
   -- hold meeting codes (Cassandra-only) fail the request the same way
   -- instead of producing a meeting without a link.
-  base <- codeURIBase (tDomain zUser)
+  base <- Email.codeURIBase (tDomain zUser)
   when (isNothing base) $ throw LinkUnavailable
   mJoinCode <- CodeStore.createMeetingCode mid meetingCodeTimeout mHashedPw
   unless (isJust mJoinCode) $ throw LinkUnavailable
@@ -431,7 +432,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   let qMeetingId = Qualified storedMeeting.id (tDomain zUser)
   notifyMeetingEvent zUser mConn storedConv.localMembers (Qualified storedConv.id_ (tDomain zUser)) conversationTeamId MeetingEvent.Create qMeetingId
 
-  sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting storedMeeting.invitedEmails (conversationMemberIds storedConv) Nothing DispatchInvitation
+  Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting storedMeeting.invitedEmails (Email.conversationMemberIds storedConv) Nothing DispatchInvitation
 
   storedMeetingToMeetingWithConversation (tDomain zUser) zUser storedConv storedMeeting
 
@@ -495,7 +496,7 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
     -- Resolve the link capability (URI config + live code) before committing
     -- any side effect, so a 'LinkUnavailable' at render time cannot follow
     -- the row update and the notification.
-    base <- lift $ codeURIBase (tDomain zUser)
+    base <- lift $ Email.codeURIBase (tDomain zUser)
     mCode <- lift $ CodeStore.getMeetingCode (qUnqualified meetingId)
     when (isNothing base || isNothing mCode) $ lift $ throw LinkUnavailable
     -- The render step below re-reads the code: deliberate, it catches a
@@ -521,7 +522,7 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
             <> ["Recurrence changed" | meeting.recurrence /= updatedMeeting.recurrence]
     unless (null changes) $
       lift $
-        sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (conversationMemberIds conv) Nothing $
+        Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
           DispatchUpdate (T.intercalate "\n" changes)
     lift $ storedMeetingToMeetingWithConversation (tDomain zUser) zUser conv updatedMeeting
 
@@ -635,7 +636,7 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
         -- (the join_url must show the working link), but dispatched only
         -- after the conversation deletion has succeeded — a deletion that
         -- fails its final authorization check must not send cancellations.
-        mCancelEmails <- lift $ prepareMeetingEmails emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (conversationMemberIds conv)
+        mCancelEmails <- lift $ Email.prepareMeetingEmails emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv)
         -- The meeting.delete event must reach clients before the conversation is
         -- deleted, which emits conversation.delete-meeting (WPB-29046). If
         -- authorization is revoked concurrently between the preflight above and
@@ -647,7 +648,7 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
           void $
             ConversationSubsystem.deleteLocalConversation zUser mConn lConvId
         for_ mCancelEmails $ \(ctx, cancelRecipients) ->
-          lift $ dispatchMeetingEmails ctx cancelRecipients Nothing DispatchCancel
+          lift $ Email.dispatchMeetingEmails ctx cancelRecipients Nothing DispatchCancel
       lift $ CodeStore.deleteMeetingCode (qUnqualified meetingId)
       lift $ Store.deleteMeeting (qUnqualified meetingId)
   pure $ isJust result
@@ -691,7 +692,7 @@ refreshMeetingLinkImpl ::
 refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEnabled = do
   maybeTeamId <- TeamSubsystem.internalGetOneUserTeam (tUnqualified zUser)
   checkMeetingsEnabled maybeTeamId
-  base <- codeURIBase (tDomain zUser)
+  base <- Email.codeURIBase (tDomain zUser)
   -- Fail before rotating: replacing the code (and revoking the conversation
   -- guest code) without a configured URI would destroy the old link without
   -- producing a new one.
@@ -718,15 +719,15 @@ refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEna
     -- The meeting.update event already notifies conversation members, so no
     -- separate conversation event is sent.
     lift $ notifyMeetingEvent zUser mConn conv.localMembers (Qualified conv.id_ (tDomain zUser)) maybeTeamId MeetingEvent.Update meetingId
-    -- Invitees are told the join link changed; 'storedMeetingToMeeting' inside
-    -- 'prepareMeetingEmails' reads the code store after the rotation above, so
+    -- Invitees are told the join link changed; 'Email.storedMeetingToMeeting' inside
+    -- 'Email.prepareMeetingEmails' reads the code store after the rotation above, so
     -- the rendered link is the fresh one.
     lift $
-      sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (conversationMemberIds conv) Nothing $
+      Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
         DispatchUpdate "Join link changed"
     pure $
       API.MeetingWithConversation
-        { API.meeting = mkApiMeeting (tDomain zUser) newLink (isJust mHashedPw) meeting,
+        { API.meeting = Email.mkApiMeeting (tDomain zUser) newLink (isJust mHashedPw) meeting,
           API.conversation = conversationView zUser (Just zUser) conv
         }
 
@@ -814,7 +815,7 @@ getMeetingImpl zUser meetingId validityPeriod = runMaybeT $ do
       MaybeT $
         ConversationSubsystem.internalGetLocalMember storedMeeting.conversationId (tUnqualified zUser)
   guard =<< lift (ownerMeetingsEnabled storedMeeting)
-  lift $ storedMeetingToMeeting (tDomain zUser) storedMeeting
+  lift $ Email.storedMeetingToMeeting (tDomain zUser) storedMeeting
 
 -- | Throw the given error unless the deployment's license covers
 -- invitation links (WPB-29643).
@@ -913,7 +914,7 @@ joinMeetingImpl zUser connId domain key presentedValue mPassword validityPeriod 
           -- Fail before mutating: without a configured join-link URI the
           -- joined view cannot be rendered, and the joiner must not be left
           -- in the conversation with a 500.
-          base <- codeURIBase (tDomain zUser)
+          base <- Email.codeURIBase (tDomain zUser)
           when (isNothing base) $ throw LinkUnavailable
           joinMeetingOk meeting
         else pure JoinMeetingInvalidPassword
@@ -980,7 +981,7 @@ getVisibleMeetingConversation ::
   MaybeT (Sem r) StoredConversation
 getVisibleMeetingConversation meetingId meeting = do
   conv <- MaybeT $ getMeetingConversationOrFail meetingId meeting.conversationId
-  guard =<< lift (teamMeetingsEnabled conv.metadata.cnvmTeam)
+  guard =<< lift (Email.teamMeetingsEnabled conv.metadata.cnvmTeam)
   pure conv
 
 -- | One 'CodeStore.getMeetingCodes' query for the whole batch instead of
@@ -1000,7 +1001,7 @@ storedMeetingsToMeetings domain sms = case sms of
   [] -> pure []
   _ -> do
     codes <- CodeStore.getMeetingCodes (map (.id) sms)
-    mBase <- codeURIBase domain
+    mBase <- Email.codeURIBase domain
     case mBase of
       Nothing -> throw LinkUnavailable
       Just base ->
@@ -1008,7 +1009,7 @@ storedMeetingsToMeetings domain sms = case sms of
           case Map.lookup sm.id codes of
             Just (code, mPw) ->
               pure
-                ( mkApiMeeting
+                ( Email.mkApiMeeting
                     domain
                     (API.mkMeetingLink base domain code.codeKey code.codeValue)
                     (isJust mPw)
@@ -1033,7 +1034,7 @@ storedMeetingToMeetingWithConversation ::
   Store.StoredMeeting ->
   Sem r API.MeetingWithConversation
 storedMeetingToMeetingWithConversation domain lUser conv sm = do
-  meeting <- storedMeetingToMeeting domain sm
+  meeting <- Email.storedMeetingToMeeting domain sm
   pure $
     API.MeetingWithConversation
       { API.meeting = meeting,
@@ -1169,9 +1170,9 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       -- no-op for mail. The snapshot is pre-add, which is the correct
       -- baseline for the diff. Registered conversation members are
       -- (re-)invited as well.
-      let newlyAdded = dedup emails \\ storedMeeting.invitedEmails
+      let newlyAdded = List.nubOrd emails \\ storedMeeting.invitedEmails
       unless (null newlyAdded) $
-        lift $ sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded (conversationMemberIds conv) mLocale DispatchInvitation
+        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded (Email.conversationMemberIds conv) mLocale DispatchInvitation
 
   pure $ isJust result
 
@@ -1247,9 +1248,9 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       -- Only newly-added addresses get an invitation; removed addresses get
       -- no email (removal emails are a separate ticket, WPB-27179).
       -- Registered conversation members are (re-)invited as well.
-      let added = dedup emails \\ storedMeeting.invitedEmails
+      let added = List.nubOrd emails \\ storedMeeting.invitedEmails
       unless (null added) $
-        lift $ sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (conversationMemberIds conv) mLocale DispatchInvitation
+        lift $ Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale DispatchInvitation
 
   pure $ isJust result
 
