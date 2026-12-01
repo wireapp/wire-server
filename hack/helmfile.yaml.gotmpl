@@ -106,15 +106,18 @@ repositories:
 releases:
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/fake-aws-s3'
+    chart: 'wire_stable/fake-aws-s3'
+    version: '6.0.0'
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/fake-aws-sns'
+    chart: 'wire_stable/fake-aws-sns'
+    version: '6.0.0'
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/fake-aws-ses'
+    chart: 'wire_stable/fake-aws-ses'
+    version: '6.0.0'
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
@@ -127,15 +130,18 @@ releases:
 
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/fake-aws-s3'
+    chart: 'wire_stable/fake-aws-s3'
+    version: '6.0.0'
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/fake-aws-sns'
+    chart: 'wire_stable/fake-aws-sns'
+    version: '6.0.0'
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/fake-aws-ses'
+    chart: 'wire_stable/fake-aws-ses'
+    version: '6.0.0'
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
@@ -169,7 +175,8 @@ releases:
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: '{{ $chartsDir }}/elasticsearch-ephemeral'
+    chart: 'wire_stable/elasticsearch-ephemeral'
+    version: '6.0.0'
     values:
       - tls:
           enabled: true
@@ -179,7 +186,8 @@ releases:
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: '{{ $chartsDir }}/elasticsearch-ephemeral'
+    chart: 'wire_stable/elasticsearch-ephemeral'
+    version: '6.0.0'
     values:
       - tls:
           enabled: true
@@ -282,14 +290,16 @@ releases:
       - './helm_vars/certs/values.yaml.gotmpl'
 
   - name: k8ssandra-test-cluster
-    chart: '{{ $chartsDir }}/k8ssandra-test-cluster'
+    chart: 'wire_stable/k8ssandra-test-cluster'
+    version: '6.0.0'
     namespace: '{{ .Values.namespace1 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
     condition: useK8ssandraSSL.enabled
 
   - name: k8ssandra-test-cluster
-    chart: '{{ $chartsDir }}/k8ssandra-test-cluster'
+    chart: 'wire_stable/k8ssandra-test-cluster'
+    version: '6.0.0'
     namespace: '{{ .Values.namespace2 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
