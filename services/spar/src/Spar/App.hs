@@ -129,8 +129,7 @@ data Env = Env
     sparCtxHttpGalley :: Bilge.Request,
     sparCtxRequestId :: RequestId,
     sparCtxScimSubsystemConfig :: ScimSubsystemConfig,
-    sparCtxHasqlPool :: HasqlPoolExt.Pool,
-    sparCtxScimStoreBackends :: ScimStoreBackends
+    sparCtxHasqlPool :: HasqlPoolExt.Pool
   }
 
 -- | Get a user by UserRef, no matter what the team.

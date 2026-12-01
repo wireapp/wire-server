@@ -51,6 +51,17 @@ storageLocationString = \case
   MigrationToPostgresql -> "migration-to-postgresql"
   PostgresqlStorage -> "postgresql"
 
+-- | 'Just' an error message when a store without a data migration is set to
+-- 'MigrationToPostgresql' (there is nothing to migrate, so the setting is a
+-- misconfiguration); 'Nothing' otherwise. @key@ names the setting as written in
+-- the config, e.g. @"galley.yaml: postgresMigration.teamStore"@.
+migrationToPostgresqlUnsupported :: Text -> StorageLocation -> Maybe String
+migrationToPostgresqlUnsupported key = \case
+  MigrationToPostgresql ->
+    Just . Text.unpack $
+      key <> ": migration-to-postgresql is not supported (no data migration exists); use cassandra or postgresql"
+  _ -> Nothing
+
 data PostgresMigrationOpts = PostgresMigrationOpts
   { conversation :: StorageLocation,
     conversationCodes :: StorageLocation,

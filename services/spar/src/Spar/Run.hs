@@ -89,7 +89,7 @@ runServer sparCtxOpts = do
 
 mkApp :: Opts -> IO (Application, Env)
 mkApp sparCtxOpts = do
-  sparCtxScimStoreBackends <- resolveScimStoreBackendsOrThrow sparCtxOpts.postgresMigration
+  validateScimStoresOrThrow sparCtxOpts.postgresMigration
   let logLevel = saml sparCtxOpts ^. SAML.cfgLogLevel
   sparCtxLogger <- Log.mkLogger logLevel (logNetStrings sparCtxOpts) (logFormat sparCtxOpts)
   sparCtxCas <- initCassandra sparCtxOpts sparCtxLogger

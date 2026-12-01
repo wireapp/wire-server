@@ -66,6 +66,7 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -135,14 +136,16 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx =
-  let scimTokenStoreInterpreter =
-        case ctx.sparCtxScimStoreBackends.tokens of
-          ScimStoreCassandra -> scimTokenStoreToCassandra
-          ScimStorePostgres -> interpretScimTokenStoreToPostgres
-      scimExternalIdsStoreInterpreter =
-        case ctx.sparCtxScimStoreBackends.externalIds of
-          ScimStoreCassandra -> scimExternalIdStoreToCassandra
-          ScimStorePostgres -> interpretScimExternalIdStoreToPostgres
+  let scimTokenStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimTokens of
+        CassandraStorage -> scimTokenStoreToCassandra
+        -- Unreachable: 'validateScimStores' rejects this at startup.
+        MigrationToPostgresql -> interpretScimTokenStoreToPostgres
+        PostgresqlStorage -> interpretScimTokenStoreToPostgres
+      scimExternalIdsStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
+        CassandraStorage -> scimExternalIdStoreToCassandra
+        -- Unreachable: 'validateScimStores' rejects this at startup.
+        MigrationToPostgresql -> interpretScimExternalIdStoreToPostgres
+        PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
    in runFinal
         . embedToFinal @IO
         . nowToIO
