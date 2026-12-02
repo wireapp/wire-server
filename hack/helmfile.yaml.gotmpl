@@ -107,48 +107,48 @@ releases:
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/fake-aws-s3'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/fake-aws-sns'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/fake-aws-ses'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/fake-aws-sqs'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/fake-aws-sqs/values.yaml'
 
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/fake-aws-s3'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/fake-aws-sns'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/fake-aws-ses'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/fake-aws-sqs'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/fake-aws-sqs/values.yaml'
 
@@ -161,7 +161,7 @@ releases:
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -171,12 +171,12 @@ releases:
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/cassandra-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/elasticsearch-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - tls:
           enabled: true
@@ -187,7 +187,7 @@ releases:
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/elasticsearch-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - tls:
           enabled: true
@@ -198,7 +198,7 @@ releases:
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -208,7 +208,7 @@ releases:
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/cassandra-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
 
   - name: "postgresql"
     namespace: "{{ .Values.namespace1 }}"
@@ -270,7 +270,7 @@ releases:
   - name: redis-ephemeral-2
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - redis-ephemeral:
           image:
@@ -291,7 +291,7 @@ releases:
 
   - name: k8ssandra-test-cluster
     chart: 'wire_stable/k8ssandra-test-cluster'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     namespace: '{{ .Values.namespace1 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
@@ -299,7 +299,7 @@ releases:
 
   - name: k8ssandra-test-cluster
     chart: 'wire_stable/k8ssandra-test-cluster'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     namespace: '{{ .Values.namespace2 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
@@ -343,7 +343,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/nginx-ingress-services'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -357,7 +357,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/wire-ingress'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:
@@ -371,7 +371,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/nginx-ingress-services'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -385,7 +385,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/wire-ingress'
-    version: '6.0.0'
+    version: '6.0.0-alpha.1'
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:

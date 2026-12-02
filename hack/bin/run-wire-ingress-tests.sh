@@ -29,7 +29,7 @@ trap 'exit 143' TERM
 # Pull once per run and share the chart and its fixtures with the profile workers.
 if [[ -z "${WIRE_INGRESS_TEST_CHART_DIR:-}" ]]; then
     chart_tmp=$(mktemp -d)
-    helm pull oci://quay.io/wire/charts/stable/wire-ingress --version 6.0.0 --untar --untardir "$chart_tmp"
+    helm pull oci://quay.io/wire/charts/stable/wire-ingress --version 6.0.0-alpha.1 --untar --untardir "$chart_tmp"
     export WIRE_INGRESS_TEST_CHART_DIR="$chart_tmp/wire-ingress"
 fi
 chart="$WIRE_INGRESS_TEST_CHART_DIR"
