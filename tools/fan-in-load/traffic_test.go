@@ -78,7 +78,7 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if kind != websocket.MessageBinary || string(ack) != `{"type":"ack","delivery_tag":17,"multiple":false}` {
+				if kind != websocket.MessageBinary || string(ack) != `{"type":"ack","delivery_tag":17}` {
 					return fmt.Errorf("incorrect acknowledgement: %s", ack)
 				}
 				acks <- event.NotificationID
@@ -169,14 +169,14 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 		}
 	}
 	stop, done := start("online")
-	online := publish(ctx, m, 0, false, "", api, api)
+	online := publish(ctx, m, 0, publishOptions{}, "", api, api)
 	if online.Type != "publish" {
 		t.Fatal(online.Error)
 	}
 	waitAcks(online.Event)
 	stopWorkers(stop, done)
 
-	offline := publish(ctx, m, 0, true, "", api, api)
+	offline := publish(ctx, m, 0, publishOptions{Offline: true}, "", api, api)
 	if offline.Type != "publish" {
 		t.Fatal(offline.Error)
 	}
@@ -216,16 +216,13 @@ func TestOnlineAndOfflineDelivery(t *testing.T) {
 	}
 }
 
-func TestAckFlush(t *testing.T) {
+func TestSingleTagACK(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		bursts     [][]int // ACK sizes expected after each burst of events.
-		wait       time.Duration
-		multiple   bool
 		ackDelayMS int64
 	}{
-		{name: "batch size", bursts: [][]int{{maxAckBatchSize}}, wait: time.Hour, multiple: true},
-		{name: "deadline", bursts: [][]int{{1}, {1}}, wait: maxAckBatchWait, multiple: true},
+		{name: "immediate single ACKs", bursts: [][]int{{1, 1}}},
 		{name: "delayed single ACKs", bursts: [][]int{{1, 1}}, ackDelayMS: 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +256,7 @@ func TestAckFlush(t *testing.T) {
 								return err
 							}
 							if kind != websocket.MessageBinary ||
-								string(ack) != fmt.Sprintf(`{"type":"ack","delivery_tag":%d,"multiple":%t}`, acknowledged, tc.multiple) {
+								string(ack) != fmt.Sprintf(`{"type":"ack","delivery_tag":%d}`, acknowledged) {
 								return fmt.Errorf("unexpected ACK: %s", ack)
 							}
 						}
@@ -290,8 +287,8 @@ func TestAckFlush(t *testing.T) {
 					receivedEvents = append(receivedEvents, r.At)
 				}
 			}
-			task := workerTask{RunID: "fixture", AckMultiple: tc.multiple, AckDelayMS: tc.ackDelayMS}
-			err = readSocket(ctx, conn, task, 0, time.Now(), log, tc.wait, func() {})
+			task := workerTask{RunID: "fixture", AckDelayMS: tc.ackDelayMS}
+			err = readSocket(ctx, conn, task, 0, time.Now(), log, func() {})
 			if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 				t.Fatalf("expected normal peer shutdown, got %v", err)
 			}

@@ -235,7 +235,8 @@ func buildReport(ctx context.Context, m manifest, producerPaths, consumerPaths [
 			case "consumer_device":
 				return nil
 			case "ack":
-				if row.AckEvents < 1 || row.AckEvents > maxAckBatchSize {
+				// Prior load runs could record up to 32 events in one frame.
+				if row.AckEvents < 1 || row.AckEvents > 32 {
 					return errors.New("invalid ACK event count in consumer journal")
 				}
 				shard.AckFrames++

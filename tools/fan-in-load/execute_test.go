@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 			defer cancel()
 
 			ready := make(chan struct{})
+			var readyOnce sync.Once
 			pending := make(chan push, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -56,7 +58,7 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 						return
 					}
 					defer conn.CloseNow()
-					close(ready)
+					readyOnce.Do(func() { close(ready) })
 					if err := conn.Write(ctx, websocket.MessageBinary, []byte(`{"type":"synchronization"}`)); err != nil {
 						t.Error(err)
 						return
@@ -82,7 +84,7 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 							t.Error(err)
 							return
 						}
-						if _, ack, err := conn.Read(ctx); err != nil || string(ack) != `{"type":"ack","delivery_tag":1,"multiple":false}` {
+						if _, ack, err := conn.Read(ctx); err != nil || string(ack) != `{"type":"ack","delivery_tag":1}` {
 							t.Errorf("missing acknowledgement: %s (%v)", ack, err)
 							return
 						}
@@ -107,9 +109,26 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 				Online: publishOptions{Events: 1, Rate: 100, Lanes: 1},
 			}
 			wantDeliveries := 1
+			metrics := map[string]string{
+				"cannon.before.prom": "wire_cannon_fan_in_test 1\n",
+				"cannon.after.prom":  "wire_cannon_fan_in_test 1\n",
+			}
 			if idle {
+				second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/i/metrics" {
+						_, _ = w.Write([]byte("wire_cannon_fan_in_test 2\n"))
+						return
+					}
+					server.Config.Handler.ServeHTTP(w, r)
+				}))
+				defer second.Close()
+				m.Shards = 2
+				m.Devices = append(m.Devices, device{"second-user", "2"})
+				run.WorkerCannon = []string{server.URL, second.URL}
 				run.Online = publishOptions{IdleSeconds: 1}
 				wantDeliveries = 0
+				metrics["cannon-1.before.prom"] = "wire_cannon_fan_in_test 2\n"
+				metrics["cannon-1.after.prom"] = "wire_cannon_fan_in_test 2\n"
 			}
 			if err := writeRunManifests(dir, run, m); err != nil {
 				t.Fatal(err)
@@ -125,9 +144,9 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 			if report.Expected != wantDeliveries || (report.IdleSeconds == 1) != idle || (report.Missing == 1) != dropDelivery || report.Duplicate != 0 {
 				t.Fatalf("unexpected report: %+v", report)
 			}
-			for _, name := range []string{"cannon.before.prom", "cannon.after.prom"} {
+			for name, want := range metrics {
 				data, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil || string(data) != "wire_cannon_fan_in_test 1\n" {
+				if err != nil || string(data) != want {
 					t.Fatalf("missing %s: %q %v", name, data, err)
 				}
 			}

@@ -79,7 +79,7 @@ func TestSetupPopulatesSharedManifest(t *testing.T) {
 	if err := readJSON(filepath.Join(runDirectory, "online-worker-0.json"), &worker); err != nil {
 		t.Fatal(err)
 	}
-	if worker.Worker == nil || worker.Worker.AckDelayMS != 10 || worker.Worker.AckMultiple {
+	if worker.Worker == nil || worker.Worker.AckDelayMS != 10 {
 		t.Fatalf("expected a worker with delayed single ACKs: %+v", worker.Worker)
 	}
 	var report roleManifest

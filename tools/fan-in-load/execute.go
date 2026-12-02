@@ -76,13 +76,34 @@ func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeou
 		}
 	}
 
-	cannon := phases[0].producer.Producer.Cannon
+	cannons := []string{phases[0].producer.Producer.Cannon}
+	seenCannons := map[string]bool{cannons[0]: true}
+	for _, phase := range phases {
+		for _, worker := range phase.workers {
+			origin := worker.Worker.Cannon
+			if !seenCannons[origin] {
+				cannons = append(cannons, origin)
+				seenCannons[origin] = true
+			}
+		}
+	}
+	saveAllMetrics := func(ctx context.Context, when string) error {
+		var result error
+		for i, origin := range cannons {
+			prefix := "cannon"
+			if i > 0 {
+				prefix = fmt.Sprintf("cannon-%d", i)
+			}
+			result = errors.Join(result, saveMetrics(ctx, origin, filepath.Join(directory, prefix+"."+when+".prom")))
+		}
+		return result
+	}
 	var runErr, metricsErr error
 	for i, phase := range phases {
 		before := func() {}
 		if i == 0 {
 			before = func() {
-				metricsErr = saveMetrics(ctx, cannon, filepath.Join(directory, "cannon.before.prom"))
+				metricsErr = saveAllMetrics(ctx, "before")
 			}
 		}
 		if err := executePhase(ctx, directory, m, phase, readyTimeout, drainTimeout, before); err != nil {
@@ -94,7 +115,7 @@ func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeou
 	// Preserve diagnostics even when the workload timed out or failed.
 	captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	afterErr := saveMetrics(captureCtx, cannon, filepath.Join(directory, "cannon.after.prom"))
+	afterErr := saveAllMetrics(captureCtx, "after")
 	reportErr := runReportTask(context.WithoutCancel(ctx), m, *report.Report, directory, filepath.Join(directory, report.Output))
 	return errors.Join(runErr, metricsErr, afterErr, reportErr)
 }

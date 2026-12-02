@@ -8,6 +8,12 @@ if [[ $# != 1 || -z ${RUN_DIR:-} ]]; then
     exit 2
 fi
 source_path=$1
+wakeups=${FAN_IN_AUTOMATIC_WAKEUPS:-}
+cannon_count=${CANNON_REPLICAS:-1}
+if [[ -n $wakeups && $wakeups != true && $wakeups != false ]]; then
+    echo 'FAN_IN_AUTOMATIC_WAKEUPS must be true or false.' >&2
+    exit 2
+fi
 run_name=$(basename -- "$RUN_DIR")
 if [[ ! $run_name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || ${#run_name} -gt 50 ]]; then
     echo 'RUN_DIR must end in a Kubernetes-compatible name of at most 50 characters.' >&2
@@ -40,7 +46,6 @@ export KUBECONFIG
 context=${KUBE_CONTEXT:-backend-integration-tests}
 namespace=${KUBE_NAMESPACE:-fan-in-wpb-26311}
 pod="fan-in-load-$run_name"
-cannon_url=http://cannon-0.cannon:8080
 gundeck_url=http://gundeck:8080
 brig_url=http://brig:8080
 
@@ -48,8 +53,46 @@ kube() {
     kubectl --context "$context" -n "$namespace" "$@"
 }
 
+cannon_prefix() {
+    if [[ $1 == 0 ]]; then echo cannon; else echo "cannon-$1"; fi
+}
+
+download_results() {
+    local archive=$1 size block=65536 offset expected part attempt
+    part="$archive.part"
+    size=$(kube exec "$pod" -- sh -c 'tar -czf /work/collection.tar.gz -C /work/results . && wc -c </work/collection.tar.gz') || return 1
+    read -r size <<< "$size"
+    [[ $size =~ ^[1-9][0-9]*$ ]] || return 1
+
+    if kube exec "$pod" -- cat /work/collection.tar.gz > "$archive" &&
+        [[ $(wc -c < "$archive") -eq $size ]]; then
+        return 0
+    fi
+
+    echo "Archive transfer was interrupted. Downloading in chunks." >&2
+    : > "$archive"
+    for ((offset = 0; offset * block < size; offset++)); do
+        expected=$((size - offset * block))
+        if (( expected > block )); then
+            expected=$block
+        fi
+        for attempt in 1 2 3; do
+            if kube exec "$pod" -- dd if=/work/collection.tar.gz "bs=$block" "skip=$offset" count=1 status=none > "$part" &&
+                [[ $(wc -c < "$part") -eq $expected ]]; then
+                cat "$part" >> "$archive" || return 1
+                break
+            fi
+            if (( attempt == 3 )); then
+                echo "Could not download archive chunk $((offset + 1))." >&2
+                return 1
+            fi
+            sleep 1
+        done
+    done
+}
+
 cannon_status() {
-    kube get pod cannon-0 -o json --request-timeout=20s |
+    kube get pod "$1" -o json --request-timeout=20s |
         jq '{captured_at: (now | todate), uid: .metadata.uid, resources: [
             .spec.containers[] | select(.name == "cannon") | .resources
         ], containers: [
@@ -59,8 +102,8 @@ cannon_status() {
 }
 
 sample_cannon_cpu() {
-    local output=$1
-    kube get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/$namespace/pods/cannon-0" --request-timeout=5s |
+    local cannon_pod=$1 output=$2
+    kube get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/$namespace/pods/$cannon_pod" --request-timeout=5s |
         jq -ce '
             . as $sample |
             .containers[]? | select(.name == "cannon") |
@@ -78,6 +121,14 @@ sample_cannon_cpu() {
         ' >> "$output"
 }
 
+sample_all_cannons() {
+    local i prefix
+    for ((i = 0; i < cannon_count; i++)); do
+        prefix="$stage/$(cannon_prefix "$i")"
+        sample_cannon_cpu "cannon-$i" "$prefix.cpu.jsonl" 2>>"$prefix.cpu.stderr" || true
+    done
+}
+
 snapshot_time() {
     local epoch
     [[ -f $1 ]] || return 1
@@ -86,9 +137,9 @@ snapshot_time() {
 }
 
 cannon_logs() {
-    local from=$1 to=$2 output=$3
-    shift 3
-    kube logs pod/cannon-0 -c cannon --timestamps --since-time="$from" --request-timeout=20s "$@" \
+    local cannon_pod=$1 from=$2 to=$3 output=$4
+    shift 4
+    kube logs "pod/$cannon_pod" -c cannon --timestamps --since-time="$from" --request-timeout=20s "$@" \
         2>>"$output.stderr" |
         awk -v start="${from%Z}" -v end="${to%Z}" '
             { stamp = substr($1, 1, 19) }
@@ -97,27 +148,27 @@ cannon_logs() {
 }
 
 collect_cannon_diagnostics() {
-    local dir=$1 from to source=metrics
+    local cannon_pod=$1 prefix=$2 from to source=metrics
     local before='{}' after='{}'
     local before_prom=/dev/null after_prom=/dev/null
     local log_ok=false previous_ok=false restart_delta=0
 
-    if [[ -s $dir/cannon.before.json ]]; then
-        before=$(jq -c . "$dir/cannon.before.json") || return 1
+    if [[ -s $prefix.before.json ]]; then
+        before=$(jq -c . "$prefix.before.json") || return 1
     fi
-    if [[ -s $dir/cannon.after.json ]]; then
-        after=$(jq -c . "$dir/cannon.after.json") || return 1
+    if [[ -s $prefix.after.json ]]; then
+        after=$(jq -c . "$prefix.after.json") || return 1
     fi
-    [[ ! -s $dir/cannon.before.prom ]] || before_prom="$dir/cannon.before.prom"
-    [[ ! -s $dir/cannon.after.prom ]] || after_prom="$dir/cannon.after.prom"
-    if ! from=$(snapshot_time "$dir/cannon.before.prom") || ! to=$(snapshot_time "$dir/cannon.after.prom"); then
+    [[ ! -s $prefix.before.prom ]] || before_prom="$prefix.before.prom"
+    [[ ! -s $prefix.after.prom ]] || after_prom="$prefix.after.prom"
+    if ! from=$(snapshot_time "$prefix.before.prom") || ! to=$(snapshot_time "$prefix.after.prom"); then
         source=pod_status
         from=$(jq -r '.captured_at // empty' <<<"$before") || return 1
         to=$(jq -r '.captured_at // empty' <<<"$after") || return 1
     fi
 
     if [[ -n $from && -n $to && $from < $to ]]; then
-        if cannon_logs "$from" "$to" "$dir/cannon.log"; then
+        if cannon_logs "$cannon_pod" "$from" "$to" "$prefix.log"; then
             log_ok=true
         fi
         restart_delta=$(jq -nr --argjson before "$before" --argjson after "$after" '
@@ -126,23 +177,23 @@ collect_cannon_diagnostics() {
             else 0 end
         ') || return 1
         if (( restart_delta > 0 )); then
-            if cannon_logs "$from" "$to" "$dir/cannon.previous.log" --previous; then
+            if cannon_logs "$cannon_pod" "$from" "$to" "$prefix.previous.log" --previous; then
                 previous_ok=true
             fi
         fi
     fi
 
     local current=/dev/null previous=/dev/null
-    [[ $log_ok != true ]] || current="$dir/cannon.log"
-    [[ $previous_ok != true ]] || previous="$dir/cannon.previous.log"
+    [[ $log_ok != true ]] || current="$prefix.log"
+    [[ $previous_ok != true ]] || previous="$prefix.previous.log"
     jq -n -f "$tools_dir/cannon-diagnostics.jq" \
         --argjson before "$before" --argjson after "$after" \
         --arg from "$from" --arg to "$to" --arg source "$source" \
         --argjson log_ok "$log_ok" --argjson previous_ok "$previous_ok" \
         --rawfile before_prom "$before_prom" --rawfile after_prom "$after_prom" \
         --rawfile current "$current" --rawfile previous "$previous" \
-        --slurpfile cpu_samples "$dir/cannon.cpu.jsonl" \
-        > "$dir/cannon.diagnostics.json"
+        --slurpfile cpu_samples "$prefix.cpu.jsonl" \
+        > "$prefix.diagnostics.json"
 }
 
 parent=$(dirname -- "$RUN_DIR")
@@ -152,26 +203,53 @@ RUN_DIR="$parent/$run_name"
 stage=$(mktemp -d "$parent/.fan-in-load.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
+if [[ $source_path == --collect ]]; then
+    cannon_count=$(kube exec "$pod" -- sh -c 'if [ -f /work/input/cannon-count ]; then cat /work/input/cannon-count; else echo 1; fi')
+fi
+if [[ ! $cannon_count =~ ^[1-9][0-9]?$ ]]; then
+    echo 'CANNON_REPLICAS must be an integer from 1 to 99.' >&2
+    exit 2
+fi
+
 if [[ $source_path != --collect ]]; then
     mkdir "$stage/input"
+    cannon_urls=$(jq -cn --argjson count "$cannon_count" '[range($count) | "http://cannon-\(.).cannon:8080"]')
     if [[ -d $source_path ]]; then
+        shards=$(jq -er '.topology.shards' "$source_path/report.manifest.json")
         for manifest in "$source_path"/*-producer.json "$source_path"/*-worker-*.json "$source_path/report.manifest.json"; do
-            jq -e --arg cannon "$cannon_url" --arg gundeck "$gundeck_url" '
-                if .role == "worker" then .worker.cannon = $cannon
+            jq -e --argjson cannons "$cannon_urls" --arg gundeck "$gundeck_url" --arg wakeups "$wakeups" '
+                if .role == "worker" then .worker.cannon = $cannons[.worker.shard % ($cannons | length)]
                 elif .role == "producer" then
                   .producer.gundeck = $gundeck |
-                  if .producer.offline then . else .producer.cannon = $cannon end
+                  if .producer.offline then . else
+                    .producer.cannon = $cannons[0] |
+                    if $wakeups == "" then . else .producer.options.automatic_wakeups = ($wakeups == "true") end
+                  end
                 elif .role == "report" then . else error("invalid role") end
             ' "$manifest" > "$stage/input/${manifest##*/}"
         done
+        effective_wakeups=$(jq -r '.producer.options.automatic_wakeups // false' "$stage/input/online-producer.json")
     else
-        jq -e --arg cannon "$cannon_url" --arg gundeck "$gundeck_url" --arg brig "$brig_url" '
+        shards=$(jq -er '.shards' "$source_path")
+        jq -e --argjson cannons "$cannon_urls" --arg gundeck "$gundeck_url" --arg brig "$brig_url" --arg wakeups "$wakeups" '
             if (.run | type) != "object" then error("scenario needs a run section") else
-              .run.brig = $brig | .run.gundeck = $gundeck | .run.cannon = $cannon |
-              del(.run.worker_cannon, .run.directory)
+              .run.brig = $brig | .run.gundeck = $gundeck | .run.cannon = $cannons[0] |
+              .shards as $shards | .run.worker_cannon = [range($shards) | $cannons[. % ($cannons | length)]] |
+              if $wakeups == "" then . else .run.online.automatic_wakeups = ($wakeups == "true") end |
+              del(.run.directory)
             end
         ' "$source_path" > "$stage/input/scenario.json"
+        effective_wakeups=$(jq -r '.run.online.automatic_wakeups // false' "$stage/input/scenario.json")
     fi
+    if [[ ! $shards =~ ^[1-9][0-9]*$ ]] || (( shards < cannon_count )); then
+        echo 'The workload needs at least one driver shard per Cannon replica.' >&2
+        exit 2
+    fi
+    if (( cannon_count > 1 )) && [[ $effective_wakeups != true ]]; then
+        echo 'Set FAN_IN_AUTOMATIC_WAKEUPS=true for a run with multiple Cannon pods.' >&2
+        exit 2
+    fi
+    printf '%s\n' "$cannon_count" > "$stage/input/cannon-count"
     go_bin=$repo_dir/.env/bin/go
     [[ -x $go_bin ]] || go_bin=go
     (
@@ -194,7 +272,11 @@ fi
 exec input/fan-in-load execute
 RUNNER
 
-    cannon_status > "$stage/input/cannon.before.json"
+    for ((i = 0; i < cannon_count; i++)); do
+        prefix=$(cannon_prefix "$i")
+        kube wait --for=condition=Ready "pod/cannon-$i" --timeout=30s
+        cannon_status "cannon-$i" > "$stage/input/$prefix.before.json"
+    done
     echo "Creating driver pod $pod. Resume collection with RUN_DIR=$RUN_DIR ./run-in-cluster --collect." >&2
     kube create -f - <<POD
 apiVersion: v1
@@ -236,7 +318,7 @@ spec:
           /bin/sh /work/input/runner.sh > /work/runner.log 2>&1
           result=\$?
           mkdir -p /work/results
-          cp /work/input/cannon.before.json /work/results/
+          cp /work/input/cannon*.before.json /work/input/cannon-count /work/results/
           mv /work/runner.log /work/results/runner.log
           printf '%s\n' "\$result" > /work/exit.tmp
           mv /work/exit.tmp /work/exit
@@ -252,8 +334,9 @@ POD
 fi
 
 last_progress=
-cpu_samples="$stage/cannon.cpu.jsonl"
-: > "$cpu_samples"
+for ((i = 0; i < cannon_count; i++)); do
+    : > "$stage/$(cannon_prefix "$i").cpu.jsonl"
+done
 next_cpu_sample=$SECONDS
 while :; do
     # The script inside single quotes runs in the driver pod.
@@ -264,7 +347,7 @@ while :; do
         else echo "waiting for workload"; fi')
     if [[ $update =~ ^exit=([0-9]+)$ ]]; then
         result=${BASH_REMATCH[1]}
-        sample_cannon_cpu "$cpu_samples" 2>>"$stage/cannon.cpu.stderr" || true
+        sample_all_cannons
         break
     fi
     if [[ $update != "$last_progress" ]]; then
@@ -272,25 +355,33 @@ while :; do
         last_progress=$update
     fi
     if (( SECONDS >= next_cpu_sample )); then
-        sample_cannon_cpu "$cpu_samples" 2>>"$stage/cannon.cpu.stderr" || true
+        sample_all_cannons
         next_cpu_sample=$((SECONDS + 15))
     fi
     sleep 5
 done
 
 mkdir "$stage/collected"
-kube exec "$pod" -- tar -cf - -C /work/results . | tar -xf - -C "$stage/collected"
-mv -- "$cpu_samples" "$stage/collected/"
-if [[ -s $stage/cannon.cpu.stderr ]]; then
-    mv -- "$stage/cannon.cpu.stderr" "$stage/collected/"
+if ! download_results "$stage/results.tar.gz" ||
+    ! tar -xzf "$stage/results.tar.gz" -C "$stage/collected"; then
+    echo "Results transfer failed. Retry with RUN_DIR=$RUN_DIR ./run-in-cluster --collect." >&2
+    exit 1
 fi
-if ! cannon_status > "$stage/collected/cannon.after.json"; then
-    rm -f "$stage/collected/cannon.after.json"
-    echo "Cannon status at collection was unavailable." >&2
-fi
-if ! collect_cannon_diagnostics "$stage/collected"; then
-    echo "Cannon diagnostics could not be summarized. The raw results will still be collected." >&2
-fi
+for ((i = 0; i < cannon_count; i++)); do
+    prefix=$(cannon_prefix "$i")
+    output="$stage/collected/$prefix"
+    mv -- "$stage/$prefix.cpu.jsonl" "$stage/collected/"
+    if [[ -s $stage/$prefix.cpu.stderr ]]; then
+        mv -- "$stage/$prefix.cpu.stderr" "$stage/collected/"
+    fi
+    if ! cannon_status "cannon-$i" > "$output.after.json"; then
+        rm -f "$output.after.json"
+        echo "Status of cannon-$i at collection was unavailable." >&2
+    fi
+    if ! collect_cannon_diagnostics "cannon-$i" "$output"; then
+        echo "Could not summarize diagnostics for cannon-$i. The raw results will still be collected." >&2
+    fi
+done
 printf '%s\n' "$result" > "$stage/collected/exit-code"
 if [[ -e $RUN_DIR || -L $RUN_DIR ]]; then
     echo "Results now exist at $RUN_DIR. Leaving pod $pod available for collection." >&2

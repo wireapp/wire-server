@@ -57,16 +57,11 @@ Cannon address, and journal filename. If workers use different Cannon
 addresses, set `run.worker_cannon` to one URL per shard. Use the same number
 of entries as `shards`.
 
-Set `run.ack_multiple` in the scenario to copy the setting to every worker
-manifest, including catch-up workers. To reuse existing fixtures for an A/B
-run, set `worker.ack_multiple` to `true` in each worker manifest for the
-cumulative run. Omit the field or set it to `false` for one ACK per event.
-In cumulative mode, each connection flushes up to 32 events per ACK after
-at most 10 ms of batching, or earlier at synchronization or graceful
-worker shutdown. The report includes `ack_frames_sent` and `events_acked` from
-successful client writes so you can compare the achieved batch sizes.
+The driver sends one single-tag ACK per event. Cannon treats each ACK as
+cumulative within that event's stream. The report includes `ack_frames_sent`
+and `events_acked` from successful client writes.
 
-With single ACKs, set `worker.ack_delay_ms` to compare immediate ACKs
+Set `worker.ack_delay_ms` to compare immediate ACKs
 with a fixed delay after each event is received. Omit it or set it to `0`
 for immediate ACKs. Set `run.ack_delay_ms` in a scenario to copy the delay
 to all worker manifests when provisioning fixtures.
@@ -224,6 +219,20 @@ The wrapper copies those manifests and gives the new attempt its own run ID.
 ```sh
 RUN_DIR=larger-in-cluster-retry ./run-in-cluster results/larger-in-cluster
 ```
+
+To compare two Cannon pods under the same workload, scale the Cannon StatefulSet
+to two ready replicas and replay the manifests with the wake-up worker enabled.
+The runner assigns shards to `cannon-0` and `cannon-1` in turn. Use at least two
+shards and keep the number of wake-up workers fixed for the comparison.
+
+```sh
+RUN_DIR=larger-two-cannons CANNON_REPLICAS=2 FAN_IN_AUTOMATIC_WAKEUPS=true \
+  ./run-in-cluster results/larger-in-cluster
+```
+
+In this mode the driver leaves wake-ups to the background worker and saves
+diagnostics for both pods as `cannon.diagnostics.json` and
+`cannon-1.diagnostics.json`.
 
 The wrapper collects the worker and producer journals, report when available,
 runner log, exit code, Cannon metrics, and Cannon pod status before and after

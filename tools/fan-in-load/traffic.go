@@ -115,6 +115,7 @@ type publishOptions struct {
 	HotConversations int    `json:"hot_conversations"`
 	HotPercent       int    `json:"hot_percent"`
 	Seed             uint64 `json:"seed"`
+	AutomaticWakeups bool   `json:"automatic_wakeups,omitempty"`
 	Offline          bool   `json:"-"`
 }
 
@@ -133,6 +134,7 @@ func produceCommand(flags *flag.FlagSet) func(context.Context) error {
 	flags.IntVar(&options.HotPercent, "hot-percent", 50, "percentage of conversation traffic sent to hot conversations")
 	flags.Uint64Var(&options.Seed, "seed", 0, "traffic seed combined with the fixture seed")
 	flags.BoolVar(&options.Offline, "offline", false, "store events without sending a Cannon wake-up")
+	flags.BoolVar(&options.AutomaticWakeups, "automatic-wakeups", false, "leave Cannon wake-ups to the background worker")
 	return func(ctx context.Context) error {
 		m, err := loadManifest(*manifestPath)
 		if err != nil {
@@ -188,7 +190,7 @@ func runProducer(ctx context.Context, m manifest, options publishOptions, gundec
 		return fmt.Errorf("-gundeck: %w", err)
 	}
 	var cannon api
-	if !options.Offline {
+	if !options.Offline && !options.AutomaticWakeups {
 		cannon, err = newAPI(cannonURL)
 		if err != nil {
 			return fmt.Errorf("-cannon: %w", err)
@@ -231,9 +233,9 @@ func (s stream) target() target {
 	return target{"FanInTargetEpoch", []any{s.ID, 1}}
 }
 
-func publish(ctx context.Context, m manifest, streamIndex int, offline bool, padding string, gundeck, cannon api) record {
+func publish(ctx context.Context, m manifest, streamIndex int, options publishOptions, padding string, gundeck, cannon api) record {
 	s := m.Streams[streamIndex]
-	r := record{Type: "publish", RunID: m.RunID, Stream: streamIndex, Offline: offline, At: time.Now()}
+	r := record{Type: "publish", RunID: m.RunID, Stream: streamIndex, Offline: options.Offline, At: time.Now()}
 	id, err := uuid.NewV7()
 	if err != nil {
 		r.Type, r.Error = "publish_error", err.Error()
@@ -250,7 +252,7 @@ func publish(ctx context.Context, m manifest, streamIndex int, offline bool, pad
 		r.Type, r.Error = "publish_error", err.Error()
 		return r
 	}
-	if offline {
+	if options.Offline || options.AutomaticWakeups {
 		return r
 	}
 	recipients := make([]device, len(s.Devices))
@@ -300,7 +302,7 @@ func produce(ctx context.Context, m manifest, opts publishOptions, gundeck, cann
 			defer workers.Done()
 			var firstError error
 			for streamIndex := range lane {
-				result := publish(ctx, m, streamIndex, opts.Offline, padding, gundeck, cannon)
+				result := publish(ctx, m, streamIndex, opts, padding, gundeck, cannon)
 				if result.Error != "" && firstError == nil {
 					firstError = errors.New(result.Error)
 				}
@@ -385,17 +387,13 @@ type workerTask struct {
 	Shards          int             `json:"shards"`
 	Cannon          string          `json:"cannon"`
 	ConnectParallel int             `json:"connect_parallel"`
-	AckMultiple     bool            `json:"ack_multiple,omitempty"`
 	AckDelayMS      int64           `json:"ack_delay_ms,omitempty"`
 	Devices         []indexedDevice `json:"devices"`
 }
 
-func validateAckDelay(delayMS int64, multiple bool) error {
+func validateAckDelay(delayMS int64) error {
 	if delayMS < 0 || delayMS > math.MaxInt64/int64(time.Millisecond) {
 		return errors.New("ack_delay_ms must be a nonnegative duration in milliseconds")
-	}
-	if multiple && delayMS != 0 {
-		return errors.New("ack_delay_ms requires ack_multiple to be false")
 	}
 	return nil
 }
@@ -414,7 +412,7 @@ func runWorker(ctx context.Context, task workerTask, duration time.Duration, out
 	if out == "" || duration < 0 || task.ConnectParallel < 1 || task.ConnectParallel > 2048 {
 		return errors.New("specify an output, a nonnegative duration, and valid handshake parallelism")
 	}
-	if err := validateAckDelay(task.AckDelayMS, task.AckMultiple); err != nil {
+	if err := validateAckDelay(task.AckDelayMS); err != nil {
 		return err
 	}
 	if task.RunID == "" || task.Shard < 0 || task.Shard >= task.Shards || len(task.Devices) == 0 {
@@ -538,7 +536,7 @@ func consumeDevice(ctx context.Context, task workerTask, d indexedDevice, api ap
 		<-limit
 		if err == nil {
 			conn.SetReadLimit(4 * 1024 * 1024)
-			err = readSocket(ctx, conn, task, d.Index, started, log, maxAckBatchWait, func() {
+			err = readSocket(ctx, conn, task, d.Index, started, log, func() {
 				if !ready {
 					ready = true
 					initialized <- struct{}{}
@@ -575,18 +573,13 @@ type socketProtocolError struct{ message string }
 
 func (err socketProtocolError) Error() string { return err.message }
 
-const (
-	maxAckBatchSize = 32
-	maxAckBatchWait = 10 * time.Millisecond
-)
-
 type socketFrame struct {
 	data []byte
 	at   time.Time
 	err  error
 }
 
-// Keep the WebSocket reader independent of ACK writes and the batch deadline.
+// Keep the WebSocket reader independent of ACK writes.
 func receiveFrames(ctx context.Context, conn *websocket.Conn) <-chan socketFrame {
 	frames := make(chan socketFrame)
 	go func() {
@@ -607,77 +600,33 @@ func receiveFrames(ctx context.Context, conn *websocket.Conn) <-chan socketFrame
 	return frames
 }
 
-func readSocket(ctx context.Context, conn *websocket.Conn, task workerTask, index int, started time.Time, log *journal, batchWait time.Duration, ready func()) (result error) {
+func readSocket(ctx context.Context, conn *websocket.Conn, task workerTask, index int, started time.Time, log *journal, ready func()) error {
 	ackDelay := time.Duration(task.AckDelayMS) * time.Millisecond
 	socketCtx := context.WithoutCancel(ctx)
 	readCtx, cancelRead := context.WithCancel(socketCtx)
 	defer cancelRead()
 	frames := receiveFrames(readCtx, conn)
 
-	var tag uint64
-	var count int
-	var timer *time.Timer
-	var deadline <-chan time.Time
-	var deliveries []record
 	base := record{RunID: task.RunID, Shard: task.Shard, Device: index}
-	writeDeliveries := func(ackFailed bool) error {
-		defer func() { deliveries = deliveries[:0] }()
-		for _, row := range deliveries {
-			row.AckFailed = ackFailed
-			if err := log.write(row); err != nil {
-				return socketProtocolError{err.Error()}
-			}
-		}
-		return nil
-	}
-	defer func() {
-		if timer != nil {
-			timer.Stop()
-		}
-		// A broken connection can leave a batch of received events unacknowledged.
-		result = errors.Join(result, writeDeliveries(true))
-	}()
-	flush := func() error {
-		if count == 0 {
-			return nil
-		}
-		if timer != nil {
-			timer.Stop()
-			deadline = nil
-		}
+	sendAck := func(tag uint64) error {
 		ack, err := json.Marshal(struct {
 			Type        string `json:"type"`
 			DeliveryTag uint64 `json:"delivery_tag"`
-			Multiple    bool   `json:"multiple"`
-		}{"ack", tag, task.AckMultiple})
+		}{"ack", tag})
 		if err != nil {
 			return socketProtocolError{err.Error()}
 		}
 		ackCtx, cancel := context.WithTimeout(socketCtx, 10*time.Second)
 		err = conn.Write(ackCtx, websocket.MessageBinary, ack)
 		cancel()
-		if err == nil {
-			row := base
-			row.Type, row.At, row.AckEvents = "ack", time.Now(), count
-			if logErr := log.write(row); logErr != nil {
-				return socketProtocolError{logErr.Error()}
-			}
-		}
-		count = 0
-		return errors.Join(err, writeDeliveries(err != nil))
+		return err
 	}
 
 	for {
 		var frame socketFrame
 		select {
 		case <-ctx.Done():
-			// Flush received frames before starting the close handshake.
-			return errors.Join(flush(), conn.Close(websocket.StatusNormalClosure, ""))
-		case <-deadline:
-			if err := flush(); err != nil {
-				return err
-			}
-			continue
+			return conn.Close(websocket.StatusNormalClosure, "")
 		case frame = <-frames:
 		}
 		if frame.err != nil {
@@ -689,9 +638,6 @@ func readSocket(ctx context.Context, conn *websocket.Conn, task workerTask, inde
 		}
 		switch msg.Type {
 		case "synchronization":
-			if err := flush(); err != nil {
-				return err
-			}
 			ready()
 			row := base
 			row.Type, row.At, row.ReconnectUS = "synchronized", frame.at, frame.at.Sub(started).Microseconds()
@@ -702,43 +648,37 @@ func readSocket(ctx context.Context, conn *websocket.Conn, task workerTask, inde
 			if msg.Data.DeliveryTag == 0 || msg.Data.Event.ID == "" {
 				return socketProtocolError{"event omitted its ID or delivery tag"}
 			}
-			// A cumulative ACK must never cover a delivery the worker missed.
-			if task.AckMultiple && msg.Data.DeliveryTag != tag+1 {
-				return socketProtocolError{"non-contiguous delivery tags in cumulative ACK mode"}
+			// Time spent waiting for an earlier ACK counts toward this delay.
+			if remaining := time.Until(frame.at.Add(ackDelay)); ackDelay > 0 && remaining > 0 {
+				wait := time.NewTimer(remaining)
+				select {
+				case <-wait.C:
+				case <-ctx.Done():
+					wait.Stop()
+				}
 			}
-			tag = msg.Data.DeliveryTag
-			count++
+			ackErr := sendAck(msg.Data.DeliveryTag)
+			if ackErr == nil {
+				row := base
+				row.Type, row.At, row.AckEvents = "ack", time.Now(), 1
+				if err := log.write(row); err != nil {
+					return socketProtocolError{err.Error()}
+				}
+			}
 			for _, item := range msg.Data.Event.Payload {
 				if item.RunID == task.RunID {
 					row := base
 					row.Type, row.Event, row.At = "delivery", msg.Data.Event.ID, frame.at
 					row.ReconnectUS = frame.at.Sub(started).Microseconds()
-					deliveries = append(deliveries, row)
+					row.AckFailed = ackErr != nil
+					if err := log.write(row); err != nil {
+						return errors.Join(ackErr, socketProtocolError{err.Error()})
+					}
 					break
 				}
 			}
-			if !task.AckMultiple || count >= maxAckBatchSize {
-				if ackDelay > 0 {
-					// Time spent waiting for an earlier ACK counts toward this delay.
-					if remaining := time.Until(frame.at.Add(ackDelay)); remaining > 0 {
-						wait := time.NewTimer(remaining)
-						select {
-						case <-wait.C:
-						case <-ctx.Done():
-							wait.Stop()
-						}
-					}
-				}
-				if err := flush(); err != nil {
-					return err
-				}
-			} else if count == 1 {
-				if timer == nil {
-					timer = time.NewTimer(batchWait)
-				} else {
-					timer.Reset(batchWait)
-				}
-				deadline = timer.C
+			if ackErr != nil {
+				return ackErr
 			}
 		case "notifications_missed":
 			return socketProtocolError{"Cannon reported notifications_missed"}

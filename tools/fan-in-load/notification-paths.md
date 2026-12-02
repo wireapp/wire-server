@@ -155,9 +155,9 @@ hooks are pending in the current implementation. [Delivery interpreter](../../li
 
 - An event's `id` is stable. Its `delivery_tag` is assigned by the current
   WebSocket session and maps back to a stream and event ID.
-- The client can ack a tag individually or send `multiple: true` to ack
-  through that tag. Cannon persists only the contiguous acknowledged prefix
-  within each stream, even when messages from separate streams interleave.
+- The client sends an ACK with one `delivery_tag`. Cannon acknowledges that
+  delivery and every earlier delivery in its stream. Deliveries in other
+  streams can remain pending even when they have lower tags.
 - On reconnect, Cannon uses PostgreSQL acknowledgement positions.
   A delivery whose acknowledgement was never persisted can replay. The
   `synchronization` message carries no delivery tag and needs no ack.
