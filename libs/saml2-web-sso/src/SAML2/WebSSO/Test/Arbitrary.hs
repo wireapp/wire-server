@@ -21,6 +21,7 @@
 module SAML2.WebSSO.Test.Arbitrary where
 
 import Control.Lens
+import Crypto.Hash (hashWith)
 import Crypto.Hash.Algorithms (SHA256 (SHA256))
 import Crypto.PubKey.RSA qualified as RSA
 import Crypto.PubKey.RSA.PKCS15 qualified as PKCS15
@@ -489,7 +490,8 @@ genDistinguishedName = do
 mkArbitrarySignedCert :: QC.Gen X509.SignedCertificate
 mkArbitrarySignedCert = do
   serial <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 (2 ^ (31 :: Int)))
-  certVer <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 3)
+  -- Raw DER version field (1 = v2, 2 = v3); 2 is the highest value crypton-x509 decodes.
+  certVer <- TQH.hedgehog $ Gen.integral_ (Range.linear 1 2)
   dn <- TQH.hedgehog genDistinguishedName
   pure $
     fst $
@@ -511,7 +513,7 @@ mkArbitrarySignedCert = do
   where
     signMsg msg =
       either (error "mkArbitrarySignedCert: signing failed") id $
-        PKCS15.sign Nothing (Just SHA256) arbitraryCertPrivKey msg
+        PKCS15.signDigest Nothing arbitraryCertPrivKey (hashWith SHA256 msg)
 
 -- | Fixed RSA key pair for test cert signing. Hardcoded primes avoid IO.
 arbitraryCertPubKey :: RSA.PublicKey
