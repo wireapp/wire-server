@@ -18,11 +18,12 @@
 -- | Postgres interpreter for 'ScimTokenStore'. Tokens are only ever stored and
 -- looked up under their hashed key (see 'hashedKey').
 --
--- FUTUREWORK: a Cassandra -> Postgres backfill must re-key legacy plaintext
--- rows to the hashed key (and drop duplicates by token id) when copying, as
--- this interpreter does not look up plaintext keys.
+-- The Cassandra -> Postgres backfill ('Wire.ScimTokenStore.Migration') hashes
+-- legacy plaintext Cassandra keys before copying them ('upsertScimTokenHash'),
+-- as this interpreter does not look up plaintext keys.
 module Wire.ScimTokenStore.Postgres
   ( interpretScimTokenStoreToPostgres,
+    upsertScimTokenHash,
   )
 where
 
@@ -77,12 +78,21 @@ fromScimTokenPgRow (team, tid, createdAt, idp, descr, name) =
 
 -- | @sha512:<base64 digest>@, via 'ToByteString' like the C* key encoding.
 hashedKey :: ScimToken -> Text
-hashedKey = decodeUtf8 . toByteString' . hashScimToken
+hashedKey = encodeHash . hashScimToken
+
+encodeHash :: ScimTokenHash -> Text
+encodeHash = decodeUtf8 . toByteString'
 
 upsertScimToken :: (PGConstraints r) => ScimToken -> ScimTokenInfo -> Sem r ()
-upsertScimToken token info =
+upsertScimToken = upsertScimTokenHash . hashScimToken
+
+-- | Upsert a token under its hashed key. Postgres only ever stores hashed
+-- keys; the migration worker uses this to copy Cassandra rows (converting
+-- legacy plaintext keys to their hash first).
+upsertScimTokenHash :: (PGConstraints r) => ScimTokenHash -> ScimTokenInfo -> Sem r ()
+upsertScimTokenHash tokenHash info =
   runStatement
-    ( hashedKey token,
+    ( encodeHash tokenHash,
       toUUID info.stiTeam,
       toUUID info.stiId,
       info.stiCreatedAt,

@@ -897,8 +897,7 @@ spar:
       idlenessTimeout: 10m
     # Per-store storage-location flags (shared type). Spar-relevant stores are
     # added by their migration tasks; defaults stay on Cassandra. Every key
-    # is mandatory (strict FromJSON). scimTokens / scimExternalIds only accept
-    # cassandra or postgresql (no data migration; see the release notes).
+    # is mandatory (strict FromJSON).
     postgresMigration:
       conversation: cassandra
       conversationCodes: cassandra
@@ -1105,6 +1104,11 @@ background-worker:
     # It's important to set `settings.postgresMigration.connections` to `migration-to-postgresql`
     # before starting the migration.
     migrateConnections: false
+    # This will start the migration of spar scim token and scim external id data.
+    # It's important to set `spar.config.postgresMigration.scimTokens` / `scimExternalIds`
+    # to `migration-to-postgresql` before starting the migration.
+    migrateScimTokens: false
+    migrateScimExternalIds: false
 
     # This will start the migration of custom backends. It's important to set
     # galley's postgresMigration.customBackend to migration-to-postgresql first.

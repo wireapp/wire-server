@@ -24,8 +24,6 @@ module Spar.Options
     getOpts,
     readOptsFile,
     maxttlAuthreqDiffTime,
-    validateScimStores,
-    validateScimStoresOrThrow,
   )
 where
 
@@ -48,7 +46,7 @@ import Util.Options
 import Wire.API.Routes.Version
 import Wire.API.User.Orphans ()
 import Wire.API.User.Saml
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), migrationToPostgresqlUnsupported)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..))
 
 data Opts = Opts
   { saml :: !SAML.Config,
@@ -109,19 +107,7 @@ instance FromJSON CertFingerprintAllowlist where
 maxttlAuthreqDiffTime :: Opts -> NominalDiffTime
 maxttlAuthreqDiffTime = ttlToNominalDiffTime . maxttlAuthreq
 
--- | Rejects @migration-to-postgresql@ for @scimTokens@ / @scimExternalIds@: these
--- stores have no Cassandra -> Postgres data migration, so that setting is a
--- misconfiguration.
-validateScimStores :: PostgresMigrationOpts -> Either String ()
-validateScimStores PostgresMigrationOpts {scimTokens, scimExternalIds} =
-  traverse_
-    (maybe (Right ()) Left . uncurry migrationToPostgresqlUnsupported)
-    [ ("spar.yaml: postgresMigration.scimTokens", scimTokens),
-      ("spar.yaml: postgresMigration.scimExternalIds", scimExternalIds)
-    ]
 
-validateScimStoresOrThrow :: PostgresMigrationOpts -> IO ()
-validateScimStoresOrThrow = either (throwIO . ErrorCall) pure . validateScimStores
 
 -- | Throws an exception if no config file is found.
 getOpts :: IO Opts
