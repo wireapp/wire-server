@@ -188,6 +188,8 @@ postgresMigration:
   connections: cassandra
   sessions: postgresql
   oauthAuthCode: postgresql
+  scimTokens: cassandra
+  scimExternalIds: cassandra
 
 optSettings:
   setActivationTimeout: 4
