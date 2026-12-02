@@ -45,8 +45,6 @@ import Spar.Sem.AssIDStore (AssIDStore)
 import Spar.Sem.AssIDStore.Cassandra (assIDStoreToCassandra)
 import Spar.Sem.SAML2 (SAML2)
 import Spar.Sem.SAML2.Library (saml2ToSaml2WebSso)
-import Spar.Sem.SAMLUserStore (SAMLUserStore)
-import Spar.Sem.SAMLUserStore.Cassandra (samlUserStoreToCassandra)
 import Spar.Sem.Utils
 import qualified System.Logger as TinyLog
 import Wire.API.Routes.Version (expandVersionExp)
@@ -71,6 +69,9 @@ import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
 import Wire.RpcException
+import Wire.SAMLUserStore (SAMLUserStore)
+import Wire.SAMLUserStore.Cassandra (samlUserStoreToCassandra)
+import Wire.SAMLUserStore.Postgres (interpretSAMLUserStoreToPostgres)
 import Wire.SamlProtocolSettings (SamlProtocolSettings)
 import Wire.SamlProtocolSettings.Servant (sparRouteToServant)
 import Wire.ScimExternalIdStore (ScimExternalIdStore)
@@ -145,6 +146,15 @@ runSparToIO ctx =
             fromMaybe "unreachable" $
               migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimTokens" MigrationToPostgresql
         PostgresqlStorage -> interpretScimTokenStoreToPostgres
+      samlUserStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).samlUsers of
+        CassandraStorage -> samlUserStoreToCassandra
+        -- Unreachable: 'validateSamlUserStore' rejects this at startup. Fail loudly
+        -- rather than silently reading an empty postgres store.
+        MigrationToPostgresql ->
+          error $
+            fromMaybe "unreachable" $
+              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.samlUsers" MigrationToPostgresql
+        PostgresqlStorage -> interpretSAMLUserStoreToPostgres
       scimExternalIdsStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
         CassandraStorage -> scimExternalIdStoreToCassandra
         -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
@@ -170,7 +180,7 @@ runSparToIO ctx =
         . idpDbErrorToSparError
         . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
         . interpretClientToIO (sparCtxCas ctx)
-        . samlUserStoreToCassandra
+        . samlUserStoreInterpreter
         . idpRawMetadataStoreToCassandra
         . idPToCassandra
         . defaultSsoCodeToCassandra

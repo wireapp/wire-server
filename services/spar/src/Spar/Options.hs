@@ -26,6 +26,8 @@ module Spar.Options
     maxttlAuthreqDiffTime,
     validateScimStores,
     validateScimStoresOrThrow,
+    validateSamlUserStore,
+    validateSamlUserStoreOrThrow
   )
 where
 
@@ -122,6 +124,16 @@ validateScimStores PostgresMigrationOpts {scimTokens, scimExternalIds} =
 
 validateScimStoresOrThrow :: PostgresMigrationOpts -> IO ()
 validateScimStoresOrThrow = either (throwIO . ErrorCall) pure . validateScimStores
+
+-- | Rejects @migration-to-postgresql@ for @samlUsers@: this store has no
+-- Cassandra -> Postgres data migration, so that setting is a misconfiguration.
+validateSamlUserStore :: PostgresMigrationOpts -> Either String ()
+validateSamlUserStore PostgresMigrationOpts {samlUsers} =
+  maybe (Right ()) Left $
+    migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.samlUsers" samlUsers
+
+validateSamlUserStoreOrThrow :: PostgresMigrationOpts -> IO ()
+validateSamlUserStoreOrThrow = either (throwIO . ErrorCall) pure . validateSamlUserStore
 
 -- | Throws an exception if no config file is found.
 getOpts :: IO Opts

@@ -110,6 +110,7 @@ galley:
       oauthAuthCode: cassandra
       scimTokens: cassandra
       scimExternalIds: cassandra
+      samlUsers: cassandra
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000
@@ -897,8 +898,8 @@ spar:
       idlenessTimeout: 10m
     # Per-store storage-location flags (shared type). Spar-relevant stores are
     # added by their migration tasks; defaults stay on Cassandra. Every key
-    # is mandatory (strict FromJSON). scimTokens / scimExternalIds only accept
-    # cassandra or postgresql (no data migration; see the release notes).
+    # is mandatory (strict FromJSON). scimTokens / scimExternalIds / samlUsers only
+    # accept cassandra or postgresql (no data migration; see the release notes).
     postgresMigration:
       conversation: cassandra
       conversationCodes: cassandra
@@ -915,6 +916,7 @@ spar:
       oauthAuthCode: cassandra
       scimTokens: cassandra
       scimExternalIds: cassandra
+      samlUsers: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
