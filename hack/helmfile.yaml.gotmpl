@@ -64,7 +64,7 @@ environments:
           additionalHost: opensearch-cluster-master
           caSecretName: elasticsearch-ephemeral-certificate
 ---
-{{- $wireStable := readFile "./helm_vars/wire-stable.json" | fromJson }}
+{{- $wireCharts := readFile "./helm_vars/wire-charts.yaml" | fromYaml }}
 repositories:
   - name: incubator
     url: https://charts.helm.sh/incubator
@@ -97,59 +97,73 @@ repositories:
     oci: true
 
   - name: wire_stable
-    url: {{ $wireStable.repository | quote }}
+    url: quay.io/wire/charts/stable
+    oci: true
+
+  - name: wire_dev
+    url: quay.io/wire/charts/dev
     oci: true
 
   - name: groundhog2k
     url: https://groundhog2k.github.io/helm-charts
 
+templates:
+{{- range $chart, $pin := $wireCharts }}
+  {{- if not (has $pin.channel (list "dev" "stable")) }}
+  {{- fail (printf "wire-charts.yaml: %s channel must be dev or stable" $chart) }}
+  {{- end }}
+  {{ $chart }}:
+    chart: {{ printf "wire_%s/%s" $pin.channel $chart | quote }}
+    version: {{ required (printf "wire-charts.yaml: %s version is required" $chart) $pin.version | quote }}
+{{- end }}
+
 {{- $chartsDir := env "INTEGRATION_PUBLISHED_CHARTS_DIR" | default "../.local/charts" }}
 releases:
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/fake-aws-s3'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-s3
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/fake-aws-sns'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-sns
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/fake-aws-ses'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-ses
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/fake-aws-sqs'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-sqs
     values:
       - './helm_vars/fake-aws-sqs/values.yaml'
 
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/fake-aws-s3'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-s3
 
   - name: 'fake-aws-sns'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/fake-aws-sns'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-sns
 
   - name: 'fake-aws-ses'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/fake-aws-ses'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-ses
     values:
       - './helm_vars/fake-aws-ses/values.yaml'
 
   - name: 'fake-aws-sqs'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/fake-aws-sqs'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: fake-aws-sqs
     values:
       - './helm_vars/fake-aws-sqs/values.yaml'
 
@@ -161,8 +175,8 @@ releases:
 
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: redis-ephemeral
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -171,13 +185,13 @@ releases:
 
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/cassandra-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: cassandra-ephemeral
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/elasticsearch-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: elasticsearch-ephemeral
     values:
       - tls:
           enabled: true
@@ -187,8 +201,8 @@ releases:
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/elasticsearch-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: elasticsearch-ephemeral
     values:
       - tls:
           enabled: true
@@ -198,8 +212,8 @@ releases:
 
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: redis-ephemeral
     values:
       - './helm_vars/wire-image-mirror.yaml'
       - './helm_vars/redis-ephemeral/values.yaml'
@@ -208,8 +222,8 @@ releases:
 
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/cassandra-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: cassandra-ephemeral
 
   - name: "postgresql"
     namespace: "{{ .Values.namespace1 }}"
@@ -270,8 +284,8 @@ releases:
   # Required for testing redis migration
   - name: redis-ephemeral-2
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/redis-ephemeral'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: redis-ephemeral
     values:
       - redis-ephemeral:
           image:
@@ -291,16 +305,16 @@ releases:
       - './helm_vars/certs/values.yaml.gotmpl'
 
   - name: k8ssandra-test-cluster
-    chart: 'wire_stable/k8ssandra-test-cluster'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: k8ssandra-test-cluster
     namespace: '{{ .Values.namespace1 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
     condition: useK8ssandraSSL.enabled
 
   - name: k8ssandra-test-cluster
-    chart: 'wire_stable/k8ssandra-test-cluster'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: k8ssandra-test-cluster
     namespace: '{{ .Values.namespace2 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
@@ -328,23 +342,23 @@ releases:
 
   - name: 'ingress'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/ingress-nginx-controller'
-    version: '6.1.0'
+    inherit:
+      - template: ingress-nginx-controller
     values:
       - './helm_vars/ingress-nginx-controller/values.yaml.gotmpl'
 
   - name: 'ingress'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/ingress-nginx-controller'
-    version: '6.1.0'
+    inherit:
+      - template: ingress-nginx-controller
     values:
       - './helm_vars/ingress-nginx-controller/values.yaml.gotmpl'
 
   {{- if eq (env "WIRE_INGRESS_MODE") "nginx" }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/nginx-ingress-services'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: nginx-ingress-services
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -357,8 +371,8 @@ releases:
   {{- else }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
-    chart: 'wire_stable/wire-ingress'
-    version: {{ $wireStable.wireIngressVersion | quote }}
+    inherit:
+      - template: wire-ingress
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:
@@ -371,8 +385,8 @@ releases:
   {{- if eq (env "WIRE_INGRESS_MODE") "nginx" }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/nginx-ingress-services'
-    version: '6.0.0-alpha.1'
+    inherit:
+      - template: nginx-ingress-services
     values:
       - './helm_vars/nginx-ingress-services/values.yaml.gotmpl'
     set:
@@ -385,8 +399,8 @@ releases:
   {{- else }}
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
-    chart: 'wire_stable/wire-ingress'
-    version: {{ $wireStable.wireIngressVersion | quote }}
+    inherit:
+      - template: wire-ingress
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:

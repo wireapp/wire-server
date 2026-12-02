@@ -29,10 +29,15 @@ trap 'exit 143' TERM
 # Pull once per run and share the chart and its fixtures with the profile workers.
 if [[ -z "${WIRE_INGRESS_TEST_CHART_DIR:-}" ]]; then
     chart_tmp=$(mktemp -d)
-    chart_config="$script_dir/../helm_vars/wire-stable.json"
-    chart_repository=$(jq -er '.repository | strings | select(length > 0)' "$chart_config")
-    chart_version=$(jq -er '.wireIngressVersion | strings | select(length > 0)' "$chart_config")
-    helm pull "oci://${chart_repository%/}/wire-ingress" --version "$chart_version" --untar --untardir "$chart_tmp"
+    chart_config="$script_dir/../helm_vars/wire-charts.yaml"
+    chart_channel=$(yq -r '.["wire-ingress"].channel // ""' "$chart_config")
+    chart_version=$(yq -r '.["wire-ingress"].version // ""' "$chart_config")
+    case "$chart_channel" in
+      dev|stable) ;;
+      *) echo "$chart_config: wire-ingress channel must be dev or stable" >&2; exit 1 ;;
+    esac
+    : "${chart_version:?Set the wire-ingress version in $chart_config}"
+    helm pull "oci://quay.io/wire/charts/$chart_channel/wire-ingress" --version "$chart_version" --untar --untardir "$chart_tmp"
     export WIRE_INGRESS_TEST_CHART_DIR="$chart_tmp/wire-ingress"
 fi
 chart="$WIRE_INGRESS_TEST_CHART_DIR"
