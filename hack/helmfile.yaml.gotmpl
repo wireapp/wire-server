@@ -64,6 +64,7 @@ environments:
           additionalHost: opensearch-cluster-master
           caSecretName: elasticsearch-ephemeral-certificate
 ---
+{{- $wireStable := readFile "./helm_vars/wire-stable.json" | fromJson }}
 repositories:
   - name: incubator
     url: https://charts.helm.sh/incubator
@@ -96,7 +97,7 @@ repositories:
     oci: true
 
   - name: wire_stable
-    url: quay.io/wire/charts/stable
+    url: {{ $wireStable.repository | quote }}
     oci: true
 
   - name: groundhog2k
@@ -357,7 +358,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace1 }}'
     chart: 'wire_stable/wire-ingress'
-    version: '6.0.0-alpha.1'
+    version: {{ $wireStable.wireIngressVersion | quote }}
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:
@@ -385,7 +386,7 @@ releases:
   - name: 'ingress-svc'
     namespace: '{{ .Values.namespace2 }}'
     chart: 'wire_stable/wire-ingress'
-    version: '6.0.0-alpha.1'
+    version: {{ $wireStable.wireIngressVersion | quote }}
     values:
       - './helm_vars/wire-ingress/values.yaml.gotmpl'
     set:
