@@ -25,6 +25,7 @@ module Spar.CanonicalInterpreter
 where
 
 import qualified Cassandra as Cas
+import Control.Exception (ErrorCall (ErrorCall), throwIO)
 import Control.Monad.Except hiding (mapError)
 import qualified Hasql.Pool as Hasql
 import qualified Hasql.Pool.Extended as HasqlPoolExt
@@ -135,65 +136,64 @@ type LowerLevelCanonicalEffs =
    ]
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
-runSparToIO ctx =
-  let scimTokenStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimTokens of
-        CassandraStorage -> scimTokenStoreToCassandra
-        -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
-        -- rather than silently reading an empty postgres store.
-        MigrationToPostgresql ->
-          error $
-            fromMaybe "unreachable" $
-              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimTokens" MigrationToPostgresql
-        PostgresqlStorage -> interpretScimTokenStoreToPostgres
-      scimExternalIdsStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
-        CassandraStorage -> scimExternalIdStoreToCassandra
-        -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
-        -- rather than silently reading an empty postgres store.
-        MigrationToPostgresql ->
-          error $
-            fromMaybe "unreachable" $
-              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
-        PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
-   in runFinal
-        . embedToFinal @IO
-        . nowToIO
-        . randomToIO
-        . runInputConst (sparCtxHasqlPool ctx)
-        . runInputConst (sparCtxLogger ctx)
-        . runInputConst (sparCtxOpts ctx)
-        . loggerToTinyLog (sparCtxLogger ctx)
-        . stringLoggerToTinyLog
-        . reporterToTinyLogWai
-        . runError @SparError
-        . rpcExceptionToSparError
-        . ttlErrorToSparError
-        . idpDbErrorToSparError
-        . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
-        . interpretClientToIO (sparCtxCas ctx)
-        . samlUserStoreToCassandra
-        . idpRawMetadataStoreToCassandra
-        . idPToCassandra
-        . defaultSsoCodeToCassandra
-        . scimTokenStoreInterpreter
-        . scimUserMetaStoreToCassandra
-        . scimExternalIdsStoreInterpreter
-        . mapScimSubsystemErrors
-        . mapIdPSubsystemErrors
-        . runInputConst (ctx.sparCtxScimSubsystemConfig)
-        . runRpcWithHttp ctx.sparCtxHttpManager ctx.sparCtxRequestId
-        . iClientException
-        . iParseException
-        . verdictFormatStoreToCassandra
-        . aReqIDStoreToCassandra
-        . assIDStoreToCassandra
-        . sparRouteToServant (saml $ sparCtxOpts ctx)
-        . saml2ToSaml2WebSso
-        . interpretBrigAccess ctx.sparCtxOpts.brig
-        . interpretGalleyAPIAccessToRpc
-          (foldMap expandVersionExp (disabledAPIVersions . sparCtxOpts $ ctx))
-          (galley . sparCtxOpts $ ctx)
-        . interpretScimSubsystem
-        . interpretIdPSubsystem (enableIdPByEmailDiscovery . sparCtxOpts $ ctx)
+runSparToIO ctx sem = do
+  scimTokenStoreInterpreter <- case (ctx.sparCtxOpts.postgresMigration).scimTokens of
+    CassandraStorage -> pure scimTokenStoreToCassandra
+    -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
+    -- rather than silently reading an empty postgres store.
+    MigrationToPostgresql ->
+      throwIO . ErrorCall . fromMaybe "unreachable" $
+        migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimTokens" MigrationToPostgresql
+    PostgresqlStorage -> pure interpretScimTokenStoreToPostgres
+  scimExternalIdsStoreInterpreter <- case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
+    CassandraStorage -> pure scimExternalIdStoreToCassandra
+    -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
+    -- rather than silently reading an empty postgres store.
+    MigrationToPostgresql ->
+      throwIO . ErrorCall . fromMaybe "unreachable" $
+        migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
+    PostgresqlStorage -> pure interpretScimExternalIdStoreToPostgres
+  runFinal
+    . embedToFinal @IO
+    . nowToIO
+    . randomToIO
+    . runInputConst (sparCtxHasqlPool ctx)
+    . runInputConst (sparCtxLogger ctx)
+    . runInputConst (sparCtxOpts ctx)
+    . loggerToTinyLog (sparCtxLogger ctx)
+    . stringLoggerToTinyLog
+    . reporterToTinyLogWai
+    . runError @SparError
+    . rpcExceptionToSparError
+    . ttlErrorToSparError
+    . idpDbErrorToSparError
+    . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
+    . interpretClientToIO (sparCtxCas ctx)
+    . samlUserStoreToCassandra
+    . idpRawMetadataStoreToCassandra
+    . idPToCassandra
+    . defaultSsoCodeToCassandra
+    . scimTokenStoreInterpreter
+    . scimUserMetaStoreToCassandra
+    . scimExternalIdsStoreInterpreter
+    . mapScimSubsystemErrors
+    . mapIdPSubsystemErrors
+    . runInputConst (ctx.sparCtxScimSubsystemConfig)
+    . runRpcWithHttp ctx.sparCtxHttpManager ctx.sparCtxRequestId
+    . iClientException
+    . iParseException
+    . verdictFormatStoreToCassandra
+    . aReqIDStoreToCassandra
+    . assIDStoreToCassandra
+    . sparRouteToServant (saml $ sparCtxOpts ctx)
+    . saml2ToSaml2WebSso
+    . interpretBrigAccess ctx.sparCtxOpts.brig
+    . interpretGalleyAPIAccessToRpc
+      (foldMap expandVersionExp (disabledAPIVersions . sparCtxOpts $ ctx))
+      (galley . sparCtxOpts $ ctx)
+    . interpretScimSubsystem
+    . interpretIdPSubsystem (enableIdPByEmailDiscovery . sparCtxOpts $ ctx)
+    $ sem
 
 iParseException :: (Member (Error SparError) r) => InterpreterFor (Error ParseException) r
 iParseException = Polysemy.Error.mapError (httpErrorToSparError . parseExceptionToHttpError)
