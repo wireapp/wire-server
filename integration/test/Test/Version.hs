@@ -80,7 +80,7 @@ testFederationAPIVersionEnabled :: App ()
 testFederationAPIVersionEnabled = bindResponse (postFederationAPIVersion OwnDomain) $ \resp -> do
   resp.status `shouldMatchInt` 200
   supported <- resp.json %. "supported_versions" & asList >>= traverse asInt
-  assertBool "development federation API version should be advertised" $ 5 `elem` supported
+  assertBool "development federation API version should be advertised" $ 6 `elem` supported
 
 testFederationAPIVersionLegacySmoke :: AnyFedDomain -> App ()
 testFederationAPIVersionLegacySmoke domain = do
@@ -99,16 +99,17 @@ testFederationAPIVersionDisabled = withModifiedBackend
     bindResponse (postFederationAPIVersion domain) $ \resp -> do
       resp.status `shouldMatchInt` 200
       supported <- resp.json %. "supported_versions" & asList >>= traverse asInt
-      assertBool "disabled development federation API version should not be advertised" $ 5 `notElem` supported
+      assertBool "disabled development federation API version should not be advertised" $ 6 `notElem` supported
+      assertBool "finalized federation API version should be advertised" $ 5 `elem` supported
 
-    bindResponse (postFederationAPIVersionWithVersion domain 5) $ \resp -> do
+    bindResponse (postFederationAPIVersionWithVersion domain 6) $ \resp -> do
       resp.status `shouldMatchInt` 404
       resp.json %. "label" `shouldMatch` "unsupported-version"
 
 testFederationAPIVersionDisabledPathVersion :: App ()
 testFederationAPIVersionDisabledPathVersion = withModifiedBackend
   def {brigCfg = setField "optSettings.setDisabledFederationAPIVersions" ["development"]}
-  $ \domain -> bindResponse (postFederationAPIVersionAtPathVersion domain 5) $ \resp -> do
+  $ \domain -> bindResponse (postFederationAPIVersionAtPathVersion domain 6) $ \resp -> do
     resp.status `shouldMatchInt` 404
     resp.json %. "label" `shouldMatch` "unsupported-version"
 

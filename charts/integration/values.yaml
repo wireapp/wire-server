@@ -130,7 +130,7 @@ tls:
 # integration tests run against. v0-v2 are skipped: their backends are old and
 # carry bugs which cannot be fixed without defeating the purpose of testing
 # against old backends. Add them back to re-enable.
-enabledLegacyFederationVersions: [3]
+enabledLegacyFederationVersions: [3, 4]
 
 ingress:
   class: nginx
