@@ -1,0 +1,20 @@
+{
+  "seed": 53,
+  "teams": 8,
+  "members_per_team": 32,
+  "devices_per_member": 2,
+  "conversations_per_team": 40,
+  "conversation_sizes": [2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32],
+  "shards": 2,
+  "run": {
+    "brig": "http://127.0.0.1:18082",
+    "gundeck": "http://127.0.0.1:18084",
+    "cannon": "http://127.0.0.1:18085",
+    "online": {
+      "events": 1200,
+      "rate": 10,
+      "team_percent": 1,
+      "payload_bytes": 1024
+    }
+  }
+}
