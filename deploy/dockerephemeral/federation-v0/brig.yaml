@@ -206,6 +206,8 @@ optSettings:
       search_policy: full_search
     - domain: federation-v3.example.com
       search_policy: full_search
+    - domain: federation-v4.example.com
+      search_policy: full_search
   set2FACodeGenerationDelaySecs: 5
   setNonceTtlSecs: 5
   setDpopMaxSkewSecs: 1

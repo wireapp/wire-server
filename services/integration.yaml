@@ -201,6 +201,13 @@ rabbitmq-v3:
   adminPort: 15672
   vHost: federation-v3
 
+rabbitmq-v4:
+  host: localhost
+  port: 5671
+  adminHost: localhost
+  adminPort: 15672
+  vHost: federation-v4
+
 cassandra:
   host: 127.0.0.1
   port: 9042
@@ -380,6 +387,49 @@ federation-v3:
   wireServerEnterprise:
     host: 127.0.0.1
     port: 24079
+  rabbitMqVHost: /
+
+federation-v4:
+  originDomain: federation-v4.example.com
+  brig:
+    host: 127.0.0.1
+    port: 25082
+  cannon:
+    host: 127.0.0.1
+    port: 25083
+  cargohold:
+    host: 127.0.0.1
+    port: 25084
+  federatorInternal:
+    host: 127.0.0.1
+    port: 25097
+  federatorExternal:
+    host: 127.0.0.1
+    port: 25098
+  galley:
+    host: 127.0.0.1
+    port: 25085
+  gundeck:
+    host: 127.0.0.1
+    port: 25086
+  nginz:
+    host: 127.0.0.1
+    port: 25080
+  spar:
+    host: 127.0.0.1
+    port: 25088
+  proxy:
+    host: 127.0.0.1
+    port: 25087
+  backgroundWorker:
+    host: 127.0.0.1
+    port: 25089
+  stern:
+    host: 127.0.0.1
+    port: 25091
+  wireServerEnterprise:
+    host: 127.0.0.1
+    port: 25079
   rabbitMqVHost: /
 
 integrationTestHostName: "localhost"

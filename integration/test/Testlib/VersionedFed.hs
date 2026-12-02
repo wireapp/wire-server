@@ -39,6 +39,9 @@ instance MakesValue (FedDomain 2) where
 instance MakesValue (FedDomain 3) where
   make FedDomain = asks (String . T.pack . (.federationV3Domain))
 
+instance MakesValue (FedDomain 4) where
+  make FedDomain = asks (String . T.pack . (.federationV4Domain))
+
 instance (KnownNat n) => TestCases (FedDomain n) where
   mkTestCases =
     let v = natVal (Proxy @n)
@@ -97,6 +100,7 @@ instance MakesValue AnyFedDomain where
   make (AnyFedDomain 1) = asks (String . T.pack . (.federationV1Domain))
   make (AnyFedDomain 2) = asks (String . T.pack . (.federationV2Domain))
   make (AnyFedDomain 3) = asks (String . T.pack . (.federationV3Domain))
+  make (AnyFedDomain 4) = asks (String . T.pack . (.federationV4Domain))
   make (AnyFedDomain _) = error "invalid federation version"
 
 instance TestCases AnyFedDomain where
@@ -105,7 +109,7 @@ instance TestCases AnyFedDomain where
       . concat
       <$> traverse
         (uncurry mkFedTestCase)
-        [("[domain=fed-v" <> show v <> "]", v) | v <- [0, 1, 2, 3]]
+        [("[domain=fed-v" <> show v <> "]", v) | v <- [0, 1, 2, 3, 4]]
 
 -- | This can be used as an argument for parametrised tests. It will be bound
 -- to at least 'OtherDomain', and optionally to legacy federated domains,
@@ -125,5 +129,5 @@ instance TestCases StaticDomain where
         . concat
         <$> traverse
           (uncurry mkFedTestCase)
-          [("[domain=fed-v" <> show v <> "]", v) | v <- [0, 1, 2, 3]]
+          [("[domain=fed-v" <> show v <> "]", v) | v <- [0, 1, 2, 3, 4]]
     pure $ [MkTestCase "[domain=other]" StaticDomain] <> feds

@@ -1,0 +1,95 @@
+logLevel: Warn
+
+backgroundWorker:
+  host: 0.0.0.0
+  port: 8080
+
+federatorInternal:
+  host: federator-federation-v4
+  port: 8080
+
+brig:
+  host: brig-federation-v4
+  port: 8080
+galley:
+  host: galley-federation-v4
+  port: 8080
+gundeck:
+  host: gundeck-federation-v4
+  port: 8080
+spar:
+  host: spar-federation-v4
+  port: 8080
+
+cassandra:
+  endpoint:
+    host: demo_wire_cassandra
+    port: 9042
+  keyspace: gundeck_test_federation_v4
+
+cassandraBrig:
+  endpoint:
+    host: demo_wire_cassandra
+    port: 9042
+  keyspace: brig_test_federation_v4
+
+postgresqlPool:
+  size: 5
+  acquisitionTimeout: 10s
+  idlenessTimeout: 10m
+
+rabbitmq:
+  host: rabbitmq
+  port: 5672
+  vHost: federation-v4
+  adminHost: rabbitmq
+  adminPort: 15672
+
+backendNotificationPusher:
+  pushBackoffMinWait: 1000 # 1ms
+  pushBackoffMaxWait: 1000000 # 1s
+  remotesRefreshInterval: 10000 # 10ms
+
+migrateConversations: false
+migrationOptions:
+  pageSize: 10000
+  parallelism: 2
+  timeout: 5s
+migrateConversationCodes: false
+migrateTeamFeatures: false
+migrateDomainRegistration: false
+migrateUsers: false
+
+# Background jobs consumer configuration for integration
+backgroundJobs:
+  concurrency: 4
+  jobTimeout: 5s
+  maxAttempts: 3
+
+# Job dispatcher configuration for integration
+jobs:
+  pollInterval: 1s # Poll every second so due jobs are discovered promptly in tests
+  workerThreads: 1 # Keep one worker per job queue in integration tests
+  visibilityTimeout: 60s
+  jobHeartbeatInterval: 30s
+  workerHeartbeatInterval: 10s
+  backoffBase: 2.0
+  backoffCap: 86400s
+  jitter: equal
+  gracefulShutdownTimeout: 30s
+  reaperInterval: 300s
+  reaperTimeout: 300s
+  workerStaleThreshold: 300s
+
+# Meetings cleanup configuration for integration
+meetingsCleanup:
+  cleanOlderThanHours: 0.0014  # Clean meetings older than ~5 seconds
+  batchSize: 100
+  schedule: "* * * * *"  # Run every minute
+
+postgresMigration:
+  conversation: postgresql
+  conversationCodes: postgresql
+  teamFeatures: postgresql
+  domainRegistration: postgresql
+  user: postgresql

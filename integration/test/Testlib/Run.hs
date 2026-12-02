@@ -219,25 +219,18 @@ runMigrations = do
 deleteFederationVQueues :: GlobalEnv -> IO ()
 deleteFederationVQueues env = do
   let testDomains = env.gDomain1 : env.gDomain2 : env.gDynamicDomains
-  putStrLn "Attempting to delete federation V0 queues..."
-  (mV0User, mV0Pass) <- readCredsFromEnvWithSuffix "V0"
-  fromMaybe (putStrLn "No or incomplete credentials for fed V0 RabbitMQ") $
-    deleteFederationQueues testDomains env.gRabbitMQConfigV0 <$> mV0User <*> mV0Pass
-
-  putStrLn "Attempting to delete federation V1 queues..."
-  (mV1User, mV1Pass) <- readCredsFromEnvWithSuffix "V1"
-  fromMaybe (putStrLn "No or incomplete credentials for fed V1 RabbitMQ") $
-    deleteFederationQueues testDomains env.gRabbitMQConfigV1 <$> mV1User <*> mV1Pass
-
-  putStrLn "Attempting to delete federation V2 queues..."
-  (mV2User, mV2Pass) <- readCredsFromEnvWithSuffix "V2"
-  fromMaybe (putStrLn "No or incomplete credentials for fed V2 RabbitMQ") $
-    deleteFederationQueues testDomains env.gRabbitMQConfigV2 <$> mV2User <*> mV2Pass
-
-  putStrLn "Attempting to delete federation V3 queues..."
-  (mV3User, mV3Pass) <- readCredsFromEnvWithSuffix "V3"
-  fromMaybe (putStrLn "No or incomplete credentials for fed V3 RabbitMQ") $
-    deleteFederationQueues testDomains env.gRabbitMQConfigV3 <$> mV3User <*> mV3Pass
+  for_
+    [ ("V0", env.gRabbitMQConfigV0),
+      ("V1", env.gRabbitMQConfigV1),
+      ("V2", env.gRabbitMQConfigV2),
+      ("V3", env.gRabbitMQConfigV3),
+      ("V4", env.gRabbitMQConfigV4)
+    ]
+    $ \(v, opts) -> do
+      putStrLn $ "Attempting to delete federation " <> v <> " queues..."
+      (mUser, mPass) <- readCredsFromEnvWithSuffix v
+      fromMaybe (putStrLn $ "No or incomplete credentials for fed " <> v <> " RabbitMQ") $
+        deleteFederationQueues testDomains opts <$> mUser <*> mPass
   where
     readCredsFromEnvWithSuffix :: String -> IO (Maybe Text, Maybe Text)
     readCredsFromEnvWithSuffix suffix =

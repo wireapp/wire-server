@@ -1,0 +1,38 @@
+upstream cargohold {
+    least_conn;
+    keepalive 32;
+    server cargohold-v4:8080 max_fails=3 weight=1;
+}
+upstream gundeck {
+    least_conn;
+    keepalive 32;
+    server gundeck-v4:8080 max_fails=3 weight=1;
+}
+upstream cannon {
+    least_conn;
+    keepalive 32;
+    server cannon-v4:8080 max_fails=3 weight=1;
+}
+upstream galley {
+    least_conn;
+    keepalive 32;
+    server galley-v4:8080 max_fails=3 weight=1;
+}
+upstream proxy {
+    least_conn;
+    keepalive 32;
+    server proxy-v4:8080 max_fails=3 weight=1;
+}
+upstream brig {
+    least_conn;
+    keepalive 32;
+    server brig-v4:8080 max_fails=3 weight=1;
+}
+upstream spar {
+    least_conn;
+    keepalive 32;
+    server spar-v4:8080 max_fails=3 weight=1;
+}
+upstream federator_external {
+    server federator-v4:8081 max_fails=3 weight=1;
+}
