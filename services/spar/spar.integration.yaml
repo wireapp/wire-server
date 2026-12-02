@@ -57,6 +57,8 @@ postgresMigration:
   connections: cassandra
   sessions: cassandra
   oauthAuthCode: cassandra
+  scimTokens: postgresql
+  scimExternalIds: postgresql
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"
