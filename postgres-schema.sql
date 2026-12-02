@@ -1832,7 +1832,7 @@ CREATE TABLE public.team_member (
     invited_by uuid,
     invited_at timestamp with time zone,
     legalhold_status integer,
-    perms_write_time timestamp with time zone NOT NULL
+    perms_write_time timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
