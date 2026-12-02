@@ -38,7 +38,6 @@ scimExternalIdStoreToMem = (runState mempty .) $
     Insert tid eid uid -> modify $ M.insert (tid, eid) (uid, Nothing)
     Lookup tid eid -> fmap fst <$> gets (M.lookup (tid, eid))
     Delete tid eid -> modify $ M.delete (tid, eid)
-    InsertStatus tid veid uid status -> modify $ M.insert (tid, veid.validScimIdExternal) (uid, Just status)
     LookupStatus tid veid -> ((=<<) (\(uid, mStatus) -> (uid,) <$> mStatus)) <$> gets (M.lookup (tid, veid.validScimIdExternal))
     ReserveCreation tid veid previous uid -> do
       let key = (tid, veid.validScimIdExternal)

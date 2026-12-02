@@ -57,7 +57,6 @@ scimExternalIdStoreToCassandra =
       Insert tid eid uid -> insertScimExternalId tid eid uid
       Lookup tid eid -> lookupScimExternalId tid eid
       Delete tid eid -> deleteScimExternalId tid eid
-      InsertStatus tid veid buid status -> insertScimExternalIdStatus tid veid buid status
       LookupStatus tid veid -> lookupScimExternalIdStatus tid veid
       ReserveCreation tid veid previous uid -> reserveCreationImpl tid veid.validScimIdExternal previous uid
       CancelCreation tid veid uid -> cancelCreationImpl tid veid.validScimIdExternal uid
@@ -89,13 +88,6 @@ deleteScimExternalId tid eid =
   where
     delete :: PrepQuery W (TeamId, Text) ()
     delete = "DELETE FROM scim_external WHERE team = ? and external_id = ?"
-
-insertScimExternalIdStatus :: (HasCallStack, MonadClient m) => TeamId -> ValidScimId -> UserId -> ScimUserCreationStatus -> m ()
-insertScimExternalIdStatus tid veid uid status =
-  retry x5 . write insert $ params LocalQuorum (tid, validScimIdExternal veid, uid, status)
-  where
-    insert :: PrepQuery W (TeamId, Text, UserId, ScimUserCreationStatus) ()
-    insert = "INSERT INTO scim_external (team, external_id, user, creation_status) VALUES (?, ?, ?, ?)"
 
 lookupScimExternalIdStatus :: (HasCallStack, MonadClient m) => TeamId -> ValidScimId -> m (Maybe (UserId, ScimUserCreationStatus))
 lookupScimExternalIdStatus tid veid = do

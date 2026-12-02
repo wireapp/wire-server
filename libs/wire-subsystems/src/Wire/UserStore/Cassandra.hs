@@ -530,7 +530,8 @@ reserveHandleImpl uid h = do
   case rows of
     [row]
       | C.fromRow 0 row == Right (Just True) -> pure True
-      | otherwise -> (== Just uid) <$> lookupHandleImpl LocalQuorum h
+      -- A rejected insert returns the current row: @[applied], handle, user@.
+      | otherwise -> pure $ C.fromRow 2 row == Right (Just uid)
     _ -> pure False
 
 -- | Free a 'Handle' only if it still belongs to this user.

@@ -116,7 +116,7 @@ import Wire.HashPassword.Interpreter
 import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
-import Wire.InvitationStore.Cassandra (interpretInvitationStore)
+import Wire.InvitationStore.Postgres (interpretInvitationStore)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)

@@ -22,7 +22,6 @@ module Wire.ScimExternalIdStore
     insert,
     lookup,
     delete,
-    insertStatus,
     lookupStatus,
     reserveCreation,
     cancelCreation,
@@ -42,7 +41,6 @@ data ScimExternalIdStore m a where
   Lookup :: TeamId -> Text -> ScimExternalIdStore m (Maybe UserId)
   Delete :: TeamId -> Text -> ScimExternalIdStore m ()
   -- NB: the fact that we are using `Email` in some cases here and `ValidScimId` in others has historical reasons (this table was only used for non-saml accounts in the past, now it is used for *all* scim-managed accounts).  the interface would work equally well with just `Text` here (for unvalidated scim external id).
-  InsertStatus :: TeamId -> ValidScimId -> UserId -> ScimUserCreationStatus -> ScimExternalIdStore m ()
   LookupStatus :: TeamId -> ValidScimId -> ScimExternalIdStore m (Maybe (UserId, ScimUserCreationStatus))
   -- | Claim a team's external ID for the new user ID.  Pass 'Nothing'
   -- to claim only an unused ID, or pass the previously mapped user ID
