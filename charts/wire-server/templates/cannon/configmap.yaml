@@ -6,6 +6,7 @@ data:
     logLevel: {{ .config.logLevel }}
     logNetStrings: {{ .config.logNetStrings }}
     fanInAckBatchSize: {{ .config.fanInAckBatchSize }}
+    fanInWakeups: {{ (index $.Values "background-worker").fanIn.enabled }}
 
     cannon:
       host: 0.0.0.0

@@ -1,0 +1,72 @@
+{{- $worker := index .Values "background-worker" }}
+{{- if $worker.fanIn.enabled }}
+{{- $hasPassword := hasKey .Values.gundeck.secrets "notificationFanInPostgresPassword" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fan-in-worker
+  labels:
+    app: fan-in-worker
+    release: {{ .Release.Name }}
+spec:
+  replicas: {{ $worker.fanIn.replicaCount }}
+  selector:
+    matchLabels:
+      app: fan-in-worker
+  template:
+    metadata:
+      labels:
+        app: fan-in-worker
+        release: {{ .Release.Name }}
+      annotations:
+        checksum/configmap: {{ include (print .Template.BasePath "/background-worker/fan-in-configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print .Template.BasePath "/gundeck/secret.yaml") . | sha256sum }}
+        fluentbit.io/parser: json
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $worker.terminationGracePeriodSeconds }}
+      volumes:
+        - name: config
+          configMap:
+            name: fan-in-worker
+        {{- if $hasPassword }}
+        - name: database-password
+          secret:
+            secretName: gundeck
+            items:
+              - key: notificationFanInPostgresPassword
+                path: notificationFanInPostgresPassword
+        {{- end }}
+      containers:
+        - name: fan-in-worker
+          image: "{{ $worker.image.repository }}:{{ $worker.image.tag }}"
+          imagePullPolicy: {{ default "" $worker.imagePullPolicy | quote }}
+          args: ["--fan-in", "--config-file", "/etc/wire/fan-in-worker/conf/fan-in-worker.yaml"]
+          {{- if eq (include "includeSecurityContext" .) "true" }}
+          securityContext: {{ toYaml $worker.podSecurityContext | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wire/fan-in-worker/conf
+              readOnly: true
+            {{- if $hasPassword }}
+            - name: database-password
+              mountPath: /etc/wire/fan-in-worker/secrets
+              readOnly: true
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /i/status
+              port: {{ $worker.service.internalPort }}
+            failureThreshold: 12
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /i/status
+              port: {{ $worker.service.internalPort }}
+          readinessProbe:
+            httpGet:
+              path: /i/status
+              port: {{ $worker.service.internalPort }}
+          resources: {{ toYaml $worker.resources | nindent 12 }}
+{{- end }}

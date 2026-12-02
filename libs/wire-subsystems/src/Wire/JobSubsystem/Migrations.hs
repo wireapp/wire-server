@@ -21,9 +21,12 @@
 module Wire.JobSubsystem.Migrations
   ( mkArbiterConnectionString,
     runJobMigrations,
+    runRegistryMigrations,
   )
 where
 
+import Arbiter.Core.Job.Types (RegistryAdmissionPolicies)
+import Arbiter.Core.QueueRegistry (RegistryTables)
 import Arbiter.Migrations qualified as ArbiterMigrations
 import Control.Exception (bracket, bracket_, throwIO)
 import Data.Hashable qualified as Hashable
@@ -61,18 +64,7 @@ mkArbiterConnectionString pgConfig mFpSecrets = do
 -- pools or accepting jobs.
 runJobMigrations :: SecretText -> Text -> IO ()
 runJobMigrations connStr schemaName =
-  withArbiterMigrationLock connStr schemaName $ \lockConnection -> do
-    result <-
-      ArbiterMigrations.runMigrationsForRegistry
-        (Proxy @JobRegistry)
-        (Text.encodeUtf8 $ revealSecretText connStr)
-        schemaName
-        ArbiterMigrations.defaultMigrationConfig
-    case result of
-      ArbiterMigrations.MigrationSuccess -> ensureAdminlessJobsTeamIndex lockConnection
-      ArbiterMigrations.MigrationError err ->
-        throwIO . userError $
-          "Arbiter migrations failed for schema " <> T.unpack schemaName <> ": " <> err
+  runRegistryMigrations (Proxy @JobRegistry) connStr schemaName ensureAdminlessJobsTeamIndex
   where
     -- Add the lookup index after Arbiter has created the conversations queue.
     -- The partial index only covers unclaimed adminless jobs, which are the rows
@@ -104,6 +96,27 @@ runJobMigrations connStr schemaName =
 
     quoteIdentifier :: Text -> Text
     quoteIdentifier identifier = "\"" <> T.replace "\"" "\"\"" identifier <> "\""
+
+runRegistryMigrations ::
+  (RegistryAdmissionPolicies registry, RegistryTables registry) =>
+  Proxy registry ->
+  SecretText ->
+  Text ->
+  (HasqlConnection.Connection -> IO ()) ->
+  IO ()
+runRegistryMigrations registry connStr schemaName afterMigrations =
+  withArbiterMigrationLock connStr schemaName $ \lockConnection -> do
+    result <-
+      ArbiterMigrations.runMigrationsForRegistry
+        registry
+        (Text.encodeUtf8 $ revealSecretText connStr)
+        schemaName
+        ArbiterMigrations.defaultMigrationConfig
+    case result of
+      ArbiterMigrations.MigrationSuccess -> afterMigrations lockConnection
+      ArbiterMigrations.MigrationError err ->
+        throwIO . userError $
+          "Arbiter migrations failed for schema " <> T.unpack schemaName <> ": " <> err
 
 -- | Serialize Arbiter schema migrations across all service instances that can
 -- schedule or execute jobs. The lock is held on the same dedicated connection

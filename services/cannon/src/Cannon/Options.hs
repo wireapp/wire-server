@@ -38,6 +38,7 @@ module Cannon.Options
     notificationTTL,
     notificationFanInPostgres,
     fanInAckBatchSize,
+    fanInWakeups,
     brig,
     galley,
     federationDomain,
@@ -139,6 +140,7 @@ data Opts = Opts
   { _optsCannon :: !Cannon,
     _optsNotificationFanInPostgres :: !NotificationFanInPostgres,
     _optsFanInAckBatchSize :: !Int,
+    _optsFanInWakeups :: !Bool,
     _optsBrig :: !Endpoint,
     _optsGalley :: !Endpoint,
     _optsFederationDomain :: !Domain,
@@ -176,6 +178,7 @@ instance FromJSON Opts where
       <$> o .: "cannon"
       <*> o .: "notificationFanInPostgres"
       <*> o .:? "fanInAckBatchSize" .!= 1
+      <*> o .:? "fanInWakeups" .!= False
       <*> o .: "brig"
       <*> o .: "galley"
       <*> o .: "federationDomain"

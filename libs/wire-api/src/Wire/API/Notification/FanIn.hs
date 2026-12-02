@@ -28,6 +28,7 @@ import Data.Id
 import Data.List.NonEmpty (NonEmpty)
 import Data.OpenApi qualified as S
 import Data.Qualified (Qualified)
+import Data.Range (Range, fromRange, rangedSchema)
 import Data.Schema
 import Imports
 import Wire.API.Event.WebSocketProtocol (EventData)
@@ -333,3 +334,16 @@ deriving via (Schema FanInCannonRequest) instance ToJSON FanInCannonRequest
 deriving via (Schema FanInCannonRequest) instance FromJSON FanInCannonRequest
 
 deriving via (Schema FanInCannonRequest) instance S.ToSchema FanInCannonRequest
+
+-- | Wake a batch of sessions on one Cannon pod.
+newtype FanInWakeRequest = FanInWakeRequest {sessions :: Range 1 1000 [ConnId]}
+  deriving stock (Eq, Show)
+
+instance ToSchema FanInWakeRequest where
+  schema = named "FanInWakeRequest" $ FanInWakeRequest <$> (fromRange . (.sessions)) .= rangedSchema (array schema)
+
+deriving via (Schema FanInWakeRequest) instance ToJSON FanInWakeRequest
+
+deriving via (Schema FanInWakeRequest) instance FromJSON FanInWakeRequest
+
+deriving via (Schema FanInWakeRequest) instance S.ToSchema FanInWakeRequest

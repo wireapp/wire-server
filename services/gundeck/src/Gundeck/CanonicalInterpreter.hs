@@ -21,6 +21,7 @@
 module Gundeck.CanonicalInterpreter
   ( GundeckApp,
     runCanonicalInterpreter,
+    publishWithFanInWakeups,
   )
 where
 
@@ -28,19 +29,22 @@ import Control.Exception (throwIO)
 import Gundeck.Env (Env (..))
 import Gundeck.Monad (Gundeck, runDirect)
 import Gundeck.NotificationFanIn.Error
-import Gundeck.Options (Opts (..), Settings (..))
+import Gundeck.Options (NotificationFanInPostgres (..), Opts (..), Settings (..))
 import Hasql.Pool (UsageError)
 import Imports
 import Network.Wai.Utilities.Error qualified as Wai
 import Polysemy
 import Polysemy.Embed (runEmbedded)
 import Polysemy.Error
+import Wire.API.Notification.FanIn (FanInPush)
 import Wire.FanInEpochMembershipStore
 import Wire.FanInEpochMembershipStore.Postgres
 import Wire.FanInNotificationStore
 import Wire.FanInNotificationStore.Postgres
 import Wire.FanInNotificationSubsystem
 import Wire.FanInNotificationSubsystem.Interpreter
+import Wire.FanInWakeupQueue
+import Wire.Postgres (useWithResetAndRetry)
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now.IO (nowToIO)
 
@@ -61,7 +65,21 @@ type GundeckEffects =
    ]
 
 runCanonicalInterpreter :: Env -> GundeckApp a -> IO a
-runCanonicalInterpreter env action = do
+runCanonicalInterpreter env =
+  runCanonicalInterpreterWith env (useWithResetAndRetry env._notificationFanInPostgresPool)
+
+publishWithFanInWakeups :: [FanInPush] -> GundeckApp ()
+publishWithFanInWakeups pushes = embed @Gundeck $ do
+  env <- ask
+  let publish = publishFanInNotifications pushes
+  liftIO $
+    if env._options._notificationFanInPostgres._wakeups == Just True && not (null pushes)
+      then withFanInWakeups env._notificationFanInPostgresPool pushes $ \runSession ->
+        runCanonicalInterpreterWith env runSession publish
+      else runCanonicalInterpreter env publish
+
+runCanonicalInterpreterWith :: Env -> FanInSessionRunner -> GundeckApp a -> IO a
+runCanonicalInterpreterWith env runSession action = do
   result <-
     runM
       . runEmbedded (runDirect env)
@@ -72,7 +90,7 @@ runCanonicalInterpreter env action = do
       . mapError fanInMembershipStoreErrorToHttpError
       . nowToIO
       . interpretFanInEpochMembershipStoreToPostgres env._notificationFanInPostgresPool
-      . interpretFanInNotificationStoreToPostgres env._notificationFanInPostgresPool
+      . interpretFanInNotificationStoreWith runSession
       . interpretFanInNotificationSubsystem env._options._settings._federationDomain
       $ action
   either throwIO pure result

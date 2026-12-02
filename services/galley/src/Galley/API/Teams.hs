@@ -31,6 +31,7 @@ module Galley.API.Teams
     addTeamMember,
     getTeamConversationRoles,
     getTeamMembers,
+    listTeamMemberIds,
     bulkGetTeamMembers,
     getTeamMember,
     deleteTeamMember,
@@ -129,6 +130,7 @@ import Wire.Options.Galley (Opts, maxTeamSize, settings)
 import Wire.Sem.Now
 import Wire.Sem.Now qualified as Now
 import Wire.Sem.Paging.Cassandra
+import Wire.TeamCollaboratorsStore qualified as Collaborators
 import Wire.TeamCollaboratorsSubsystem
 import Wire.TeamJournal (TeamJournal)
 import Wire.TeamJournal qualified as Journal
@@ -460,6 +462,20 @@ getTeamMembers lzusr tid mbMaxResults mbPagingState = do
       mkSingleTeamMembersPage . map (setOptionalPerms (member `canSeePermsOf`))
 
 -- | like 'getTeamMembers', but with an explicit list of users we are to return.
+listTeamMemberIds ::
+  (Member (E.TeamMemberStore CassandraPaging) r, Member Collaborators.TeamCollaboratorsStore r) =>
+  TeamId ->
+  Maybe TeamMembersPagingState ->
+  Sem r TeamMemberIdsPage
+listTeamMemberIds tid pagingState = do
+  let state = C.PagingState . LBS.fromStrict <$> (pagingState >>= mtpsState)
+  page <- E.listTeamMembers @CassandraPaging tid state (unsafeRange 1000)
+  collaborators <-
+    if isNothing pagingState
+      then map TeamCollaborator.gUser <$> Collaborators.getAllTeamCollaborators tid
+      else pure []
+  pure $ MultiTablePage (collaborators <> map (^. M.userId) (pwsResults page)) (pwsHasMore page) (teamMemberPagingState page)
+
 bulkGetTeamMembers ::
   ( Member (ErrorS 'BulkGetMemberLimitExceeded) r,
     Member (ErrorS 'NotATeamMember) r,

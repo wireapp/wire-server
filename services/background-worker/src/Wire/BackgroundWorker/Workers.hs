@@ -19,7 +19,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Wire.BackgroundWorker.Workers (startWorker) where
+module Wire.BackgroundWorker.Workers (startWorker, configureWorker) where
 
 import Arbiter.Core qualified as ArbiterCore
 import Arbiter.Core.Job.Types.Internal qualified as ArbiterCore
@@ -83,21 +83,7 @@ startWorker scheduledConfig meetingsCleanupConfig = do
           { retentionHours = meetingsCleanupConfig.cleanOlderThanHours,
             batchSize = meetingsCleanupConfig.batchSize
           }
-      workerSettings =
-        JobWorkerSettings
-          { jobWorkerThreads = fromRange scheduledConfig.workerThreads,
-            jobPollInterval = jobDuration scheduledConfig.pollInterval,
-            jobVisibilityTimeout = jobDuration scheduledConfig.visibilityTimeout,
-            jobHeartbeatInterval = jobDuration scheduledConfig.jobHeartbeatInterval,
-            jobWorkerHeartbeatInterval = jobDuration scheduledConfig.workerHeartbeatInterval,
-            jobBackoffBase = scheduledConfig.backoffBase,
-            jobBackoffCap = jobDuration scheduledConfig.backoffCap,
-            jobJitter = toJobJitter scheduledConfig.jitter,
-            jobGracefulShutdownTimeout = fmap jobDuration scheduledConfig.gracefulShutdownTimeout,
-            jobReaperInterval = jobDuration scheduledConfig.reaperInterval,
-            jobReaperTimeout = jobDuration scheduledConfig.reaperTimeout,
-            jobWorkerStaleThreshold = jobDuration scheduledConfig.workerStaleThreshold
-          }
+      workerSettings = jobWorkerSettings scheduledConfig
       workersConfig =
         JobRunnerConfig
           { jobRunnerLogger = env.logger,
@@ -108,6 +94,26 @@ startWorker scheduledConfig meetingsCleanupConfig = do
           JobRunnerConfig JobRegistry
   liftIO $ runJobMigrations env.arbiterConnStr arbiterSchemaName
   liftIO $ runJobRunner env extEnv workersConfig cleanupConfig
+
+configureWorker :: JobConfig -> ArbiterWorker.WorkerConfig m payload -> ArbiterWorker.WorkerConfig m payload
+configureWorker = applyExplicitDefaults . jobWorkerSettings
+
+jobWorkerSettings :: JobConfig -> JobWorkerSettings
+jobWorkerSettings config =
+  JobWorkerSettings
+    { jobWorkerThreads = fromRange config.workerThreads,
+      jobPollInterval = jobDuration config.pollInterval,
+      jobVisibilityTimeout = jobDuration config.visibilityTimeout,
+      jobHeartbeatInterval = jobDuration config.jobHeartbeatInterval,
+      jobWorkerHeartbeatInterval = jobDuration config.workerHeartbeatInterval,
+      jobBackoffBase = config.backoffBase,
+      jobBackoffCap = jobDuration config.backoffCap,
+      jobJitter = toJobJitter config.jitter,
+      jobGracefulShutdownTimeout = fmap jobDuration config.gracefulShutdownTimeout,
+      jobReaperInterval = jobDuration config.reaperInterval,
+      jobReaperTimeout = jobDuration config.reaperTimeout,
+      jobWorkerStaleThreshold = jobDuration config.workerStaleThreshold
+    }
 
 jobDuration :: Duration -> NominalDiffTime
 jobDuration = realToFrac . duration

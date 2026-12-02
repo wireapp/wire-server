@@ -84,6 +84,8 @@ import Wire.API.Notification
 import Wire.API.Routes.Public.Gundeck (GundeckAPI)
 import Wire.API.Routes.Version
 import Wire.API.Routes.Version.Wai
+import Wire.FanInWakeupQueue (migrateFanInWakeupQueue)
+import Wire.JobSubsystem.Migrations (mkArbiterConnectionString)
 import Wire.OpenTelemetry
 
 run :: Opts -> IO ()
@@ -92,6 +94,9 @@ run opts = withTracer \tracer -> do
   let logger = env ^. applog
 
   FanInMigrations.runMigrations (HasqlPoolExt.rawPool (env ^. Env.notificationFanInPostgresPool)) logger
+  let fanIn = opts._notificationFanInPostgres
+  when (fanIn._wakeups == Just True) $
+    migrateFanInWakeupQueue =<< mkArbiterConnectionString fanIn._connection fanIn._password
 
   runDirect env setUpRabbitMqExchangesAndQueues
 

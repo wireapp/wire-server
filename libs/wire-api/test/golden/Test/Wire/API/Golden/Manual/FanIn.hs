@@ -23,6 +23,7 @@ import Data.Domain (Domain (..))
 import Data.Id
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Qualified (Qualified (..))
+import Data.Range (unsafeRange)
 import Data.UUID qualified as UUID
 import Imports
 import Test.Tasty
@@ -76,6 +77,9 @@ tests =
         testObjects
           [ (FanInCannonRequest (fixtureMember :| []) fixturePush, "testObject_FanInCannonRequest_persistent.json"),
             (FanInCannonRequest (fixtureMember :| [FanInMember fixtureUser (ClientId 2)]) fixtureTransientPush, "testObject_FanInCannonRequest_transient.json")
+          ],
+        testObjects
+          [ (FanInWakeRequest (unsafeRange [ConnId "example-connection"]), "testObject_FanInWakeRequest_full.json")
           ]
       ]
 

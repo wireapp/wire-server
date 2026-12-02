@@ -47,6 +47,11 @@ internalServer =
     :<|> Named @"push-notification" pushHandler
     :<|> Named @"bulk-push-notifications" bulkPushHandler
     :<|> Named @"fan-in-notifications" notifyFanInH
+    :<|> Named @"fan-in-wake"
+      ( \request -> do
+          (_, runtime, _) <- fanInEnvironment
+          NoContent <$ liftIO (wakeFanInSessions runtime request)
+      )
     :<|> Named @"check-presence" checkPresenceHandler
 
 pushHandler :: UserId -> ConnId -> RawJson -> Cannon (Maybe ())

@@ -20,18 +20,23 @@
 -- database reads never hold its lock.
 module Cannon.NotificationFanIn where
 
+import Bilge qualified
+import Cannon.App (maxLifetime)
 import Cannon.NotificationFanIn.Inbox
 import Cannon.Options qualified as O
 import Cannon.WS qualified as Legacy
 import Control.Concurrent.Async (concurrently)
-import Control.Concurrent.STM (retry)
+import Control.Concurrent.STM (check, retry)
 import Control.Exception (catch, evaluate, finally, throwIO, try)
 import Data.Aeson qualified as A
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as B8
+import Data.ByteString.Conversion (fromByteString, toByteString')
+import Data.Hashable (hash)
 import Data.Id
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
-import Data.Range (unsafeRange)
+import Data.Range (fromRange, unsafeRange)
 import Data.Set qualified as Set
 import GHC.Clock (getMonotonicTime)
 import Hasql.Pool (UsageError)
@@ -46,7 +51,9 @@ import Polysemy.Error hiding (catch, try)
 import Polysemy.State
 import Prometheus qualified as Prom
 import System.Logger qualified as Log
+import UnliftIO (timeout, tryAny)
 import Wire.API.Notification.FanIn
+import Wire.API.Presence qualified as Presence
 import Wire.FanInAckStore
 import Wire.FanInAckStore.Postgres
 import Wire.FanInDeliveryAccess
@@ -72,7 +79,7 @@ data FanInSocket = FanInSocket
 
 data ReadRequest = ReadRequested | ReadNotified !Double
 
-data SocketCommand = ReadBacklog !ReadRequest | Forward FanInPush | PeerClosed
+data SocketCommand = ReadBacklog !ReadRequest | RecoverBacklog | Forward FanInPush | PeerClosed
 
 data InputEnd = PeerDisconnected | PeerClose WS.Message | InvalidClientMessage
 
@@ -85,10 +92,11 @@ newFanInRuntime :: O.NotificationFanInPostgres -> IO FanInRuntime
 newFanInRuntime config = do
   pool <- PG.initPostgresPool config.pool config.connection config.password
   sockets <- newTVarIO Map.empty
-  -- Register the histograms before the first scrape, even with no ACKs yet.
+  -- Register the metrics before the first scrape.
   void (evaluate fanInAckLockWait)
   void (evaluate fanInAckProcessing)
   void (evaluate fanInAckBatchMessages)
+  void (evaluate fanInRecoveryChecks)
   registerFanInDeliveryMetrics
   pure FanInRuntime {pool, sockets}
 
@@ -136,9 +144,21 @@ notifySockets runtime request = do
             full <- isFullTBQueue entry.transient
             unless full (writeTBQueue entry.transient request.push)
           -- Several notifications can share the same read. Keep the earliest wake-up.
-          else modifyTVar' entry.wake $ \case
-            Just (ReadNotified pendingAt) -> Just (ReadNotified (min pendingAt notifiedAt))
-            _ -> Just (ReadNotified notifiedAt)
+          else markReadNotified notifiedAt entry
+
+wakeFanInSessions :: FanInRuntime -> FanInWakeRequest -> IO ()
+wakeFanInSessions runtime request = do
+  notifiedAt <- getMonotonicTime
+  atomically $ do
+    sockets <- readTVar runtime.sockets
+    for_ (fromRange request.sessions) $ \conn -> for_ (fromByteString (fromConnId conn)) $ \(Id uuid) ->
+      for_ (Map.lookup (FanInSessionId uuid) sockets) (markReadNotified notifiedAt)
+
+markReadNotified :: Double -> FanInSocket -> STM ()
+markReadNotified notifiedAt entry =
+  modifyTVar' entry.wake $ \case
+    Just (ReadNotified pendingAt) -> Just (ReadNotified (min pendingAt notifiedAt))
+    _ -> Just (ReadNotified notifiedAt)
 
 notifyFanIn :: O.Opts -> Legacy.Env -> FanInRuntime -> FanInCannonRequest -> IO ()
 notifyFanIn opts env runtime request = void $ runFanIn opts env runtime emptyFanInDeliveryState (notifyFanInSessions request)
@@ -172,8 +192,32 @@ fanInWebSocketApp opts env runtime uid cid pending = do
     Left err -> WS.rejectRequestWith pending WS.defaultRejectRequest {WS.rejectCode = statusCode err.code, WS.rejectMessage = "Fan-in connection rejected", WS.rejectBody = BS.toStrict (A.encode err)}
     Right sid -> do
       conn <- WS.acceptRequest pending
-      let close = do
+      let FanInSessionId uuid = sid
+          session = ConnId (toByteString' (Id uuid))
+          presencePath = "/i/fan-in/presences"
+          wakeResource = "http://" <> env.externalHostname <> ":" <> B8.pack (show env.portnum) <> "/i/fan-in/wake"
+          register = do
+            resource <-
+              maybe
+                (throwIO $ Wai.mkError status500 "server-error" "Invalid Cannon wake-up address")
+                pure
+                (fromByteString wakeResource)
+            void $
+              Bilge.runHttpT env.manager $
+                Bilge.put' env.upstream $
+                  Bilge.path presencePath
+                    . Bilge.timeout 5_000_000
+                    . Bilge.expect2xx
+                    . Bilge.json (Presence.Presence uid session resource cid 0 "")
+          unregister =
+            void $
+              tryAny $
+                Bilge.runHttpT env.manager $
+                  Bilge.delete' env.upstream $
+                    Bilge.paths [presencePath, toByteString' uid, fromConnId session] . Bilge.timeout 5_000_000 . Bilge.expect2xx
+          close = do
             atomically $ modifyTVar' runtime.sockets (Map.delete sid)
+            when opts._optsFanInWakeups unregister
             void (try @SomeException (run (closeFanInSession sid)))
             sentClose <- readIORef (WS.connectionSentClose conn)
             unless sentClose $ void (try @SomeException (WS.sendClose conn ("" :: Text)))
@@ -227,32 +271,56 @@ fanInWebSocketApp opts env runtime uid cid pending = do
               unless (null events) $ Prom.observe fanInWebSocketWrite (sendFinishedAt - sendStartedAt)
               Prom.observe fanInBatchEvents (fromIntegral (length [() | FanInEvent _ <- events]))
               unless (null events) requestRead
-            sendMessages preferTransient = do
+            -- A wake-up can be lost when Redis loses a registration or Arbiter
+            -- exhausts its retries. Stagger a full read and registration refresh
+            -- across sessions so recovery does not require the client to reconnect.
+            newRecoveryTimer =
+              traverse registerDelay $
+                (240 + hash (fromConnId session) `mod` 121) * 1_000_000 <$ guard opts._optsFanInWakeups
+            sendMessages recoveryTimer preferTransient = do
               let backlog = do
                     readRequest <- readTVar wake >>= maybe retry pure
                     writeTVar wake Nothing
                     pure (ReadBacklog readRequest)
                   ephemeral = Forward <$> readTBQueue transient
+                  recover = maybe retry (\timer -> readTVar timer >>= check) recoveryTimer $> RecoverBacklog
               command <-
                 atomically $
                   (PeerClosed <$ waitForEnd inbox)
+                    `orElse` recover
                     `orElse` (if preferTransient then ephemeral `orElse` backlog else backlog `orElse` ephemeral)
               case command of
                 PeerClosed -> pure ()
-                ReadBacklog readRequest -> sendBatch readRequest >> sendMessages True
+                ReadBacklog readRequest -> sendBatch readRequest >> sendMessages recoveryTimer True
+                RecoverBacklog -> do
+                  Prom.incCounter fanInRecoveryChecks
+                  -- Still read the durable backlog if the presence store is down.
+                  void (tryAny register)
+                  requestRead
+                  timer <- newRecoveryTimer
+                  sendMessages timer preferTransient
                 Forward push -> do
                   event <- run (deliverFanInTransient sid push)
                   for_ event (WS.sendBinaryData socket . A.encode)
-                  sendMessages False
-            sendUntilClosed =
-              sendMessages False `catch` \(err :: WS.ConnectionException) -> do
+                  sendMessages recoveryTimer False
+            sendUntilClosed = do
+              timer <- newRecoveryTimer
+              sendMessages timer False `catch` \(err :: WS.ConnectionException) -> do
                 -- A write racing with peer shutdown must let queued ACKs finish.
                 closed <- atomically ((True <$ waitForEnd inbox) `orElse` pure False)
                 unless closed (throwIO err)
+        let receiveAndSend = do
+              -- Register after adding the local socket and before the first
+              -- backlog read to cover notifications published as it connects.
+              when opts._optsFanInWakeups register
+              concurrently receiveMessages (concurrently processMessages sendUntilClosed)
+            runConnection
+              | opts._optsFanInWakeups = timeout (maxLifetime * 1_000_000) receiveAndSend
+              | otherwise = Just <$> receiveAndSend
         result <- try @SomeException $ do
-          (_, (end, ())) <- concurrently receiveMessages (concurrently processMessages sendUntilClosed)
           -- Finish earlier ACKs and stop sending events before replying to Close.
-          case end of
+          completed <- runConnection
+          for_ completed $ \(_, (end, ())) -> case end of
             PeerDisconnected -> pure ()
             PeerClose closeMessage -> do
               sentClose <- readIORef (WS.connectionSentClose socket)
@@ -265,6 +333,12 @@ fanInWebSocketApp opts env runtime uid cid pending = do
 
 fanInLatencyBuckets :: [Double]
 fanInLatencyBuckets = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10]
+
+{-# NOINLINE fanInRecoveryChecks #-}
+fanInRecoveryChecks :: Prom.Counter
+fanInRecoveryChecks =
+  Prom.unsafeRegister $
+    Prom.counter (Prom.Info "wire_cannon_fan_in_recovery_checks_total" "Periodic fan-in session checks for missed wake-ups")
 
 {-# NOINLINE fanInWakeToRead #-}
 fanInWakeToRead :: Prom.Histogram

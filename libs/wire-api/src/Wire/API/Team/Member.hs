@@ -39,6 +39,7 @@ module Wire.API.Team.Member
     TeamMemberList,
     TeamMemberListOptPerms,
     TeamMembersPage (..),
+    TeamMemberIdsPage,
     TeamMembersPagingState,
     teamMemberPagingState,
     newTeamMemberList,
@@ -234,6 +235,8 @@ instance PagingTable TeamMembersTable where
 type TeamMembersPagingName = "TeamMembers"
 
 type TeamMembersPage' = MultiTablePage TeamMembersPagingName "members" TeamMembersTable TeamMemberOptPerms
+
+type TeamMemberIdsPage = MultiTablePage TeamMembersPagingName "members" TeamMembersTable UserId
 
 newtype TeamMembersPage = TeamMembersPage {unTeamMembersPage :: TeamMembersPage'}
   deriving stock (Eq, Show, Generic)

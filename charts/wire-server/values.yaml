@@ -979,6 +979,12 @@ spar:
 
 background-worker:
   replicaCount: 1
+  fanIn:
+    enabled: false
+    replicaCount: 1
+    jobs:
+      workerThreads: 4
+      pollInterval: 50ms
   # Must exceed jobs.gracefulShutdownTimeout so Kubernetes does not
   # force-kill the worker before it can finish shutting down.
   terminationGracePeriodSeconds: 40

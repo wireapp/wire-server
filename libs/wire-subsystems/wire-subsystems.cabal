@@ -379,6 +379,7 @@ library
     Wire.FanInNotificationStore
     Wire.FanInNotificationStore.Postgres
     Wire.FanInNotificationStore.Postgres.Queries
+    Wire.FanInWakeupQueue
     Wire.FanInNotificationSubsystem
     Wire.FanInNotificationSubsystem.Interpreter
     Wire.FeaturesConfigSubsystem

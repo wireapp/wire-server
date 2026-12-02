@@ -133,7 +133,8 @@ makeLenses ''RedisEndpoint
 data NotificationFanInPostgres = NotificationFanInPostgres
   { _connection :: !(Map Text Text),
     _password :: !(Maybe FilePathSecrets),
-    _pool :: !PoolConfig
+    _pool :: !PoolConfig,
+    _wakeups :: !(Maybe Bool)
   }
   deriving (Show, Generic)
 
