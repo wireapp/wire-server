@@ -93,12 +93,30 @@ download_results() {
 
 cannon_status() {
     kube get pod "$1" -o json --request-timeout=20s |
-        jq '{captured_at: (now | todate), uid: .metadata.uid, resources: [
+        jq '{captured_at: (now | todate), uid: .metadata.uid, node: .spec.nodeName, resources: [
             .spec.containers[] | select(.name == "cannon") | .resources
         ], containers: [
             .status.containerStatuses[]? | select(.name == "cannon") |
             {name, image, ready, restartCount, state, lastState}
         ]}'
+}
+
+wakeup_workers_status() {
+    kube get pods -l app=fan-in-worker -o json --request-timeout=20s |
+        jq '[
+            .items[] |
+            select(.metadata.deletionTimestamp == null and .status.podIP != null) |
+            (.status.containerStatuses[]? | select(.name == "fan-in-worker" and .ready)) as $status |
+            (.spec.containers[] | select(.name == "fan-in-worker") | .readinessProbe.httpGet.port) as $port |
+            (.status.podIP | if contains(":") then "[" + . + "]" else . end) as $host |
+            {
+                name: .metadata.name,
+                uid: .metadata.uid,
+                url: "http://\($host):\($port)",
+                restart_count: $status.restartCount,
+                started_at: $status.state.running.startedAt
+            }
+        ] | sort_by(.name)'
 }
 
 sample_cannon_cpu() {
@@ -186,7 +204,7 @@ collect_cannon_diagnostics() {
     local current=/dev/null previous=/dev/null
     [[ $log_ok != true ]] || current="$prefix.log"
     [[ $previous_ok != true ]] || previous="$prefix.previous.log"
-    jq -n -f "$tools_dir/cannon-diagnostics.jq" \
+    jq -n -L "$tools_dir" -f "$tools_dir/cannon-diagnostics.jq" \
         --argjson before "$before" --argjson after "$after" \
         --arg from "$from" --arg to "$to" --arg source "$source" \
         --argjson log_ok "$log_ok" --argjson previous_ok "$previous_ok" \
@@ -194,6 +212,22 @@ collect_cannon_diagnostics() {
         --rawfile current "$current" --rawfile previous "$previous" \
         --slurpfile cpu_samples "$prefix.cpu.jsonl" \
         > "$prefix.diagnostics.json"
+}
+
+collect_wakeup_diagnostics() {
+    local dir=$1 name before_prom after_prom after="$1/wakeup-workers.after.json"
+    [[ -s $after ]] || after=/dev/null
+    jq -r '.[].name' "$dir/wakeup-workers.before.json" |
+        while IFS= read -r name; do
+            before_prom="$dir/$name.before.prom"
+            after_prom="$dir/$name.after.prom"
+            [[ -s $before_prom ]] || before_prom=/dev/null
+            [[ -s $after_prom ]] || after_prom=/dev/null
+            jq -n -L "$tools_dir" -f "$tools_dir/wakeup-diagnostics.jq" \
+                --arg name "$name" \
+                --slurpfile before "$dir/wakeup-workers.before.json" --slurpfile after "$after" \
+                --rawfile before_prom "$before_prom" --rawfile after_prom "$after_prom" || return 1
+        done | jq -s . > "$dir/wakeup.diagnostics.json"
 }
 
 parent=$(dirname -- "$RUN_DIR")
@@ -249,6 +283,13 @@ if [[ $source_path != --collect ]]; then
         echo 'Set FAN_IN_AUTOMATIC_WAKEUPS=true for a run with multiple Cannon pods.' >&2
         exit 2
     fi
+    if [[ $effective_wakeups == true ]]; then
+        wakeup_workers_status > "$stage/input/wakeup-workers.before.json"
+        if ! jq -e 'select(length > 0) | map({name, url})' "$stage/input/wakeup-workers.before.json" > "$stage/input/worker-metrics.json"; then
+            echo 'No ready fan-in-worker pods found.' >&2
+            exit 1
+        fi
+    fi
     printf '%s\n' "$cannon_count" > "$stage/input/cannon-count"
     go_bin=$repo_dir/.env/bin/go
     [[ -x $go_bin ]] || go_bin=go
@@ -268,6 +309,9 @@ else
     mkdir "$RUN_DIR"
     cp input/*-producer.json input/*-worker-*.json input/report.manifest.json "$RUN_DIR/"
     input/fan-in-load clean
+fi
+if [ -f input/worker-metrics.json ]; then
+    exec input/fan-in-load execute -worker-metrics input/worker-metrics.json
 fi
 exec input/fan-in-load execute
 RUNNER
@@ -319,6 +363,9 @@ spec:
           result=\$?
           mkdir -p /work/results
           cp /work/input/cannon*.before.json /work/input/cannon-count /work/results/
+          if [ -f /work/input/wakeup-workers.before.json ]; then
+            cp /work/input/wakeup-workers.before.json /work/results/
+          fi
           mv /work/runner.log /work/results/runner.log
           printf '%s\n' "\$result" > /work/exit.tmp
           mv /work/exit.tmp /work/exit
@@ -382,6 +429,14 @@ for ((i = 0; i < cannon_count; i++)); do
         echo "Could not summarize diagnostics for cannon-$i. The raw results will still be collected." >&2
     fi
 done
+if [[ -s $stage/collected/wakeup-workers.before.json ]]; then
+    if ! wakeup_workers_status > "$stage/collected/wakeup-workers.after.json"; then
+        rm -f "$stage/collected/wakeup-workers.after.json"
+    fi
+    if ! collect_wakeup_diagnostics "$stage/collected"; then
+        echo 'Could not summarize fan-in worker diagnostics. The raw results will still be collected.' >&2
+    fi
+fi
 printf '%s\n' "$result" > "$stage/collected/exit-code"
 if [[ -e $RUN_DIR || -L $RUN_DIR ]]; then
     echo "Results now exist at $RUN_DIR. Leaving pod $pod available for collection." >&2

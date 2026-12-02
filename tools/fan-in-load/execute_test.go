@@ -133,7 +133,10 @@ func TestExecuteWaitsForDeliveryAndSavesResults(t *testing.T) {
 			if err := writeRunManifests(dir, run, m); err != nil {
 				t.Fatal(err)
 			}
-			err := executeRun(ctx, dir, 2*time.Second, 2*time.Second)
+			workerMetrics := []metricsTarget{{Name: "fan-in-worker-test", URL: server.URL}}
+			metrics["fan-in-worker-test.before.prom"] = "wire_cannon_fan_in_test 1\n"
+			metrics["fan-in-worker-test.after.prom"] = "wire_cannon_fan_in_test 1\n"
+			err := executeRun(ctx, dir, 2*time.Second, 2*time.Second, workerMetrics)
 			if (err != nil) != dropDelivery {
 				t.Fatalf("unexpected execute result: %v", err)
 			}

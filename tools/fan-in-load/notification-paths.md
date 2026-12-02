@@ -15,7 +15,7 @@ flowchart LR
     Driver["Load driver or integration test"]
     Gundeck["Gundeck"]
     DB[("Fan-in PostgreSQL")]
-    Jobs["RabbitMQ background jobs"]
+    Jobs["Arbiter wake-up jobs"]
     Worker["Notification worker"]
     Presence["Presence API"]
     Cannon["Cannon"]
@@ -25,11 +25,11 @@ flowchart LR
     Origin -.->|Publish an event to a stream| Gundeck
     Driver -->|POST /i/fan-in/push| Gundeck
     Gundeck -->|Store events and update stream heads| DB
-    Gundeck -.->|Schedule recipient resolution| Jobs
-    Jobs -.-> Worker
-    Worker -.->|Find connected clients by Cannon instance| Presence
-    Cannon -.->|Register live fan-in connections| Presence
-    Worker -.->|One wake-up per relevant instance| Cannon
+    Gundeck -->|Enqueue with the persistent write| Jobs
+    Jobs --> Worker
+    Worker -->|Find connected clients by Cannon instance| Presence
+    Cannon -->|Register live fan-in connections| Presence
+    Worker -->|Wake matching sessions on each relevant pod| Cannon
     Worker -.->|Notify eligible mobile clients| SNS
     SNS -.->|Something new is available| Client
     Driver -->|Explicit POST /i/fan-in wake-up| Cannon
@@ -69,8 +69,8 @@ sequenceDiagram
     G->>G: Validate persistent event and choose stream
     G->>D: Append event and advance last notification ID
     G-->>P: 204 after persistence
-    alt RFC wake-up path
-        G--)W: Schedule background job via RabbitMQ
+    alt Automatic wake-up path
+        G--)W: Claim the Arbiter job written with the event
         W->>W: Resolve target devices and group by Presence
         W->>C: Notify relevant sessions on this instance
     else Load test path
@@ -84,12 +84,11 @@ sequenceDiagram
     C->>D: Advance acknowledged prefix for that stream
 ```
 
-In the RFC, the background worker also sends low-latency SNS hints to devices
-with native push tokens. A device can respond by reconnecting and resuming its
-WebSocket. In the current load test, the driver supplies the recipients and
-calls the same Cannon instance that holds the sockets. Fan-in sessions
-currently use Cannon's local registry. Background scheduling, fan-in Presence,
-and SNS integration remain to be wired. [RFC wake-up design](https://wearezeta.atlassian.net/wiki/spaces/PAD/pages/2774597689/2026-04-14+RFC+Notification+fan-in#Logic-for-the-background-job) · [Load-driver publish](traffic.go) · [Cannon socket adapter](../../services/cannon/src/Cannon/NotificationFanIn.hs)
+The load test can use direct wake-ups or let Arbiter resolve recipients and
+wake the Cannon pods. Fan-in sessions register in a separate Redis namespace
+and Cannon periodically refreshes presence and reads for missed wake-ups.
+Automatic wake-ups cover users, specific clients, teams, and MLS epochs.
+Connection-stream wake-ups and SNS hints still need wiring. [RFC wake-up design](https://wearezeta.atlassian.net/wiki/spaces/PAD/pages/2774597689/2026-04-14+RFC+Notification+fan-in#Logic-for-the-background-job) · [Wake-up worker](../../services/background-worker/src/Wire/BackgroundWorker/FanIn.hs) · [Cannon socket adapter](../../services/cannon/src/Cannon/NotificationFanIn.hs)
 
 ## Choose the stream
 

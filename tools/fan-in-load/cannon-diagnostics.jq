@@ -1,15 +1,29 @@
+include "prometheus-diagnostics";
+
 def restart_count($snapshot): $snapshot.containers[0].restartCount;
 def started_at($snapshot): $snapshot.containers[0].state.running.startedAt;
 
-def counter($text; $name):
-  first(
-    $text | split("\n")[] | select(startswith($name + " ")) |
-    split(" ") | .[1] | tonumber?
-  ) // null;
-
-def counter_delta($before; $after):
-  if $before != null and $after != null and $after >= $before
-  then $after - $before else null end;
+def rts_usage($before; $after; $same_process):
+  def delta($metric):
+    ("wire_cannon_rts_" + $metric + "_total") as $name |
+    if $same_process then counter_delta(counter($before; $name); counter($after; $name)) else null end;
+  delta("gc_cpu_seconds") as $gc |
+  delta("mutator_cpu_seconds") as $mutator |
+  delta("elapsed_seconds") as $elapsed |
+  ($gc != null and $mutator != null and $elapsed != null) as $comparable |
+  {
+    comparable: $comparable,
+    capabilities: counter($after; "wire_cannon_rts_capabilities"),
+    elapsed_seconds: $elapsed,
+    gc_cpu_seconds: $gc,
+    mutator_cpu_seconds: $mutator,
+    gc_elapsed_seconds: delta("gc_elapsed_seconds"),
+    allocated_bytes: delta("allocated_bytes"),
+    gc_collections: delta("gc_collections"),
+    gc_cpu_fraction: (if $comparable and ($gc + $mutator) > 0 then $gc / ($gc + $mutator) else null end),
+    mean_gc_cores: (if $comparable and $elapsed > 0 then $gc / $elapsed else null end),
+    mean_mutator_cores: (if $comparable and $elapsed > 0 then $mutator / $elapsed else null end)
+  };
 
 def ack_batching($before; $after; $comparable):
   "wire_cannon_fan_in_ack_batch_messages" as $name |
@@ -38,36 +52,6 @@ def cpu_usage($samples; $from; $to):
     last_sample: (last // null)
   };
 
-def histogram_buckets($text; $name):
-  [
-    $text | split("\n")[] | select(startswith($name + "_bucket{")) |
-    capture("le=\"(?<bound>[^\"]+)\"\\} (?<count>[^ ]+)") |
-    {key: .bound, value: (.count | tonumber)}
-  ] | from_entries;
-
-def histogram_delta($before; $after; $name; $comparable):
-  (if $comparable then
-    counter_delta(counter($before; $name + "_count"); counter($after; $name + "_count"))
-   else null end) as $count |
-  (if $count > 0 then
-    counter_delta(counter($before; $name + "_sum"); counter($after; $name + "_sum"))
-   else null end) as $sum |
-  {
-    count: $count,
-    mean_seconds: (if $sum != null then $sum / $count else null end),
-    p95_upper_bound_seconds: (
-      if $count > 0 then
-        histogram_buckets($before; $name) as $baseline |
-        [
-          histogram_buckets($after; $name) | to_entries[] |
-          select(.key != "+Inf") |
-          select(counter_delta($baseline[.key]; .value) >= ($count * 0.95)) |
-          .key | tonumber
-        ] | min
-      else null end
-    )
-  };
-
 ($before.uid != null and $after.uid != null) as $known_pods |
 (if $known_pods then $before.uid != $after.uid else null end) as $replaced |
 (restart_count($before)) as $restarts_before |
@@ -88,6 +72,8 @@ def histogram_delta($before; $after; $name; $comparable):
   pod: {
     uid_before: $before.uid,
     uid_after: $after.uid,
+    node_before: $before.node,
+    node_after: $after.node,
     replaced: $replaced,
     restarted: $restarted,
     restarts_before: $restarts_before,
@@ -95,6 +81,7 @@ def histogram_delta($before; $after; $name; $comparable):
     restart_delta: $restart_delta
   },
   cpu_usage: cpu_usage(($ARGS.named.cpu_samples // []); $from; $to),
+  rts: rts_usage($before_prom; $after_prom; $comparable),
   pong_timeouts: {
     log_coverage: (
       if ($log_ok or $previous_ok) | not then "unavailable"

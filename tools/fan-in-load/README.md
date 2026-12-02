@@ -118,11 +118,12 @@ CPU and network utilization separately.
 
 For larger runs, vary connected device count, publish rate, group sizes,
 and payload bytes independently. Increase reconnect pressure by stopping
-and restarting multiple initialized shards together. The online producer
-explicitly sends one wake-up with the stream's recipients to the single
-Cannon pod. The measurements cover Gundeck ingestion, storage, and Cannon
-delivery and acknowledgements. End-user publication through Brig and Galley,
-automatic wake-up fan-out, and client encryption are outside this workload.
+and restarting multiple initialized shards together. In direct mode the
+online producer sends the wake-up with the stream's recipients to Cannon.
+With `FAN_IN_AUTOMATIC_WAKEUPS=true`, Gundeck enqueues the wake-up in Arbiter
+and the background worker resolves online recipients. Both modes exercise
+ingestion, storage, Cannon delivery, and acknowledgements. End-user publication
+through Brig and Galley and client encryption are outside this workload.
 The driver exercises team and synthetic MLS epoch streams. User, individual
 client, and local or remote connection streams are outside its traffic mix.
 
@@ -234,6 +235,13 @@ In this mode the driver leaves wake-ups to the background worker and saves
 diagnostics for both pods as `cannon.diagnostics.json` and
 `cannon-1.diagnostics.json`.
 
+Automatic wake-ups require `background-worker.fanIn.enabled: true` and
+compatible Cannon, Gundeck, Galley, and background-worker images. The wrapper
+also saves `wakeup.diagnostics.json` with queue wait and execution timings
+for each worker. Counts are job attempts and can include retries. The raw
+metrics are retained for each worker, and deltas are unavailable if it
+restarts or is replaced during the run.
+
 The wrapper collects the worker and producer journals, report when available,
 runner log, exit code, Cannon metrics, and Cannon pod status before and after
 the run. `cannon.diagnostics.json` records the count and timestamps of observed
@@ -249,6 +257,20 @@ in millicores, using distinct samples timestamped within the run window.
 These are rolling samples. If the Kubernetes Metrics API is unavailable,
 the wrapper still collects the remaining results. A wrapper interruption
 discards its unsaved CPU samples. Resumed collection records any new samples.
+
+For CPU diagnosis, run `scenario.idle-256.json` and `scenario.256-at-5.json`
+with the same Cannon image, runtime flags, and replica count. Wait until
+the sockets have synchronized before sampling the Cannon process. Sample
+again during steady publishing, excluding fixture setup and delivery drain.
+Pod snapshots record the node name so the capture can be matched to the
+node's CPU and throttling metrics.
+
+`rts` in the diagnostics uses before/after scrapes of Cannon's cumulative
+GHC counters. It reports allocated bytes, GC count and elapsed time, the
+average cores spent in GC and in the mutator, and GC's fraction of those two
+CPU totals. A restart, replacement, or missing CPU counter makes the RTS
+comparison unavailable. The fraction describes GHC runtime CPU, while
+`cpu_usage` measures the whole container using Kubernetes rolling samples.
 
 `ack_timings` in the same file summarizes the notification ACK path in Cannon.
 Each timing includes a sample count, a mean in seconds, and the upper edge of

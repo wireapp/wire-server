@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,14 +18,31 @@ func executeCommand(flags *flag.FlagSet) func(context.Context) error {
 	readyTimeout := flags.Duration("ready-timeout", 2*time.Minute, "time to wait for all workers to synchronize")
 	drainTimeout := flags.Duration("drain-timeout", time.Minute, "time to wait for expected deliveries")
 	timeout := flags.Duration("timeout", 30*time.Minute, "time limit for the entire workload")
+	workerMetrics := flags.String("worker-metrics", "", "JSON list of fan-in worker metrics targets")
 	return func(ctx context.Context) error {
 		directory := os.Getenv("RUN_DIR")
 		if directory == "" || *readyTimeout <= 0 || *drainTimeout <= 0 || *timeout <= 0 {
 			return errors.New("execute requires RUN_DIR and positive timeouts")
 		}
+		var targets []metricsTarget
+		if *workerMetrics != "" {
+			if err := readJSON(*workerMetrics, &targets); err != nil {
+				return err
+			}
+			seen := make(map[string]bool)
+			for _, target := range targets {
+				if !strings.HasPrefix(target.Name, "fan-in-worker-") || filepath.Base(target.Name) != target.Name || seen[target.Name] {
+					return fmt.Errorf("invalid or duplicate metrics target name %q", target.Name)
+				}
+				if _, err := newAPI(target.URL); err != nil {
+					return fmt.Errorf("metrics target %s: %w", target.Name, err)
+				}
+				seen[target.Name] = true
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
-		return executeRun(ctx, directory, *readyTimeout, *drainTimeout)
+		return executeRun(ctx, directory, *readyTimeout, *drainTimeout, targets)
 	}
 }
 
@@ -33,7 +51,12 @@ type workloadPhase struct {
 	workers  []roleManifest
 }
 
-func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeout time.Duration) error {
+type metricsTarget struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeout time.Duration, workerTargets []metricsTarget) error {
 	var report roleManifest
 	if err := readJSON(filepath.Join(directory, "report.manifest.json"), &report); err != nil {
 		return err
@@ -87,23 +110,21 @@ func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeou
 			}
 		}
 	}
-	saveAllMetrics := func(ctx context.Context, when string) error {
-		var result error
-		for i, origin := range cannons {
-			prefix := "cannon"
-			if i > 0 {
-				prefix = fmt.Sprintf("cannon-%d", i)
-			}
-			result = errors.Join(result, saveMetrics(ctx, origin, filepath.Join(directory, prefix+"."+when+".prom")))
+	targets := make([]metricsTarget, 0, len(cannons)+len(workerTargets))
+	for i, origin := range cannons {
+		name := "cannon"
+		if i > 0 {
+			name = fmt.Sprintf("cannon-%d", i)
 		}
-		return result
+		targets = append(targets, metricsTarget{Name: name, URL: origin})
 	}
+	targets = append(targets, workerTargets...)
 	var runErr, metricsErr error
 	for i, phase := range phases {
 		before := func() {}
 		if i == 0 {
 			before = func() {
-				metricsErr = saveAllMetrics(ctx, "before")
+				metricsErr = captureMetrics(ctx, directory, "before", targets)
 			}
 		}
 		if err := executePhase(ctx, directory, m, phase, readyTimeout, drainTimeout, before); err != nil {
@@ -113,9 +134,7 @@ func executeRun(ctx context.Context, directory string, readyTimeout, drainTimeou
 	}
 
 	// Preserve diagnostics even when the workload timed out or failed.
-	captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
-	afterErr := saveAllMetrics(captureCtx, "after")
+	afterErr := captureMetrics(context.WithoutCancel(ctx), directory, "after", targets)
 	reportErr := runReportTask(context.WithoutCancel(ctx), m, *report.Report, directory, filepath.Join(directory, report.Output))
 	return errors.Join(runErr, metricsErr, afterErr, reportErr)
 }
@@ -226,8 +245,25 @@ func (t *deliveryTracker) missing(m manifest) int {
 	return missing
 }
 
-func saveMetrics(ctx context.Context, cannon, path string) error {
-	api, err := newAPI(cannon)
+func captureMetrics(ctx context.Context, directory, stage string, targets []metricsTarget) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	results := make(chan error, len(targets))
+	for _, target := range targets {
+		go func() {
+			path := filepath.Join(directory, target.Name+"."+stage+".prom")
+			results <- saveMetrics(ctx, target.URL, path)
+		}()
+	}
+	var result error
+	for range targets {
+		result = errors.Join(result, <-results)
+	}
+	return result
+}
+
+func saveMetrics(ctx context.Context, origin, path string) error {
+	api, err := newAPI(origin)
 	if err != nil {
 		return err
 	}
@@ -241,7 +277,7 @@ func saveMetrics(ctx context.Context, cannon, path string) error {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("capture %s: Cannon metrics returned HTTP %d", path, response.StatusCode)
+		return fmt.Errorf("capture %s: metrics endpoint returned HTTP %d", path, response.StatusCode)
 	}
 	file, err := newOutput(path)
 	if err != nil {
