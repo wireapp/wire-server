@@ -21,7 +21,6 @@ import Cannon.NotificationFanIn.Inbox
 import Imports
 import Test.Tasty
 import Test.Tasty.HUnit
-import Wire.API.Event.WebSocketProtocol (AckData (..))
 import Wire.API.Notification.FanIn (FanInClientMessage (..))
 
 tests :: TestTree
@@ -30,9 +29,9 @@ tests =
     "Fan-in ACK inbox"
     [ testCase "takes only ACKs already queued, up to the configured size" $ do
         inbox <- newInbox @()
-        let first = AckData 1 False
-            second = AckData 2 False
-            third = AckData 3 True
+        let first = 1
+            second = 2
+            third = 3
         atomically $ mapM_ (writeMessage inbox . FanInAck) [second, third]
         atomically (takeAckBatch 2 inbox first)
           >>= (([first, second] @?=) . toList)
@@ -41,8 +40,8 @@ tests =
           >>= (Just [third] @?=) . fmap toList,
       testCase "preserves full-sync and close order" $ do
         inbox <- newInbox
-        let first = AckData 1 False
-            second = AckData 2 False
+        let first = 1
+            second = 2
         atomically $ do
           mapM_ (writeMessage inbox) [FanInAck first, FanInAckFullSync, FanInAck second]
           finishInbox inbox ()

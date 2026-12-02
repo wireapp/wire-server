@@ -63,7 +63,7 @@ type CannonAPI =
     :<|> Named
            "consume-events"
            ( Summary "Consume events over a websocket connection"
-               :> Description "Resume from server-side acknowledgements. Ordering is guaranteed within each stream. A missing client ID selects all owned clients. Events use session delivery tags; synchronization has no delivery tag or sync marker."
+               :> Description "Resume from server-side acknowledgements. Ordering is guaranteed within each stream. A missing client ID selects all owned clients. An ACK covers the named delivery tag and all earlier deliveries in its stream. Synchronization has no delivery tag or sync marker."
                :> From 'V20
                :> "events"
                :> ZUser

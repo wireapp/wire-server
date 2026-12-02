@@ -31,7 +31,7 @@ import Polysemy
 import Polysemy.Error
 import Polysemy.State
 import Test.Hspec
-import Wire.API.Event.WebSocketProtocol (AckData (..), EventData (..))
+import Wire.API.Event.WebSocketProtocol (EventData (..))
 import Wire.API.MLS.Epoch (Epoch (..))
 import Wire.API.MLS.Group (GroupId (..))
 import Wire.API.Notification (NotificationId, queuedNotificationId)
@@ -72,7 +72,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (U uid) [2]
       first <- readFanInSession sid (unsafeRange 100)
       repeated <- readFanInSession sid (unsafeRange 100)
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 1)
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
       resumed <- readFanInSession reopened (unsafeRange 100)
@@ -90,22 +90,20 @@ spec = describe "Fan-in delivery" $ do
       replay <- readFanInSession next (unsafeRange 100)
       pure (eventIds first, eventIds replay)
     snd <$> result `shouldBe` Right ([nid 2], [nid 2])
-  it "does not advance beyond a gap when single acknowledgements arrive out of order" $ do
+  it "advances through the tagged delivery and ignores earlier or duplicate ACKs" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
       _ <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
-      handleFanInClientMessage sid (FanInAck (AckData 2 False))
-      cursorBefore <- gets @Model (Map.lookup (FanInUserAck uid cid) . acks)
-      blockedLookups <- gets @Model lookups
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 2)
       cursorAfter <- gets @Model (Map.lookup (FanInUserAck uid cid) . acks)
       committedLookups <- gets @Model lookups
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 1)
+      handleFanInClientMessage sid (FanInAck 2)
       duplicateLookups <- gets @Model lookups
-      pure (cursorBefore, cursorAfter, blockedLookups, committedLookups, duplicateLookups)
-    snd <$> result `shouldBe` Right (Just (nid 1), Just (nid 3), [], [ClientLookup], [ClientLookup])
+      pure (cursorAfter, committedLookups, duplicateLookups)
+    snd <$> result `shouldBe` Right (Just (nid 3), [ClientLookup], [ClientLookup])
   it "replays unacknowledged events after a reconnect" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
@@ -116,33 +114,34 @@ spec = describe "Fan-in delivery" $ do
       replayed <- readFanInSession new (unsafeRange 100)
       pure (eventIds sent, eventIds replayed)
     snd <$> result `shouldBe` Right ([nid 2, nid 3], [nid 2, nid 3])
-  it "handles multiple acknowledgements across independently ordered streams" $ do
+  it "cumulatively acknowledges the tagged stream and leaves earlier tags in other streams pending" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
       addRows (C uid cid) [4, 5]
       events <- readFanInSession sid (unsafeRange 100)
-      handleFanInClientMessage sid (FanInAck (AckData 3 True))
-      pure (eventIds events)
-    snd <$> result `shouldBe` Right [nid 2, nid 3, nid 4, nid 5]
-    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
-    Map.lookup (FanInClientAck uid cid) model.acks `shouldBe` Just (nid 4)
-  it "coalesces single ACKs across streams while preserving gaps" $ do
+      handleFanInClientMessage sid (FanInAck 4)
+      closeFanInSession sid
+      reopened <- openFanInSession uid (Just cid)
+      replay <- readFanInSession reopened (unsafeRange 100)
+      pure (eventIds events, eventIds replay)
+    snd <$> result `shouldBe` Right ([nid 2, nid 3, nid 4, nid 5], [nid 2, nid 3])
+    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
+    Map.lookup (FanInClientAck uid cid) model.acks `shouldBe` Just (nid 5)
+  it "coalesces an ACK batch to the highest tag for each stream" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3, 4]
       addRows (C uid cid) [5, 6]
       _ <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
-      acknowledgeFanInBatch sid (AckData 2 False :| [AckData 5 False])
-      blockedLookups <- gets @Model lookups
-      acknowledgeFanInBatch sid (AckData 1 False :| [AckData 4 False])
+      acknowledgeFanInBatch sid (2 :| [5, 1, 4])
       committedLookups <- gets @Model lookups
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
       replay <- readFanInSession reopened (unsafeRange 100)
-      pure (blockedLookups, committedLookups, eventIds replay)
-    snd <$> result `shouldBe` Right ([], [ClientLookup], [nid 4])
+      pure (committedLookups, eventIds replay)
+    snd <$> result `shouldBe` Right ([ClientLookup], [nid 4])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
     Map.lookup (FanInClientAck uid cid) model.acks `shouldBe` Just (nid 6)
   it "persists valid ACKs before an invalid tag and discards later ACKs" $ do
@@ -150,7 +149,7 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
       _ <- readFanInSession sid (unsafeRange 100)
-      acknowledgeFanInBatch sid (AckData 1 False :| [AckData 99 False, AckData 2 False])
+      acknowledgeFanInBatch sid (1 :| [99, 2])
     either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
   it "rejects future delivery tags without advancing durable cursors" $ do
@@ -158,20 +157,19 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2]
       _ <- readFanInSession sid (unsafeRange 100)
-      handleFanInClientMessage sid (FanInAck (AckData 2 True))
+      handleFanInClientMessage sid (FanInAck 2)
     either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
-  it "bounds outstanding state even when the final tag is acknowledged first" $ do
+  it "releases the bounded delivery window through an acknowledged tag" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2 .. 151]
       first <- readFanInSession sid (unsafeRange 10000)
-      handleFanInClientMessage sid (FanInAck (AckData 100 False))
       blocked <- readFanInSession sid (unsafeRange 10000)
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 100)
       next <- readFanInSession sid (unsafeRange 10000)
       pure (length (eventIds first), eventIds blocked, eventIds next)
-    snd <$> result `shouldBe` Right (100, [], [nid 102])
+    snd <$> result `shouldBe` Right (100, [], map nid [102 .. 151])
   it "signals an expired cursor once and resumes only after full-sync acknowledgement" $ do
     let expired = initial {rows = Map.singleton (U uid) [notification 2, notification 3], heads = Map.singleton (U uid) (nid 3), acks = Map.singleton (FanInUserAck uid cid) (nid 1)}
     (model, result) <- runScenario expired $ do
@@ -219,7 +217,7 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid Nothing
       addRows (U uid) [2]
       events <- readFanInSession sid (unsafeRange 100)
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 1)
       pure (eventIds events)
     snd <$> result `shouldBe` Right [nid 2]
     for_ [cid, ClientId 2] $ \client -> Map.lookup (FanInUserAck uid client) model.acks `shouldBe` Just (nid 2)
@@ -230,7 +228,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (T tid) [2]
       sent <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {teams = []})
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 1)
       addRows (T tid) [3]
       afterRemoval <- readFanInSession sid (unsafeRange 100)
       pure (eventIds sent, eventIds afterRemoval)
@@ -245,7 +243,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (T tid) [3]
       sent <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {teams = []})
-      handleFanInClientMessage sid (FanInAck (AckData 2 True))
+      acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {teams = [tid]})
       replay <- readFanInSession sid (unsafeRange 100)
       pure (eventIds sent, eventIds replay)
@@ -262,7 +260,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (E gid epoch) [2, 3]
       received <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
-      handleFanInClientMessage sid (FanInAck (AckData 2 True))
+      handleFanInClientMessage sid (FanInAck 2)
       ackLookups <- gets @Model (reverse . lookups)
       pure (eventIds received, ackLookups)
     snd <$> result `shouldBe` Right ([nid 2, nid 3], [ClientLookup, EpochLookup])
@@ -277,7 +275,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (L other) [2]
       addRows (R remote other) [3]
       received <- readFanInSession sid (unsafeRange 100)
-      handleFanInClientMessage sid (FanInAck (AckData 2 True))
+      acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {connections = []})
       addRows (L other) [4]
       addRows (R remote other) [5]
@@ -299,7 +297,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       event <- deliverFanInTransient sid (transientPush (FanInTargetUser uid))
-      handleFanInClientMessage sid (FanInAck (AckData 1 False))
+      handleFanInClientMessage sid (FanInAck 1)
       pure (eventIds (toList event))
     snd <$> result `shouldBe` Right [nid 2]
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)

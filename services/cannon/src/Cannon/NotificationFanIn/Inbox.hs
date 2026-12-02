@@ -29,7 +29,6 @@ where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Imports
-import Wire.API.Event.WebSocketProtocol (AckData)
 import Wire.API.Notification.FanIn (FanInClientMessage (..))
 
 data Inbox end = Inbox (TBQueue FanInClientMessage) (TMVar end)
@@ -55,7 +54,7 @@ waitForEnd (Inbox _ end) = readTMVar end
 
 -- Drain only ACKs already queued. A full-sync message stays at the head of
 -- the queue for the next call to readInput.
-takeAckBatch :: Int -> Inbox end -> AckData -> STM (NonEmpty AckData)
+takeAckBatch :: Int -> Inbox end -> Word64 -> STM (NonEmpty Word64)
 takeAckBatch limit (Inbox queue _) first = (first :|) <$> go (limit - 1)
   where
     go n

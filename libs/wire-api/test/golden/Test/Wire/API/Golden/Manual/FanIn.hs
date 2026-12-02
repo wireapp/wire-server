@@ -27,7 +27,7 @@ import Data.UUID qualified as UUID
 import Imports
 import Test.Tasty
 import Test.Wire.API.Golden.Runner (testObjects)
-import Wire.API.Event.WebSocketProtocol (AckData (..), EventData (..))
+import Wire.API.Event.WebSocketProtocol (EventData (..))
 import Wire.API.MLS.Epoch (Epoch (..))
 import Wire.API.MLS.Group (GroupId (..))
 import Wire.API.Notification (NotificationId, queuedNotification)
@@ -70,8 +70,7 @@ tests =
             (FanInSynchronization, "testObject_FanInServerMessage_synchronization.json")
           ],
         testObjects
-          [ (FanInAck (AckData 123 False), "testObject_FanInClientMessage_ack.json"),
-            (FanInAck (AckData 123 True), "testObject_FanInClientMessage_ack_multiple.json"),
+          [ (FanInAck 123, "testObject_FanInClientMessage_ack.json"),
             (FanInAckFullSync, "testObject_FanInClientMessage_ack_full_sync.json")
           ],
         testObjects

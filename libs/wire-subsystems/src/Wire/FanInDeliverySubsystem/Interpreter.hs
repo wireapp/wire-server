@@ -43,7 +43,7 @@ import Polysemy
 import Polysemy.Error
 import Polysemy.State
 import Prometheus qualified as Prom
-import Wire.API.Event.WebSocketProtocol (AckData (..), EventData (..))
+import Wire.API.Event.WebSocketProtocol (EventData (..))
 import Wire.API.MLS.Epoch (Epoch)
 import Wire.API.MLS.Group (GroupId)
 import Wire.API.Notification (NotificationId, queuedNotification)
@@ -60,7 +60,7 @@ data Stream = UserStream UserId | ClientStream UserId ClientId | TeamStream Team
 
 data StreamState = StreamState {ackKeys :: [FanInAckKey], cursor :: Maybe NotificationId}
 
-data Pending = Pending {stream :: Stream, notificationId :: NotificationId, acknowledged :: Bool}
+data Pending = Pending {stream :: Stream, notificationId :: NotificationId}
 
 data Session = Session
   { userId :: UserId,
@@ -96,8 +96,6 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
         save sid session {missedReported = True}
         pure [FanInNotificationsMissed | not session.missedReported]
       else do
-        -- Count acknowledged-but-blocked entries too: otherwise acknowledging
-        -- later tags could grow memory without bound behind one missing ack.
         let capacity = max 0 (min 100 (fromIntegral (fromRange pageSize)) - Map.size session.pending)
             ordered = Map.keys session.streams
             offset = if null ordered then 0 else session.turn `mod` length ordered
@@ -318,45 +316,35 @@ emit key (session, events) notification = do
   let tag = session.nextTag
   when (tag == maxBound) $ throw FanInInvalidDeliveryTag
   let event = FanInEvent (EventData (queuedNotification notification.fanInNotificationId payload) tag)
-      pending = Map.insert tag (Pending key notification.fanInNotificationId False) session.pending
+      pending = Map.insert tag (Pending key notification.fanInNotificationId) session.pending
   pure (session {pending, nextTag = tag + 1}, events <> [event])
 
-acknowledge :: (DeliveryConstraints r) => Domain -> FanInSessionId -> Session -> NE.NonEmpty AckData -> Sem r ()
+acknowledge :: (DeliveryConstraints r) => Domain -> FanInSessionId -> Session -> NE.NonEmpty Word64 -> Sem r ()
 acknowledge localDomain sid session acks = do
-  let (validAcks, invalidAcks) = span (\ack -> ack.deliveryTag > 0 && ack.deliveryTag < session.nextTag) (NE.toList acks)
-  unless (session.missed || null validAcks) $ do
-    let cumulativeTag = foldl' (\latest ack -> if ack.multiple then max latest ack.deliveryTag else latest) 0 validAcks
-        tags = Set.fromList (map (.deliveryTag) validAcks)
-        marked = Map.mapWithKey (\tag entry -> entry {acknowledged = entry.acknowledged || tag <= cumulativeTag || Set.member tag tags}) session.pending
-        byStream = Map.foldrWithKey (\tag entry -> Map.insertWith (<>) entry.stream [(tag, entry)]) Map.empty marked
-        -- Tags are in ascending order within each stream. A later ACK can
-        -- mark a delivery without advancing its cursor past an earlier gap.
-        prefixes = Map.mapMaybe (NE.nonEmpty . takeWhile (\(_, entry) -> entry.acknowledged)) byStream
-    if Map.null prefixes
-      then save sid session {pending = marked}
-      else do
-        authorized <-
-          observeDuration fanInAckRefresh $
-            observeDuration fanInAckMembership $
-              authorizedStreams localDomain (Just (Map.keysSet prefixes)) session
-        let stillAuthorized key = case (Map.lookup key session.streams, Map.lookup key authorized) of
-              (Just original, Just current) -> Set.fromList original.ackKeys == Set.fromList current
-              _ -> False
-            (valid, invalid) = Map.partitionWithKey (\key _ -> stillAuthorized key) prefixes
-            revoked = Map.keysSet invalid
-        remaining <- observeDuration fanInAckPersist (foldM (commitPrefix authorized) marked (Map.toList valid))
-        -- A changed set of ACK keys invalidates every delivery for that
-        -- stream. If access returns, read again from the durable cursor.
-        save sid session {streams = Map.withoutKeys session.streams revoked, pending = Map.filter (\entry -> Set.notMember entry.stream revoked) remaining}
+  let (validAcks, invalidAcks) = span (\tag -> tag > 0 && tag < session.nextTag) (NE.toList acks)
+      -- Tags increase within every stream. Duplicate, retired, and transient
+      -- tags have no pending entry and therefore cannot advance a cursor.
+      latest = Map.fromListWith max [(entry.stream, (tag, entry.notificationId)) | tag <- validAcks, Just entry <- [Map.lookup tag session.pending]]
+  unless (session.missed || Map.null latest) $ do
+    authorized <-
+      observeDuration fanInAckRefresh $
+        observeDuration fanInAckMembership $
+          authorizedStreams localDomain (Just (Map.keysSet latest)) session
+    let stillAuthorized key = case (Map.lookup key session.streams, Map.lookup key authorized) of
+          (Just original, Just current) -> Set.fromList original.ackKeys == Set.fromList current
+          _ -> False
+        (valid, invalid) = Map.partitionWithKey (\key _ -> stillAuthorized key) latest
+        revoked = Map.keysSet invalid
+        -- Revocation also invalidates later deliveries for the stream. If
+        -- access returns, the next read resumes from the durable cursor.
+        keep tag entry = Set.notMember entry.stream revoked && maybe True ((tag >) . fst) (Map.lookup entry.stream valid)
+    observeDuration fanInAckPersist $
+      for_ (Map.toList valid) $ \(key, (_, notificationId)) ->
+        for_ (Map.findWithDefault [] key authorized) $ \ackKey -> advanceFanInAck ackKey notificationId
+    save sid session {streams = Map.withoutKeys session.streams revoked, pending = Map.filterWithKey keep session.pending}
   -- The socket closes on an invalid tag. Preserve durable progress from ACKs
   -- that arrived before it, as in the single-message path.
   unless (null invalidAcks) $ throw FanInInvalidDeliveryTag
-
-commitPrefix :: (Member FanInAckStore r) => Map Stream [FanInAckKey] -> Map Word64 Pending -> (Stream, NE.NonEmpty (Word64, Pending)) -> Sem r (Map Word64 Pending)
-commitPrefix authorized entries (key, prefix) = do
-  let (_, latest) = NE.last prefix
-  for_ (Map.findWithDefault [] key authorized) $ \ackKey -> advanceFanInAck ackKey latest.notificationId
-  pure (foldr (Map.delete . fst) entries prefix)
 
 lastId :: (Member FanInNotificationStore r) => Stream -> Sem r (Maybe NotificationId)
 lastId = \case

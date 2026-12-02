@@ -26,7 +26,6 @@ import Data.Range
 import Data.UUID (UUID)
 import Imports
 import Polysemy
-import Wire.API.Event.WebSocketProtocol (AckData)
 import Wire.API.Notification.FanIn
 
 data FanInDeliverySubsystem m a where
@@ -39,11 +38,11 @@ data FanInDeliverySubsystem m a where
   -- Recheck stream authorization. Emit missed/synchronization markers according
   -- to the sync phase; a wake-up requests another read through this operation.
   ReadFanInSession :: FanInSessionId -> Range 1 10000 Int32 -> FanInDeliverySubsystem m [FanInServerMessage]
-  -- | Validate delivery tags; persist only contiguous acknowledged prefixes per
-  -- stream. Full-sync acknowledgements reinitialize the session's cursors.
+  -- | Validate delivery tags and advance the cursor for the tagged stream.
+  -- Full-sync acknowledgements reinitialize the session's cursors.
   HandleFanInClientMessage :: FanInSessionId -> FanInClientMessage -> FanInDeliverySubsystem m ()
-  -- | Apply ordinary ACKs received on one socket, preserving gaps per stream.
-  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty AckData -> FanInDeliverySubsystem m ()
+  -- | Apply ACKs received on one socket, committing at most one cursor per stream.
+  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty Word64 -> FanInDeliverySubsystem m ()
   -- | Wake persistent sessions or forward transient payloads as appropriate.
   NotifyFanInSessions :: FanInCannonRequest -> FanInDeliverySubsystem m ()
   DeliverFanInTransient :: FanInSessionId -> FanInPush -> FanInDeliverySubsystem m (Maybe FanInServerMessage)
