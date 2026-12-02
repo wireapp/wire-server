@@ -1,0 +1,93 @@
+-- This file is part of the Wire Server implementation.
+--
+-- Copyright (C) 2026 Wire Swiss GmbH <opensource@wire.com>
+--
+-- This program is free software: you can redistribute it and/or modify it under
+-- the terms of the GNU Affero General Public License as published by the Free
+-- Software Foundation, either version 3 of the License, or (at your option) any
+-- later version.
+--
+-- This program is distributed in the hope that it will be useful, but WITHOUT
+-- ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+-- FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+-- details.
+--
+-- You should have received a copy of the GNU Affero General Public License along
+-- with this program. If not, see <https://www.gnu.org/licenses/>.
+
+-- | PostgreSQL interpreter for the team instantiation of the 'ListItems'
+-- effect (user -> teams pagination), reading @team_member@ through
+-- @team_member_user_idx@ (the user -> team index written by
+-- "Wire.TeamStore.Postgres" in place of Cassandra's @user_team@ table). It
+-- must be used whenever the team store is on Postgres.
+--
+-- Like the Cassandra interpreter, it serves the 'LegacyPaging' instantiation
+-- as keyset paging on the ordered @team@ column (stable ordering, truncation
+-- detection via an extra fetched row, exclusive TeamId cursors).
+module Wire.ListItems.Team.Postgres
+  ( interpretTeamListToPostgres,
+  )
+where
+
+import Data.Id
+import Data.Range
+import Data.UUID (UUID)
+import Data.Vector (Vector)
+import Data.Vector qualified as V
+import Hasql.Statement qualified as Hasql
+import Hasql.TH
+import Imports
+import Polysemy
+import Polysemy.TinyLog
+import Wire.ListItems
+import Wire.Postgres
+import Wire.Sem.Paging.Cassandra
+import Wire.Util (logEffect)
+
+interpretTeamListToPostgres ::
+  (PGConstraints r, Member TinyLog r) =>
+  Sem (ListItems LegacyPaging TeamId ': r) a ->
+  Sem r a
+interpretTeamListToPostgres = interpret $ \case
+  ListItems uid ps lim -> do
+    logEffect "TeamList.ListItems"
+    rows <- selectUserTeamsFromPg uid ps lim
+    pure $ mkResultSetByLength (fromIntegral (fromRange lim)) (V.toList rows)
+
+-- | Keyset-paged fetch of a user's team memberships, ordered by team id.
+-- Mirrors the Cassandra split between Cql.selectUserTeams and
+-- Cql.selectUserTeamsFrom: Hasql.TH does not allow an optional placeholder
+-- to be reused, so the with/without-cursor cases get separate statements.
+selectUserTeamsFromPg ::
+  (PGConstraints r) =>
+  UserId ->
+  Maybe TeamId ->
+  Range 1 100 Int32 ->
+  Sem r (Vector TeamId)
+selectUserTeamsFromPg usr mcursor lim = do
+  let fetchLimit = fromRange lim + 1
+  rows <- case toUUID <$> mcursor of
+    Nothing -> runStatement (toUUID usr, fetchLimit) selectUserTeamsStatement
+    Just cursor -> runStatement (toUUID usr, cursor, fetchLimit) selectUserTeamsFromStatement
+  pure (Id <$> rows)
+
+selectUserTeamsStatement :: Hasql.Statement (UUID, Int32) (Vector UUID)
+selectUserTeamsStatement =
+  [vectorStatement|
+    select team :: uuid
+      from team_member
+     where user_id = $1 :: uuid
+     order by team
+     limit $2 :: int4
+  |]
+
+selectUserTeamsFromStatement :: Hasql.Statement (UUID, UUID, Int32) (Vector UUID)
+selectUserTeamsFromStatement =
+  [vectorStatement|
+    select team :: uuid
+      from team_member
+     where user_id = $1 :: uuid
+       and team > $2 :: uuid
+     order by team
+     limit $3 :: int4
+  |]
