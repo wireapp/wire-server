@@ -257,11 +257,14 @@ scimInvitationClaimCleanup = do
 -- | Interpret each pass separately so effect errors (e.g. PostgreSQL being
 -- unavailable during a restore) are caught without terminating the worker.
 startPeriodicCleanup :: Env -> String -> AppT BrigCanonicalEffects () -> IO (Async.Async ())
-startPeriodicCleanup env jobName action = Async.async $ flip runReaderT env $ forever $
-  (liftIO (runBrigToIO env action) >> delayUntilNextPass) `catchAny` \exc -> do
-    err $ "error" .= displayException exc ~~ msg (val $ UTF8.fromString jobName <> " failed")
-    -- Pause to keep worst-case noise in logs manageable.
-    threadDelay 60_000_000
+startPeriodicCleanup env jobName action =
+  Async.async $
+    flip runReaderT env $
+      forever $
+        (liftIO (runBrigToIO env action) >> delayUntilNextPass) `catchAny` \exc -> do
+          err $ "error" .= displayException exc ~~ msg (val $ UTF8.fromString jobName <> " failed")
+          -- Pause to keep worst-case noise in logs manageable.
+          threadDelay 60_000_000
   where
     delayUntilNextPass = do
       cleanupTimeout <- fromMaybe (hours 24) <$> asks (.settings.expiredUserCleanupTimeout)

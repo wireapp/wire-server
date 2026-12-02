@@ -28,8 +28,8 @@ import Data.Conduit.List qualified as Conduit
 import Data.Id
 import Data.Json.Util (UTCTimeMillis)
 import Data.Range (Range, fromRange)
-import Database.CQL.Protocol (Record (..), TupleType, asRecord)
 import Data.Vector qualified as Vector
+import Database.CQL.Protocol (Record (..), TupleType, asRecord)
 import Hasql.TH (maybeStatement, resultlessStatement, vectorStatement)
 import Imports
 import Polysemy

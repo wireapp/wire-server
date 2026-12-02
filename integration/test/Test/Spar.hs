@@ -142,25 +142,34 @@ testScimInvitationClaimCleanup = do
 
     -- Age the live invitation's claim, but leave the Cassandra invitation alone.
     sql $ "UPDATE scim_invitation_claim SET expires_at = now() - interval '5 days' WHERE " <> forTeam <> " AND " <> liveClaim
-    sql $
-      "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
-        <> "('" <> UUID.toString team <> "', 'restored@example.com', gen_random_uuid(), 0, now() - interval '4 days'), "
-        <> "('" <> UUID.toString team <> "', 'grace@example.com', gen_random_uuid(), 0, now() + interval '2 days');"
+    sql
+      $ "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
+      <> "('"
+      <> UUID.toString team
+      <> "', 'restored@example.com', gen_random_uuid(), 0, now() - interval '4 days'), "
+      <> "('"
+      <> UUID.toString team
+      <> "', 'grace@example.com', gen_random_uuid(), 0, now() + interval '2 days');"
 
     -- Simulate logical restore: reinsert the serialized values while Brig is down.
-    sql $
-      "CREATE TEMP TABLE saved_claim AS SELECT * FROM scim_invitation_claim WHERE "
-        <> forTeam <> " AND email = 'restored@example.com'; "
-        <> "DELETE FROM scim_invitation_claim WHERE " <> forTeam <> " AND email = 'restored@example.com'; "
-        <> "INSERT INTO scim_invitation_claim SELECT * FROM saved_claim;"
+    sql
+      $ "CREATE TEMP TABLE saved_claim AS SELECT * FROM scim_invitation_claim WHERE "
+      <> forTeam
+      <> " AND email = 'restored@example.com'; "
+      <> "DELETE FROM scim_invitation_claim WHERE "
+      <> forTeam
+      <> " AND email = 'restored@example.com'; "
+      <> "INSERT INTO scim_invitation_claim SELECT * FROM saved_claim;"
 
     runCodensity (startDynamicBackend backend (overrides 2)) $ \_ -> do
       -- Insert after startup so a startup-only cleanup would fail this check.
-      sql $
-        "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
-          <> "('" <> UUID.toString team <> "', 'completed@example.com', gen_random_uuid(), 1, now() - interval '4 days');"
-      eventually $
-        assertSql
+      sql
+        $ "INSERT INTO scim_invitation_claim (team, email, invitation, claim_status, expires_at) VALUES "
+        <> "('"
+        <> UUID.toString team
+        <> "', 'completed@example.com', gen_random_uuid(), 1, now() - interval '4 days');"
+      eventually
+        $ assertSql
           ("NOT " <> exists "email IN ('restored@example.com', 'completed@example.com')")
           "Expired claims have not been reclaimed"
       assertSql (exists liveClaim) "Cleanup removed a claim with a live invitation"
