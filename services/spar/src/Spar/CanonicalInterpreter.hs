@@ -84,6 +84,7 @@ import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
 import Wire.ScimTokenStore.Postgres (interpretScimTokenStoreToPostgres)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
+import Wire.ScimUserMetaStore.Postgres (interpretScimUserMetaStoreToPostgres)
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog, stringLoggerToTinyLog)
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now.IO (nowToIO)
@@ -164,6 +165,15 @@ runSparToIO ctx =
             fromMaybe "unreachable" $
               migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
         PostgresqlStorage -> interpretScimExternalIdStoreToPostgres
+      scimUserMetaStoreInterpreter = case (ctx.sparCtxOpts.postgresMigration).scimUserMeta of
+        CassandraStorage -> scimUserMetaStoreToCassandra
+        -- Unreachable: 'validateScimUserMetaStore' rejects this at startup. Fail loudly
+        -- rather than silently reading an empty postgres store.
+        MigrationToPostgresql ->
+          error $
+            fromMaybe "unreachable" $
+              migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimUserMeta" MigrationToPostgresql
+        PostgresqlStorage -> interpretScimUserMetaStoreToPostgres
    in runFinal
         . embedToFinal @IO
         . nowToIO
@@ -185,7 +195,7 @@ runSparToIO ctx =
         . idPToCassandra
         . defaultSsoCodeToCassandra
         . scimTokenStoreInterpreter
-        . scimUserMetaStoreToCassandra
+        . scimUserMetaStoreInterpreter
         . scimExternalIdsStoreInterpreter
         . mapScimSubsystemErrors
         . mapIdPSubsystemErrors

@@ -18,7 +18,7 @@
 module Test.Spar.RunSpec where
 
 import Imports
-import Spar.Options (validateSamlUserStore, validateScimStores)
+import Spar.Options (validateScimUserMetaStore, validateSamlUserStore, validateScimStores)
 import Test.Hspec
 import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 
@@ -26,39 +26,50 @@ spec :: Spec
 spec = do
   describe "validateScimStores" $ do
     it "accepts cassandra and postgresql for the SCIM stores" $ do
-      validateScimStores (opts CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
-      validateScimStores (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
-      validateScimStores (opts CassandraStorage PostgresqlStorage CassandraStorage) `shouldBe` Right ()
+      validateScimStores (opts CassandraStorage CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
+      validateScimStores (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
+      validateScimStores (opts CassandraStorage PostgresqlStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
 
     it "rejects migration-to-postgresql for scimTokens" $
-      validateScimStores (opts MigrationToPostgresql PostgresqlStorage PostgresqlStorage)
+      validateScimStores (opts MigrationToPostgresql PostgresqlStorage PostgresqlStorage CassandraStorage)
         `shouldSatisfy` isScimError "scimTokens"
 
     it "rejects migration-to-postgresql for scimExternalIds" $
-      validateScimStores (opts CassandraStorage MigrationToPostgresql PostgresqlStorage)
+      validateScimStores (opts CassandraStorage MigrationToPostgresql PostgresqlStorage CassandraStorage)
         `shouldSatisfy` isScimError "scimExternalIds"
 
     it "ignores migration-to-postgresql on other stores" $
       validateScimStores
-        (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql}
+        (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql}
         `shouldBe` Right ()
 
   describe "validateSamlUserStore" $ do
     it "accepts cassandra and postgresql for the SAML user store" $ do
-      validateSamlUserStore (opts CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
-      validateSamlUserStore (opts CassandraStorage CassandraStorage PostgresqlStorage) `shouldBe` Right ()
+      validateSamlUserStore (opts CassandraStorage CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
+      validateSamlUserStore (opts CassandraStorage CassandraStorage PostgresqlStorage CassandraStorage) `shouldBe` Right ()
     it "rejects migration-to-postgresql for samlUsers" $
-      validateSamlUserStore (opts PostgresqlStorage PostgresqlStorage MigrationToPostgresql)
+      validateSamlUserStore (opts PostgresqlStorage PostgresqlStorage MigrationToPostgresql CassandraStorage)
         `shouldSatisfy` isScimError "samlUsers"
     it "ignores migration-to-postgresql on other stores" $
-      validateSamlUserStore (opts MigrationToPostgresql MigrationToPostgresql PostgresqlStorage)
+      validateSamlUserStore (opts MigrationToPostgresql MigrationToPostgresql PostgresqlStorage CassandraStorage)
+        `shouldBe` Right ()
+
+  describe "validateScimUserMetaStore" $ do
+    it "accepts cassandra and postgresql for the SCIM user meta store" $ do
+      validateScimUserMetaStore (opts CassandraStorage CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
+      validateScimUserMetaStore (opts CassandraStorage CassandraStorage CassandraStorage PostgresqlStorage) `shouldBe` Right ()
+    it "rejects migration-to-postgresql for scimUserMeta" $
+      validateScimUserMetaStore (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage MigrationToPostgresql)
+        `shouldSatisfy` isScimError "scimUserMeta"
+    it "ignores migration-to-postgresql on other stores" $
+      validateScimUserMetaStore (opts MigrationToPostgresql MigrationToPostgresql MigrationToPostgresql PostgresqlStorage)
         `shouldBe` Right ()
   where
     isScimError :: String -> Either String () -> Bool
     isScimError key = either (("postgresMigration." <> key <> ":") `isInfixOf`) (const False)
 
-    opts :: StorageLocation -> StorageLocation -> StorageLocation -> PostgresMigrationOpts
-    opts tokens externalIds samlUsers =
+    opts :: StorageLocation -> StorageLocation -> StorageLocation -> StorageLocation -> PostgresMigrationOpts
+    opts tokens externalIds samlUsers scimUserMeta =
       PostgresMigrationOpts
         { conversation = CassandraStorage,
           conversationCodes = CassandraStorage,
@@ -75,5 +86,6 @@ spec = do
           oauthAuthCode = CassandraStorage,
           scimTokens = tokens,
           scimExternalIds = externalIds,
-          samlUsers
+          samlUsers,
+          scimUserMeta
         }

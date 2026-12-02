@@ -27,7 +27,9 @@ module Spar.Options
     validateScimStores,
     validateScimStoresOrThrow,
     validateSamlUserStore,
-    validateSamlUserStoreOrThrow
+    validateSamlUserStoreOrThrow,
+    validateScimUserMetaStore,
+    validateScimUserMetaStoreOrThrow
   )
 where
 
@@ -134,6 +136,16 @@ validateSamlUserStore PostgresMigrationOpts {samlUsers} =
 
 validateSamlUserStoreOrThrow :: PostgresMigrationOpts -> IO ()
 validateSamlUserStoreOrThrow = either (throwIO . ErrorCall) pure . validateSamlUserStore
+
+-- | Rejects @migration-to-postgresql@ for @scimUserMeta@: this store has no
+-- Cassandra -> Postgres data migration, so that setting is a misconfiguration.
+validateScimUserMetaStore :: PostgresMigrationOpts -> Either String ()
+validateScimUserMetaStore PostgresMigrationOpts {scimUserMeta} =
+  maybe (Right ()) Left $
+    migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimUserMeta" scimUserMeta
+
+validateScimUserMetaStoreOrThrow :: PostgresMigrationOpts -> IO ()
+validateScimUserMetaStoreOrThrow = either (throwIO . ErrorCall) pure . validateScimUserMetaStore
 
 -- | Throws an exception if no config file is found.
 getOpts :: IO Opts
