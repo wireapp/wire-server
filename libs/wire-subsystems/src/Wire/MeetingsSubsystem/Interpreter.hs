@@ -1175,8 +1175,11 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       guard $ qDomain meetingId == tDomain zUser
       conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
-      lift $ Store.addInvitedEmails (qUnqualified meetingId) emails
-      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> emails) (Email.conversationMemberIds conv) mLocale
+      -- Only addresses not already invited (in any case) are stored, so the
+      -- stored list never holds two spellings of one address.
+      let newlyAdded = Email.nubEmails emails `Email.emailsMinus` storedMeeting.invitedEmails
+      lift $ Store.addInvitedEmails (qUnqualified meetingId) newlyAdded
+      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> newlyAdded) (Email.conversationMemberIds conv) mLocale
 
   pure $ isJust result
 

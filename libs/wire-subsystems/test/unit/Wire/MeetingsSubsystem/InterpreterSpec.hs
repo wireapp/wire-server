@@ -77,7 +77,7 @@ import Wire.HashPassword (HashPassword, verifyPassword)
 import Wire.Licensing.Effect (Licensing)
 import Wire.Licensing.License (License (..), Meetings (..), fullLicense, missingLicense)
 import Wire.Licensing.Mock (runLicenseMocked)
-import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent, notifyMeetingMembersAdded)
+import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent, notifyMeetingMembersAdded, notifyMeetingMembersRemoved)
 import Wire.MeetingNotifier.Interpreter (interpretMeetingNotifier)
 import Wire.MeetingsStore qualified as Store
 import Wire.MeetingsSubsystem
@@ -3572,6 +3572,16 @@ specMeetingEmails =
         Right other -> expectationFailure $ "expected exactly one RPC, got: " <> show (length (other :: [SendMeetingEmails]))
         Left err -> fail $ "Error: " <> show err
 
+    it "sends one invitation per address regardless of case" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, unsafeEmailAddress "A" "Example.COM", addrB])
+        sentRpcs
+      case result of
+        Right [rpc] -> rpc.recipients `shouldBe` [addrA, addrB]
+        Right other -> expectationFailure $ "expected exactly one RPC, got: " <> show (length (other :: [SendMeetingEmails]))
+        Left err -> fail $ "Error: " <> show err
+
     it "sends no RPC when meeting email settings are unconfigured" $ do
       let cfg = defaultMeetingSystemConfig {emailsEnabled = False}
       result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) Map.empty def fullLicense cfg $ do
@@ -3671,6 +3681,7 @@ specMeetingEmails =
             Map.adjust (\c -> c {localMembers = newMember uid : c.localMembers}) cid
         convIdOf meeting = qUnqualified meeting.meeting.conversationId
         memberAdd actor convId added = notifyMeetingMembersAdded (Qualified actor dom) (Qualified convId dom) Nothing added
+        memberRemove actor convId removed = notifyMeetingMembersRemoved (Qualified actor dom) (Qualified convId dom) Nothing removed
 
     it "emails registered users added to the meeting conversation" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
@@ -3708,6 +3719,33 @@ specMeetingEmails =
       case result of
         Left err -> fail $ "Error: " <> show err
         Right rpcs -> map (.inviterName) rpcs `shouldBe` [Just "Bob Member"]
+
+    it "emails a cancellation to registered users removed from the meeting conversation" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        plantTestUser uid2 (Just memberEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
+        memberRemove uid1 (convIdOf meeting) [uid2]
+        sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailCancel, [memberEmail])]
+
+    it "sends no removal cancellation to the remover, the creator, or a still-invited address" $ do
+      let leaver = Id $ read "00000000-0000-0000-0000-000000000003"
+          leaverEmail = unsafeEmailAddress "leaver" "example.com"
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        -- Removed member whose address (in another case) is still invited.
+        plantTestUser uid2 (Just addrA) hostLocale
+        leaverUser <- liftIO (mkTestUser leaver "Leaver" (Just leaverEmail) hostLocale)
+        modify (Map.insert leaver leaverUser)
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [unsafeEmailAddress "A" "EXAMPLE.com"])
+        memberRemove leaver (convIdOf meeting) [leaver, uid1, uid2]
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> rpcs `shouldBe` []
 
     it "sends no member invitation when the owning team has meetings disabled" $ do
       let ownerTeam = Id $ read "00000000-0000-0000-0000-000000000100"
@@ -3842,6 +3880,28 @@ specMeetingEmails =
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [] Nothing
         _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [] Nothing
         sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> rpcs `shouldBe` []
+
+    it "stores no second spelling of an invited address (add)" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
+        _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [unsafeEmailAddress "A" "EXAMPLE.COM"] Nothing
+        getMeeting zUser1 meeting.meeting.id
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right fetched -> fmap (.invitedEmails) fetched `shouldBe` Just [addrA]
+
+    it "treats an invited address re-sent in another case as unchanged (add/replace)" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
+        let addrAUpper = unsafeEmailAddress "A" "EXAMPLE.COM"
+        _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrAUpper] Nothing
+        _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrAUpper] Nothing
+        drop 1 <$> sentRpcs
       case result of
         Left err -> fail $ "Error: " <> show err
         Right rpcs -> rpcs `shouldBe` []

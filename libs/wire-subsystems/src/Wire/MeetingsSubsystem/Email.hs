@@ -26,11 +26,14 @@ module Wire.MeetingsSubsystem.Email
     codeURIBase,
     conversationMemberIds,
     dispatchMeetingEmails,
+    emailsMinus,
     mkApiMeeting,
+    nubEmails,
     prepareMeetingEmails,
     sendMeetingEmailsFor,
     sendInviteListChanges,
     sendMeetingMembersAddedEmailAsync,
+    sendMeetingMembersRemovedEmailAsync,
     storedMeetingToMeeting,
     teamMeetingsEnabled,
   )
@@ -197,6 +200,24 @@ memberEmailAddresses sm uids =
   brigLookupBestEffort "member profile lookup failed" sm.id (BrigAPIAccess.getUsers uids) $
     \users -> Just [e | u <- users, userType u == UserTypeRegular, Just e <- [userEmail u]]
 
+-- | Addresses are compared the way brig matches them to accounts
+-- ('mkEmailKey': local and domain parts lowercased), so an address typed
+-- with a different case is not a different recipient.
+emailIdentity :: EmailAddress -> Text
+emailIdentity = emailKeyUniq . mkEmailKey
+
+-- | Remove duplicate addresses (by 'emailIdentity'), keeping the first one.
+nubEmails :: [EmailAddress] -> [EmailAddress]
+nubEmails = List.nubOrdOn emailIdentity
+
+-- | The addresses of the first list not in the second (by 'emailIdentity').
+-- Order, duplicates and spelling of the first list are kept.
+emailsMinus :: [EmailAddress] -> [EmailAddress] -> [EmailAddress]
+emailsMinus xs ys = filter (not . inEmails ys) xs
+
+inEmails :: [EmailAddress] -> EmailAddress -> Bool
+inEmails ys = let s = Set.fromList (map emailIdentity ys) in (`Set.member` s) . emailIdentity
+
 -- | Pure meeting-record construction given the already-produced join link
 -- and the live code's password flag.
 mkApiMeeting :: Domain -> HttpsUrl -> Bool -> Store.StoredMeeting -> API.Meeting
@@ -263,7 +284,7 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
         False -> pure Nothing
         True -> do
           memberAddrs <- fromMaybe [] <$> memberEmailAddresses sm candidates
-          let recipients = List.nubOrd (invited <> memberAddrs)
+          let recipients = nubEmails (invited <> memberAddrs)
           if null recipients
             then pure Nothing
             else do
@@ -442,16 +463,41 @@ sendInviteListChanges emailsEnabled domain sm after memberIds locale =
     beforeKeys = keys sm.invitedEmails
     afterKeys = keys after
 
--- | Invitation email to the registered users among the users a member just
--- added to the meeting conversation, attributed to that member (the creator
--- when the adder is the creator or brig does not know them). Everything,
--- the team-feature gate and the meeting lookup included, runs in a detached
--- 'Async' child: this is on the MLS commit path, and nothing email related
--- may add to the latency the committer's client waits on. The adder is only
--- looked up once the gates of 'prepareMeetingEmails' have passed.
+-- | Run a per-meeting email action for each alive meeting of a
+-- conversation. Everything, the team-feature gate and the meeting lookup
+-- included, runs in a detached 'Async' child: this is on the MLS commit
+-- path, and nothing email related may add to the latency the committer's
+-- client waits on.
 --
 -- Callers gate on meeting emails being enabled; this is additionally gated
 -- on the owning team's meetings feature.
+forAliveMeetingsAsync ::
+  ( Member Store.MeetingsStore r,
+    Member (Final IO) r,
+    Member Async r,
+    Member TinyLog r,
+    Member FeaturesConfigSubsystem r,
+    Member Now r
+  ) =>
+  MeetingEmailKind ->
+  -- | Conversation whose alive meetings each run the action.
+  Qualified ConvId ->
+  -- | Owning team of the conversation.
+  Maybe TeamId ->
+  (Store.StoredMeeting -> Sem (Error RpcException : Error ParseException : Error SomeException : r) ()) ->
+  Sem r ()
+forAliveMeetingsAsync kind qConvId mTeamId perMeeting =
+  void . P.async . meetingEmailChild (Id (toUUID (qUnqualified qConvId))) kind $ do
+    meetingsEnabled <- teamMeetingsEnabled mTeamId
+    when meetingsEnabled $ do
+      now <- Now.get
+      traverse_ perMeeting =<< Store.listMeetingsByConversation (qUnqualified qConvId) now
+
+-- | Invitation email to the registered users among the users a member just
+-- added to the meeting conversation, attributed to that member (the creator
+-- when the adder is the creator or brig does not know them). The adder is
+-- only looked up once the gates of 'prepareMeetingEmails' have passed. See
+-- 'forAliveMeetingsAsync'.
 sendMeetingMembersAddedEmailAsync ::
   ( Member Store.MeetingsStore r,
     Member CodeStore r,
@@ -465,9 +511,7 @@ sendMeetingMembersAddedEmailAsync ::
   ) =>
   -- | Domain of the conversation (and of its meetings).
   Domain ->
-  -- | Conversation whose alive meetings each send one email.
   Qualified ConvId ->
-  -- | Owning team of the conversation.
   Maybe TeamId ->
   -- | Users added to the conversation.
   [UserId] ->
@@ -475,20 +519,52 @@ sendMeetingMembersAddedEmailAsync ::
   UserId ->
   Sem r ()
 sendMeetingMembersAddedEmailAsync domain qConvId mTeamId addedUsers adder =
-  void . P.async . meetingEmailChild (Id (toUUID (qUnqualified qConvId))) MeetingEmailInvitation $ do
-    meetingsEnabled <- teamMeetingsEnabled mTeamId
-    when meetingsEnabled $ do
-      now <- Now.get
-      meetings <- Store.listMeetingsByConversation (qUnqualified qConvId) now
-      for_ meetings $ \meeting ->
-        -- Meeting emails are enabled: the caller gated on it.
-        prepareMeetingEmails True domain meeting [] addedUsers
-          >>= mapM_ \(ctx, recipients) -> do
-            -- The creator's name is already the fallback, so no lookup is
-            -- needed when the creator added the users.
-            mInviter <-
-              if adder == meeting.creator then pure Nothing else userDisplayNameBestEffort meeting adder
-            sendMeetingEmailsPayload ctx recipients mInviter DispatchInvitation
+  forAliveMeetingsAsync MeetingEmailInvitation qConvId mTeamId $ \meeting ->
+    -- Meeting emails are enabled: the caller gated on it.
+    prepareMeetingEmails True domain meeting [] addedUsers
+      >>= mapM_ \(ctx, recipients) -> do
+        -- The creator's name is already the fallback, so no lookup is
+        -- needed when the creator added the users.
+        mInviter <-
+          if adder == meeting.creator then pure Nothing else userDisplayNameBestEffort meeting adder
+        sendMeetingEmailsPayload ctx recipients mInviter DispatchInvitation
+
+-- | Cancellation email to the registered users a member just removed from
+-- the meeting conversation. Not sent to the member who committed the
+-- removal, to the creator (still the host), nor to an address still on the
+-- meeting's invited list (that invitation stands). A user whose self-removal is committed by
+-- another member is not the committer, so they do get the cancellation.
+-- See 'forAliveMeetingsAsync'.
+sendMeetingMembersRemovedEmailAsync ::
+  ( Member Store.MeetingsStore r,
+    Member CodeStore r,
+    Member BrigAPIAccess r,
+    Member (Final IO) r,
+    Member Async r,
+    Member Licensing r,
+    Member TinyLog r,
+    Member FeaturesConfigSubsystem r,
+    Member Now r
+  ) =>
+  -- | Domain of the conversation (and of its meetings).
+  Domain ->
+  Qualified ConvId ->
+  Maybe TeamId ->
+  -- | Users removed from the conversation.
+  [UserId] ->
+  -- | The member who committed the removal.
+  UserId ->
+  Sem r ()
+sendMeetingMembersRemovedEmailAsync domain qConvId mTeamId removedUsers remover =
+  forAliveMeetingsAsync MeetingEmailCancel qConvId mTeamId $ \meeting -> do
+    -- A failed member lookup skips the emails.
+    mAddrs <- memberEmailAddresses meeting (filter (\u -> u /= remover && u /= meeting.creator) removedUsers)
+    for_ mAddrs $ \addrs ->
+      -- Meeting emails are enabled: the caller gated on it. The removed
+      -- users' addresses are passed as explicit recipients (not as member
+      -- ids) so that the still-invited ones can be dropped first.
+      prepareMeetingEmails True domain meeting (addrs `emailsMinus` meeting.invitedEmails) []
+        >>= mapM_ \(ctx, recipients) -> sendMeetingEmailsPayload ctx recipients Nothing DispatchCancel
 
 -- | Convert a 'Store.StoredMeeting' to an 'API.Meeting'; performs exactly
 -- one code-store lookup. Fails with 'LinkUnavailable' when the meeting has
