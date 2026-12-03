@@ -2463,6 +2463,7 @@ galley:
       domainRegistration: postgresql
       user: postgresql
       blockList: postgresql
+      userPendingActivation: postgresql
       passwordReset: postgresql
       customBackend: postgresql
       budget: postgresql
@@ -2593,6 +2594,7 @@ them with the expected schema.
          domainRegistration: migration-to-postgresql
          user: migration-to-postgresql
          blockList: cassandra
+         userPendingActivation: cassandra
          passwordReset: cassandra
          customBackend: cassandra
          budget: cassandra
@@ -2679,6 +2681,7 @@ them with the expected schema.
          domainRegistration: postgresql
          user: postgresql
          blockList: cassandra
+         userPendingActivation: postgresql
          passwordReset: postgresql
          customBackend: postgresql
          budget: postgresql
