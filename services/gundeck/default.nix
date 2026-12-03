@@ -29,6 +29,7 @@
 , extended
 , extra
 , foldl
+, hasql-resource-pool
 , hedis
 , hs-opentelemetry-instrumentation-wai
 , hs-opentelemetry-sdk
@@ -49,6 +50,7 @@
 , network
 , network-uri
 , optparse-applicative
+, polysemy
 , prometheus-client
 , psqueues
 , QuickCheck
@@ -118,6 +120,7 @@ mkDerivation {
     extended
     extra
     foldl
+    hasql-resource-pool
     hedis
     hs-opentelemetry-instrumentation-wai
     hs-opentelemetry-sdk
@@ -131,6 +134,7 @@ mkDerivation {
     metrics-wai
     mtl
     network-uri
+    polysemy
     prometheus-client
     psqueues
     raw-strings-qq

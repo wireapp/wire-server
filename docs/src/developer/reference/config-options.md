@@ -2441,6 +2441,7 @@ galley:
       oauthAuthCode: postgresql
       properties: postgresql
       notifications: postgresql
+      pushTokens: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2523,6 +2524,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          connections: cassandra
          oauthAuthCode: cassandra
          notifications: cassandra
+         pushTokens: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2608,6 +2610,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          oauthAuthCode: postgresql
          properties: postgresql
          notifications: postgresql
+         pushTokens: postgresql
    background-worker:
      config:
        migrateConversations: false
