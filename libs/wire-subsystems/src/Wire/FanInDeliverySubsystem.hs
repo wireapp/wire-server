@@ -37,7 +37,7 @@ data FanInDeliverySubsystem m a where
   -- | Read a bounded batch using session send cursors (not just durable acks).
   -- Recheck stream authorization. Emit missed/synchronization markers according
   -- to the sync phase; a wake-up requests another read through this operation.
-  ReadFanInSession :: FanInSessionId -> Range 1 10000 Int32 -> FanInDeliverySubsystem m [FanInServerMessage]
+  ReadFanInSession :: FanInSessionId -> Range 1 10000 Int32 -> FanInDeliverySubsystem m FanInReadBatch
   -- | Validate delivery tags and advance the cursor for the tagged stream.
   -- Full-sync acknowledgements reinitialize the session's cursors.
   HandleFanInClientMessage :: FanInSessionId -> FanInClientMessage -> FanInDeliverySubsystem m ()
@@ -52,6 +52,13 @@ data FanInDeliverySubsystem m a where
 -- | Session identity independent of legacy RabbitMQ channel delivery tags.
 newtype FanInSessionId = FanInSessionId UUID
   deriving stock (Eq, Ord, Show)
+
+data FanInReadBatch = FanInReadBatch
+  { messages :: [FanInServerMessage],
+    -- | More backlog may be available and the delivery window still has room.
+    -- A full window is resumed by the ACK handler instead.
+    continueReading :: Bool
+  }
 
 makeSem ''FanInDeliverySubsystem
 

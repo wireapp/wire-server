@@ -71,30 +71,30 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2]
       first <- readFanInSession sid (unsafeRange 100)
-      repeated <- readFanInSession sid (unsafeRange 100)
+      repeated <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid (FanInAck 1)
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
-      resumed <- readFanInSession reopened (unsafeRange 100)
-      pure (eventIds first, FanInSynchronization `elem` first, repeated, resumed)
-    snd <$> result `shouldBe` Right ([nid 2], True, [], [FanInSynchronization])
+      resumed <- readMessages reopened (unsafeRange 100)
+      pure (eventIds first.messages, FanInSynchronization `elem` first.messages, first.continueReading, repeated, resumed)
+    snd <$> result `shouldBe` Right ([nid 2], True, False, [], [FanInSynchronization])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
   it "replays the first event after reconnecting from an initially empty stream" $ do
     (_, result) <- runScenario initial {rows = Map.empty, heads = Map.empty} $ do
       sid <- openFanInSession uid (Just cid)
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       addRows (U uid) [2]
-      first <- readFanInSession sid (unsafeRange 100)
+      first <- readMessages sid (unsafeRange 100)
       closeFanInSession sid
       next <- openFanInSession uid (Just cid)
-      replay <- readFanInSession next (unsafeRange 100)
+      replay <- readMessages next (unsafeRange 100)
       pure (eventIds first, eventIds replay)
     snd <$> result `shouldBe` Right ([nid 2], [nid 2])
   it "advances through the tagged delivery and ignores earlier or duplicate ACKs" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
       handleFanInClientMessage sid (FanInAck 2)
       cursorAfter <- gets @Model (Map.lookup (FanInUserAck uid cid) . acks)
@@ -108,10 +108,10 @@ spec = describe "Fan-in delivery" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
-      sent <- readFanInSession sid (unsafeRange 100)
+      sent <- readMessages sid (unsafeRange 100)
       closeFanInSession sid
       new <- openFanInSession uid (Just cid)
-      replayed <- readFanInSession new (unsafeRange 100)
+      replayed <- readMessages new (unsafeRange 100)
       pure (eventIds sent, eventIds replayed)
     snd <$> result `shouldBe` Right ([nid 2, nid 3], [nid 2, nid 3])
   it "cumulatively acknowledges the tagged stream and leaves earlier tags in other streams pending" $ do
@@ -119,11 +119,11 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
       addRows (C uid cid) [4, 5]
-      events <- readFanInSession sid (unsafeRange 100)
+      events <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid (FanInAck 4)
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
-      replay <- readFanInSession reopened (unsafeRange 100)
+      replay <- readMessages reopened (unsafeRange 100)
       pure (eventIds events, eventIds replay)
     snd <$> result `shouldBe` Right ([nid 2, nid 3, nid 4, nid 5], [nid 2, nid 3])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
@@ -133,13 +133,13 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3, 4]
       addRows (C uid cid) [5, 6]
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
       _ <- acknowledgeFanInBatch sid (2 :| [5, 1, 4])
       committedLookups <- gets @Model lookups
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
-      replay <- readFanInSession reopened (unsafeRange 100)
+      replay <- readMessages reopened (unsafeRange 100)
       pure (committedLookups, eventIds replay)
     snd <$> result `shouldBe` Right ([ClientLookup], [nid 4])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
@@ -148,7 +148,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2, 3]
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       acknowledgeFanInBatch sid (1 :| [99, 2])
     either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
@@ -156,7 +156,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2]
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid (FanInAck 2)
     either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
@@ -164,7 +164,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2]
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       acknowledgeFanInBatch sid (1 :| [])
     snd <$> result `shouldBe` Right False
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
@@ -173,45 +173,44 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2 .. 151]
       first <- readFanInSession sid (unsafeRange 10000)
-      blocked <- readFanInSession sid (unsafeRange 10000)
       resume <- acknowledgeFanInBatch sid (99 :| [])
       alreadyResuming <- acknowledgeFanInBatch sid (100 :| [])
-      next <- readFanInSession sid (unsafeRange 10000)
-      pure (length (eventIds first), eventIds blocked, resume, alreadyResuming, eventIds next)
-    snd <$> result `shouldBe` Right (100, [], True, False, map nid [102 .. 151])
+      next <- readMessages sid (unsafeRange 10000)
+      pure (length (eventIds first.messages), first.continueReading, resume, alreadyResuming, eventIds next)
+    snd <$> result `shouldBe` Right (100, False, True, False, map nid [102 .. 151])
   it "signals an expired cursor once and resumes only after full-sync acknowledgement" $ do
     let expired = initial {rows = Map.singleton (U uid) [notification 2, notification 3], heads = Map.singleton (U uid) (nid 3), acks = Map.singleton (FanInUserAck uid cid) (nid 1)}
     (model, result) <- runScenario expired $ do
       sid <- openFanInSession uid (Just cid)
-      missed <- readFanInSession sid (unsafeRange 100)
-      waiting <- readFanInSession sid (unsafeRange 100)
+      missed <- readMessages sid (unsafeRange 100)
+      waiting <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid FanInAckFullSync
-      resumed <- readFanInSession sid (unsafeRange 100)
+      resumed <- readMessages sid (unsafeRange 100)
       pure (missed, waiting, resumed)
     snd <$> result `shouldBe` Right ([FanInNotificationsMissed], [], [FanInSynchronization])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 3)
   it "does not require full sync just because a never-used stream's boundary expired" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {markers = []})
-      readFanInSession sid (unsafeRange 100)
+      readMessages sid (unsafeRange 100)
     snd <$> result `shouldBe` Right []
   it "detects expiry of an empty-stream boundary without delivering it as an event" $ do
     (_, result) <- runScenario initial {rows = Map.empty, heads = Map.empty} $ do
       sid <- openFanInSession uid (Just cid)
-      _ <- readFanInSession sid (unsafeRange 100)
+      _ <- readMessages sid (unsafeRange 100)
       addRows (U uid) [2]
       modify @Model (\m -> m {markers = []})
-      missed <- readFanInSession sid (unsafeRange 100)
+      missed <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid FanInAckFullSync
-      resumed <- readFanInSession sid (unsafeRange 100)
+      resumed <- readMessages sid (unsafeRange 100)
       pure (missed, resumed)
     snd <$> result `shouldBe` Right ([FanInNotificationsMissed], [FanInSynchronization])
   it "accepts an expired cursor that still equals the stream head" $ do
     (_, result) <- runScenario initial {rows = Map.empty, acks = Map.singleton (FanInUserAck uid cid) (nid 1)} $ do
       sid <- openFanInSession uid (Just cid)
-      readFanInSession sid (unsafeRange 100)
+      readMessages sid (unsafeRange 100)
     snd <$> result `shouldBe` Right [FanInSynchronization]
   it "rejects unsolicited full-sync acknowledgements" $ do
     (_, result) <- runScenario initial $ do
@@ -225,7 +224,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial {clients = [cid, ClientId 2]} $ do
       sid <- openFanInSession uid Nothing
       addRows (U uid) [2]
-      events <- readFanInSession sid (unsafeRange 100)
+      events <- readMessages sid (unsafeRange 100)
       handleFanInClientMessage sid (FanInAck 1)
       pure (eventIds events)
     snd <$> result `shouldBe` Right [nid 2]
@@ -235,11 +234,11 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial {teams = [tid]} $ do
       sid <- openFanInSession uid (Just cid)
       addRows (T tid) [2]
-      sent <- readFanInSession sid (unsafeRange 100)
+      sent <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {teams = []})
       handleFanInClientMessage sid (FanInAck 1)
       addRows (T tid) [3]
-      afterRemoval <- readFanInSession sid (unsafeRange 100)
+      afterRemoval <- readMessages sid (unsafeRange 100)
       pure (eventIds sent, eventIds afterRemoval)
     snd <$> result `shouldBe` Right ([nid 2], [])
     Map.lookup (FanInTeamAck uid cid tid) model.acks `shouldBe` Just (nid 0)
@@ -250,11 +249,11 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2]
       addRows (T tid) [3]
-      sent <- readFanInSession sid (unsafeRange 100)
+      sent <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {teams = []})
       _ <- acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {teams = [tid]})
-      replay <- readFanInSession sid (unsafeRange 100)
+      replay <- readMessages sid (unsafeRange 100)
       pure (eventIds sent, eventIds replay)
     snd <$> result `shouldBe` Right ([nid 2, nid 3], [nid 3])
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
@@ -267,7 +266,7 @@ spec = describe "Fan-in delivery" $ do
     (model, result) <- runScenario initial {epochs = Map.singleton cid [member]} $ do
       sid <- openFanInSession uid (Just cid)
       addRows (E gid epoch) [2, 3]
-      received <- readFanInSession sid (unsafeRange 100)
+      received <- readMessages sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
       handleFanInClientMessage sid (FanInAck 2)
       ackLookups <- gets @Model (reverse . lookups)
@@ -283,12 +282,12 @@ spec = describe "Fan-in delivery" $ do
       sid <- openFanInSession uid (Just cid)
       addRows (L other) [2]
       addRows (R remote other) [3]
-      received <- readFanInSession sid (unsafeRange 100)
+      received <- readMessages sid (unsafeRange 100)
       _ <- acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {connections = []})
       addRows (L other) [4]
       addRows (R remote other) [5]
-      blocked <- readFanInSession sid (unsafeRange 100)
+      blocked <- readMessages sid (unsafeRange 100)
       pure (eventIds received, eventIds blocked)
     snd <$> result `shouldBe` Right ([nid 2, nid 3], [])
     Map.lookup (FanInLocalConnectionAck uid other) model.acks `shouldBe` Just (nid 2)
@@ -310,6 +309,9 @@ spec = describe "Fan-in delivery" $ do
       pure (eventIds (toList event))
     snd <$> result `shouldBe` Right [nid 2]
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
+
+readMessages :: FanInSessionId -> Range 1 10000 Int32 -> Sem TestEffects [FanInServerMessage]
+readMessages sid limit = (.messages) <$> readFanInSession sid limit
 
 transientPush :: FanInTarget -> FanInPush
 transientPush target = FanInPush (nid 2) (target :| []) Nothing True RouteAny Nothing Nothing mempty Nothing False

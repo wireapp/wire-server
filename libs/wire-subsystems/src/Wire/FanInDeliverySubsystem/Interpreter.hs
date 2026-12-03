@@ -95,7 +95,7 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
     if session.missed
       then do
         save sid session {missedReported = True, blockedWindow = Nothing}
-        pure [FanInNotificationsMissed | not session.missedReported]
+        pure (FanInReadBatch [FanInNotificationsMissed | not session.missedReported] False)
       else do
         let window = min 100 (fromIntegral (fromRange pageSize))
             capacity = max 0 (window - Map.size session.pending)
@@ -108,7 +108,7 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
             -- to check. The next ACK that opens space resumes that read.
             blockedWindow = window <$ guard (more && Map.size updated.pending >= window)
         save sid updated {synchronized = updated.synchronized || marker, turn = session.turn + 1, blockedWindow}
-        pure (events <> [FanInSynchronization | marker])
+        pure (FanInReadBatch (events <> [FanInSynchronization | marker]) (more && isNothing blockedWindow))
   HandleFanInClientMessage sid message -> do
     original <- findSession sid
     case message of

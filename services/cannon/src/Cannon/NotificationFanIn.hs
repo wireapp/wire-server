@@ -291,10 +291,11 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                 Left end -> pure end
             sendBatch readRequest = do
               requestedAt <- getMonotonicTime
-              (startedAt, events) <- modifyMVar state $ \current -> do
+              (startedAt, batch) <- modifyMVar state $ \current -> do
                 startedAt <- getMonotonicTime
-                (updated, events) <- runFanIn opts env runtime current (readFanInSession sid (unsafeRange 100))
-                pure (updated, (startedAt, events))
+                (updated, batch) <- runFanIn opts env runtime current (readFanInSession sid (unsafeRange 100))
+                pure (updated, (startedAt, batch))
+              let events = batch.messages
               Prom.observe fanInReadLockWait (startedAt - requestedAt)
               for_ readRequest.readWakeupAt $ \notifiedAt ->
                 Prom.observe fanInWakeToRead (startedAt - notifiedAt)
@@ -304,7 +305,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
               unless (null events) $ Prom.observe fanInWebSocketWrite (sendFinishedAt - sendStartedAt)
               let eventCount = length [() | FanInEvent _ <- events]
               Prom.observe fanInBatchEvents (fromIntegral eventCount)
-              unless (null events) (requestRead ReadAfterSend)
+              when batch.continueReading (requestRead ReadAfterSend)
               Prom.withLabel fanInReads (readMetricLabels readRequest eventCount events) Prom.incCounter
             -- A wake-up can be lost when Redis loses a registration or Arbiter
             -- exhausts its retries. Stagger a full read and registration refresh
