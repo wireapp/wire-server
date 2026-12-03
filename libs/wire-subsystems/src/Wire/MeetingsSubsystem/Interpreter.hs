@@ -1172,19 +1172,10 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       guard $ isAlive cutoff storedMeeting
       guard $ storedMeeting.creator == tUnqualified zUser
       guard $ qDomain meetingId == tDomain zUser
-      -- Visibility guard only: rejects hidden meetings; the result is unused.
-      _ <- getVisibleMeetingConversation meetingId storedMeeting
+      conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.addInvitedEmails (qUnqualified meetingId) emails
-      -- The store unions into 'invited_emails', so only addresses not
-      -- already invited get an invitation: re-adding an address is a
-      -- no-op for mail. The snapshot is pre-add, which is the correct
-      -- baseline for the diff. Registered conversation members already got
-      -- their invitation when they joined, so they are not re-invited.
-      let newlyAdded = List.nubOrd emails \\ storedMeeting.invitedEmails
-      unless (null newlyAdded) $
-        lift $
-          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded [] mLocale DispatchInvitation
+      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> emails) (Email.conversationMemberIds conv) mLocale
 
   pure $ isJust result
 
@@ -1229,7 +1220,8 @@ removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod email
       let removed = List.intersect storedMeeting.invitedEmails emails
       when (emailsEnabled && not (null removed)) $ lift $ do
         mConv <- ConversationSubsystem.internalGetConversation storedMeeting.conversationId
-        Email.sendRemovedInviteesCancel emailsEnabled (tDomain zUser) storedMeeting removed (maybe [] Email.conversationMemberIds mConv)
+        let remaining = filter (`notElem` emails) storedMeeting.invitedEmails
+        Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting remaining (maybe [] Email.conversationMemberIds mConv) Nothing
 
   pure $ isJust result
 
@@ -1272,15 +1264,7 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.replaceInvitedEmails (qUnqualified meetingId) emails
-      -- Added addresses get an invitation (members are not re-invited);
-      -- addresses dropped by the replacement get the cancellation email unless
-      -- they belong to a user still in the meeting conversation.
-      let added = List.nubOrd emails \\ storedMeeting.invitedEmails
-          removed = storedMeeting.invitedEmails \\ emails
-      unless (null added) $
-        lift $
-          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added [] mLocale Email.DispatchInvitation
-      lift $ Email.sendRemovedInviteesCancel emailsEnabled (tDomain zUser) storedMeeting removed (Email.conversationMemberIds conv)
+      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting emails (Email.conversationMemberIds conv) mLocale
   pure $ isJust result
 
 cleanupOldMeetingsImpl ::
