@@ -69,6 +69,7 @@ postgresMigration:
   sessions: postgresql
   oauthAuthCode: postgresql
   properties: postgresql
+  teamStore: postgresql
   notifications: postgresql
 
 settings:
