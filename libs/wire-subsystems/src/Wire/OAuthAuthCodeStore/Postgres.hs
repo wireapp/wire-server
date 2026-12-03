@@ -17,6 +17,7 @@
 
 module Wire.OAuthAuthCodeStore.Postgres
   ( interpretOAuthAuthCodeStoreToPostgres,
+    deleteExpiredOAuthAuthCodes,
   )
 where
 
@@ -34,8 +35,8 @@ import Wire.Postgres
 
 -- | Rows carry an @expires_at@ deadline that every read filters on, so expired
 -- codes are unusable even before they are physically removed. Expired rows are
--- purged by the @expire-oauth-auth-code@ pg_cron job (see migration
--- @20261127110318-oauth-auth-code-ttl-cleanup.sql@).
+-- purged by the periodic @expire-oauth-auth-code@ background-worker job (see
+-- 'deleteExpiredOAuthAuthCodes').
 interpretOAuthAuthCodeStoreToPostgres ::
   (PGConstraints r) =>
   InterpreterFor OAuthAuthCodeStore r
@@ -82,3 +83,22 @@ lookupAndDeleteOAuthAuthCodeStatement =
       RETURNING (client :: uuid), (user_id :: uuid), (scope :: text[]), (redirect_uri :: text), (code_challenge :: text?), ((expires_at > now()) :: bool)
     |]
     onlyLive (cid, uid, scope, uri, chal, isLive) = (cid, uid, scope, uri, chal) <$ guard isLive
+
+-- | Deletes at most @batchSize@ expired rows and returns how many were
+-- deleted. Callers loop until a batch comes back short. Rows locked by a
+-- concurrent lookup are skipped rather than waited on; they are consumed by
+-- that lookup or picked up by a later batch.
+deleteExpiredOAuthAuthCodes :: (PGConstraints r) => Int32 -> Sem r Int64
+deleteExpiredOAuthAuthCodes batchSize = runStatement batchSize deleteExpiredStatement
+  where
+    deleteExpiredStatement :: Hasql.Statement Int32 Int64
+    deleteExpiredStatement =
+      [rowsAffectedStatement|
+      DELETE FROM oauth_auth_code
+      WHERE code IN (
+        SELECT code FROM oauth_auth_code
+        WHERE expires_at < now()
+        LIMIT ($1 :: int4)
+        FOR UPDATE SKIP LOCKED
+      )
+    |]
