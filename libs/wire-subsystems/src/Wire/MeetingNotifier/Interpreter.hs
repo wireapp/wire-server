@@ -62,15 +62,17 @@ interpretMeetingNotifier ::
   ) =>
   -- | Whether @settings.meetings.emailsEnabled@ is set
   -- ('MeetingSystemConfig.emailsEnabled'); gates the invitation emails sent
-  -- on member-add.
+  -- on member-add and the cancellation emails sent on member-remove.
   Bool ->
   InterpreterFor MeetingNotifier r
 interpretMeetingNotifier emailsEnabled = interpret $ \case
   NotifyMeetingMembersAdded qUser qConvId mTeamId users -> do
     notifyMeetingMembersAddedImpl qUser qConvId mTeamId users
     when emailsEnabled $ emailMeetingMembersAddedImpl qUser qConvId mTeamId users
-  NotifyMeetingMembersRemoved qUser qConvId mTeamId users ->
+  NotifyMeetingMembersRemoved qUser qConvId mTeamId users -> do
     notifyMeetingMembersRemovedImpl qUser qConvId mTeamId users
+    when emailsEnabled $
+      Email.sendMeetingMembersRemovedEmailAsync (qDomain qConvId) qConvId mTeamId users (qUnqualified qUser)
   NotifyMeetingEvent lUser conn members qConvId mTeamId meetingType qMeetingId ->
     notifyMeetingEventImpl lUser conn members qConvId mTeamId meetingType qMeetingId
 

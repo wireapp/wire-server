@@ -96,6 +96,9 @@ spec = do
           -- Only the English update template carries the new blocks so far;
           -- the other locales keep the previous structure until translated.
           when (loc == Locale (Language EN) Nothing) $ it "update renders updated and previous values" $ testMeetingUpdateBlocksEmail ts
+          -- The other locales get the inviter wording with the next
+          -- wire-emails release; until then they still name the host only.
+          when (loc == Locale (Language EN) Nothing) $ it "invitation by a non-host member" $ testMeetingInvitationByMemberEmail ts
 
 meetingFixture :: Meeting
 meetingFixture =
@@ -123,8 +126,8 @@ joinUrlFixture = HttpsUrl (fromRight (error "invalid test join URL") (parseURI s
 testMeetingInvitationEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingInvitationEmail templates = do
   let tpl = templates.meetingInvitationEmail
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing Nothing
-      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail) Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl templates.meetingHostClause branding Nothing Nothing
+      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl templates.meetingHostClause branding (Just hostEmail) Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   assertNoErrors rtErrs
@@ -152,6 +155,28 @@ testMeetingInvitationEmail templates = do
   ics `shouldSatisfy` T.isInfixOf "URL:https://meet.example.com/join/"
   ics `shouldSatisfy` T.isInfixOf "DESCRIPTION:Join the meeting on Wire: https://meet.example.com/join/"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CONFIRMED"
+
+-- | An invitation sent on behalf of a member who is not the host names the
+-- inviter, then the host through the localised host clause, and leaves no
+-- placeholder unrendered.
+testMeetingInvitationByMemberEmail :: (HasCallStack) => MeetingTemplates -> Expectation
+testMeetingInvitationByMemberEmail templates = do
+  let to = fromJust $ emailAddressText "invitee@example.com"
+      render inviter =
+        run . runOutputList @Text $
+          renderMeetingInvitationEmail to hostName hostEmail meetingFixture templates.meetingInvitationEmail templates.meetingHostClause branding Nothing inviter
+      (errs, mail) = render (Just "Bob Member")
+      (hostErrs, hostMail) = render Nothing
+  assertNoErrors errs
+  assertNoErrors hostErrs
+  for_ [plainTextOf mail, htmlTextOf mail] $ \body -> do
+    body `shouldContain` "Bob Member"
+    body `shouldContain` (", hosted by " <> T.unpack hostName <> " (" <> T.unpack (fromEmail hostEmail) <> ")")
+    body `shouldNotContain` "${"
+  -- Sent by the host: no host clause, the host is the inviter.
+  for_ [plainTextOf hostMail, htmlTextOf hostMail] $ \body -> do
+    body `shouldNotContain` "hosted by"
+    body `shouldNotContain` "${"
 
 testMeetingUpdateBlocksEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingUpdateBlocksEmail templates = do
@@ -270,10 +295,10 @@ testMeetingIcsEscapesAndFoldsText templates = do
       crTitle = unsafeRange "Standup\rURL:http://evil.example\rEND:VEVENT\rBEGIN:VALARM"
       crHost = "Alice\rHost \"Injected\""
       to = fromJust $ emailAddressText "invitee@example.com"
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl templates.meetingHostClause branding Nothing Nothing
       (crErrs, crMail) =
         run . runOutputList @Text $
-          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing Nothing
+          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl templates.meetingHostClause branding Nothing Nothing
   assertNoErrors errs
   assertNoErrors crErrs
   let ics = icsRaw mail

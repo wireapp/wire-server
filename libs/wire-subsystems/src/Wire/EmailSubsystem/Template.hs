@@ -324,6 +324,7 @@ loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale te
             <*> block fp "../partials/meeting-update-name"
             <*> block fp "../partials/meeting-update-summary"
         )
+    <*> block fp "../partials/meeting-host-clause"
     <*> pure hasBlocks
   where
     readTemplate' = readTemplateWithDefault templatesDir defLocale "meeting"
