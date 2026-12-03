@@ -71,6 +71,7 @@ makeLenses ''Env
 createEnv :: Opts -> IO ([Async ()], Env)
 createEnv o = do
   pgSettings <- either fail pure (postgresSettings o)
+  either fail pure (validatePushTokenStore o)
   l <- Logger.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat)
   n <-
     newManager
