@@ -48,6 +48,7 @@ import Test.Tasty qualified as T
 import Test.Tasty.QuickCheck
 import Type.Reflection (typeRep)
 import Wire.API.Connection qualified as Connection
+import Wire.API.MLS.KeyPackage
 import Wire.API.OAuth qualified as OAuth
 import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
@@ -88,7 +89,9 @@ tests =
       testRoundTrip @Text @Icon,
       testRoundTrip @Int32 @TeamBinding,
       testRoundTrip @Int32 @TeamStatus,
-      testRoundTrip @Int32 @TeamSearchVisibility
+      testRoundTrip @Int32 @TeamSearchVisibility,
+      testRoundTrip @ByteString @KeyPackageRef,
+      testRoundTrip @ByteString @KeyPackageData
     ]
 
 testRoundTrip ::
