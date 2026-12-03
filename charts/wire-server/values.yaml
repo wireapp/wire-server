@@ -111,6 +111,7 @@ galley:
       oauthAuthCode: cassandra
       properties: cassandra
       notifications: cassandra
+      verificationCodes: cassandra
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000
