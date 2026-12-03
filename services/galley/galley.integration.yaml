@@ -286,6 +286,7 @@ postgresMigration:
   nonce: postgresql
   properties: postgresql
   mlsKeyPackages: postgresql
+  teamNotifications: postgresql
   passwordReset: postgresql
   customBackend: postgresql
   budget: postgresql
