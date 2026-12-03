@@ -141,6 +141,7 @@ import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem.Interpreter (TeamSubsystemConfig (..), interpretTeamSubsystem)
 import Wire.UserClientIndexStore (UserClientIndexStore)
 import Wire.UserClientIndexStore.Cassandra
+import Wire.UserClientIndexStore.Postgres (interpretUserClientIndexStoreToPostgres)
 import Wire.UserGroupStore (UserGroupStore)
 import Wire.UserGroupStore.Postgres (interpretUserGroupStoreToPostgres)
 
@@ -332,7 +333,7 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . interpretServiceStoreToCassandra env.cassandraBrig
     . interpretUserGroupStoreToPostgres
     . interpretTeamFeatureStore
-    . interpretUserClientIndexStoreToCassandra env.cassandraGalley
+    . userClientIndexStoreInterpreter
     . interpretConversationStoreByMigration env.postgresMigration.conversation env.cassandraGalley
     . interpretTeamStore
     . interpretTeamCollaboratorsStoreToPostgres
@@ -395,6 +396,13 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
       if teamStoreOnPostgres
         then interpretLegalHoldStoreWithPostgresTeamMembers env.conversationSubsystemConfig.legalholdDefaults
         else interpretLegalHoldStoreToCassandra env.conversationSubsystemConfig.legalholdDefaults
+    -- Background-worker shares brig's PostgreSQL 'clients' table for the user
+    -- client index; 'MigrationToPostgresql' is rejected at startup in 'mkEnv'.
+    userClientIndexStoreInterpreter = case env.postgresMigration.clients of
+      CassandraStorage -> interpretUserClientIndexStoreToCassandra env.cassandraGalley
+      PostgresqlStorage -> interpretUserClientIndexStoreToPostgres
+      MigrationToPostgresql ->
+        error "background-worker.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Wire.BackgroundWorker.Env.mkEnv)"
     legalHoldEnv =
       let makeReq fpr url rb = makeVerifiedRequestIO env.logger extEnv fpr url rb
           makeReqFresh fpr url rb = makeVerifiedRequestFreshManagerIO env.logger fpr url rb

@@ -21,6 +21,7 @@ module Wire.UserClientIndexStore where
 
 import Data.Id
 import Galley.Types.Clients
+import Imports (Bool)
 import Polysemy
 
 data UserClientIndexStore m a where
@@ -28,5 +29,11 @@ data UserClientIndexStore m a where
   CreateClient :: UserId -> ClientId -> UserClientIndexStore m ()
   DeleteClient :: UserId -> ClientId -> UserClientIndexStore m ()
   DeleteClients :: UserId -> UserClientIndexStore m ()
+  -- | Whether 'Wire.ConversationSubsystem.Clients.rmClient' should remove the
+  -- client from conversations. On Cassandra this checks galley's separate
+  -- @clients@ index for early-exit on duplicate deletions; on PostgreSQL the
+  -- shared @clients@ table is already updated by brig before async cleanup
+  -- runs, so this returns 'True'.
+  ShouldRemoveClient :: UserId -> ClientId -> UserClientIndexStore m Bool
 
 makeSem ''UserClientIndexStore

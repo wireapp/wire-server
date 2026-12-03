@@ -522,6 +522,7 @@ library
     Wire.TeamSubsystem.Util
     Wire.UserClientIndexStore
     Wire.UserClientIndexStore.Cassandra
+    Wire.UserClientIndexStore.Postgres
     Wire.UserGroupStore
     Wire.UserGroupStore.Postgres
     Wire.UserGroupSubsystem
@@ -674,6 +675,7 @@ test-suite wire-subsystems-tests
     Wire.ClientStore.PostgresSpec
     Wire.ClientSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.AdminlessGroupsSpec
+    Wire.ConversationSubsystem.ClientsSpec
     Wire.ConversationSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.MessageSpec
     Wire.ConversationSubsystem.MLS.CheckClientsSpec
