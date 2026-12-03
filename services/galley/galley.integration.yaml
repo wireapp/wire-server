@@ -274,6 +274,7 @@ postgresMigration:
   blockList: postgresql
   nonce: postgresql
   properties: postgresql
+  userPendingActivation: postgresql
   passwordReset: postgresql
   customBackend: postgresql
   budget: postgresql

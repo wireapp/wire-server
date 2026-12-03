@@ -185,6 +185,7 @@ import Wire.UserKeyStore
 import Wire.UserKeyStore.Cassandra
 import Wire.UserPendingActivationStore (UserPendingActivationStore)
 import Wire.UserPendingActivationStore.Cassandra (userPendingActivationStoreToCassandra)
+import Wire.UserPendingActivationStore.Postgres (interpretUserPendingActivationStoreToPostgres)
 import Wire.UserStore
 import Wire.UserStore.Cassandra
 import Wire.UserStore.Postgres (interpretUserStorePostgres)
@@ -283,7 +284,7 @@ type BrigLowerLevelEffects =
      Jwk,
      JwtTools,
      BudgetStore,
-     UserPendingActivationStore InternalPaging,
+     UserPendingActivationStore,
      Now,
      Delay,
      Random,
@@ -499,6 +500,17 @@ runBrigToIO e (AppT ma) = do
               . interpretOAuthAuthCodeStoreToPostgres
               . raiseUnder2
 
+      -- There is no dual-write for pending activations, so
+      -- 'MigrationToPostgresql' keeps using Cassandra.
+      userPendingActivationStoreInterpreter = case e.postgresMigration.userPendingActivation of
+        CassandraStorage -> userPendingActivationStoreToCassandra
+        MigrationToPostgresql -> userPendingActivationStoreToCassandra
+        PostgresqlStorage ->
+          runInputConst e.hasqlPool
+            . mapError postgresUsageErrorToHttpError
+            . interpretUserPendingActivationStoreToPostgres
+            . raiseUnder2
+
       -- PasswordResetCodeStore must be peeled at this slot in the stack (between
       -- interpretGalleyAPIAccessToRpc and randomToIO), which precedes the global
       -- runInputConst e.hasqlPool / mapError postgresUsageErrorToHttpError providers.
@@ -576,7 +588,7 @@ runBrigToIO e (AppT ma) = do
               . randomToIO
               . runDelay
               . nowToIOAction e.currentTime
-              . userPendingActivationStoreToCassandra
+              . userPendingActivationStoreInterpreter
               . budgetStoreInterpreter
               . interpretJwtTools
               . interpretJwk

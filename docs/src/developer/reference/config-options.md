@@ -2432,6 +2432,7 @@ galley:
       domainRegistration: postgresql
       user: postgresql
       blockList: postgresql
+      userPendingActivation: postgresql
       passwordReset: postgresql
       customBackend: postgresql
       budget: postgresql
@@ -2516,6 +2517,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          domainRegistration: migration-to-postgresql
          user: migration-to-postgresql
          blockList: cassandra
+         userPendingActivation: cassandra
          passwordReset: cassandra
          customBackend: cassandra
          budget: cassandra
@@ -2599,6 +2601,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          domainRegistration: postgresql
          user: postgresql
          blockList: cassandra
+         userPendingActivation: postgresql
          passwordReset: postgresql
          customBackend: postgresql
          budget: postgresql
