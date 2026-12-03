@@ -2457,6 +2457,7 @@ galley:
       properties: postgresql
       notifications: postgresql
       clients: postgresql
+      mlsKeyPackages: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2575,6 +2576,7 @@ them with the expected schema.
          oauthAuthCode: cassandra
          notifications: cassandra
          clients: cassandra
+         mlsKeyPackages: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2661,6 +2663,7 @@ them with the expected schema.
          properties: postgresql
          notifications: postgresql
          clients: cassandra
+         mlsKeyPackages: postgresql
    background-worker:
      config:
        migrateConversations: false

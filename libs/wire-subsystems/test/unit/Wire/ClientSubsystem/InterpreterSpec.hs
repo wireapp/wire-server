@@ -71,7 +71,7 @@ import Wire.FederationAPIAccess
 import Wire.FederationAPIAccess.Interpreter
 import Wire.GalleyAPIAccess hiding (newClient)
 import Wire.InternalEvent
-import Wire.MlsKeyPackageStore (MlsKeyPackageStore, deleteKeyPackage, insertKeyPackages)
+import Wire.MlsKeyPackageStore (MlsKeyPackageStore, deleteKeyPackages, insertKeyPackages)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..))
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
 import Wire.MockInterpreters
@@ -577,7 +577,7 @@ keyRotationSpec = describe "MLS key rotation" do
     let testResult = runWithRotationClient fixture \uid cid -> do
           updateClient uid cid (rotationUpdate fixture)
           -- the key package of the rotation is claimed
-          deleteKeyPackage uid cid rotationSuite (rotationKeyPackageRef fixture)
+          deleteKeyPackages uid cid rotationSuite [rotationKeyPackageRef fixture]
           updateClient uid cid (rotationUpdate fixture)
     testResult.result `shouldSatisfy` isRight
     storedKeyPackageRefs fixture testResult `shouldBe` Set.singleton (keyPackageRef fixture.newKeyPackage)

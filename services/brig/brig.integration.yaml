@@ -192,6 +192,7 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  mlsKeyPackages: postgresql
 
 optSettings:
   setActivationTimeout: 4
