@@ -53,6 +53,7 @@ import Wire.API.Team.Feature (LegalholdConfig, npProject)
 import Wire.API.Team.FeatureFlags (FanoutLimit, FeatureFlags)
 import Wire.BackgroundWorker.Options
 import Wire.JobSubsystem.Migrations (mkArbiterConnectionString)
+import Wire.MLSCommitLockStore.CassandraAndPostgres (CommitLockSlots, newCommitLockSlots)
 import Wire.Options.Galley (GuestLinkTTLSeconds, conversationCodeURISettings)
 import Wire.Options.Galley qualified as Galley
 import Wire.Options.Keys (loadAllMLSKeys)
@@ -92,6 +93,8 @@ data Env = Env
     cassandraGalley :: ClientState,
     cassandraBrig :: ClientState,
     hasqlPool :: Hasql.Pool,
+    -- | Caps the commit locks held by this process (see 'interpretMLSCommitLockStoreToCassandraAndPostgres').
+    mlsCommitLockGuard :: CommitLockSlots,
     -- May contain the PostgreSQL password. Do not unwrap outside the Arbiter boundary.
     arbiterConnStr :: SecretText,
     -- Dedicated AMQP channels per concern
@@ -203,6 +206,7 @@ mkEnv opts galleyOpts = do
   workerRunningGauge <- mkWorkerRunningGauge
   maybe (pure ()) error $ migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.teamStore" opts.postgresMigration.teamStore
   hasqlPool <- initPostgresPool opts.postgresqlPool galleyOpts._postgresql galleyOpts._postgresqlPassword
+  mlsCommitLockGuard <- newCommitLockSlots (max 1 (opts.postgresqlPool.size `div` 2))
   arbiterConnStr <- mkArbiterConnectionString galleyOpts._postgresql galleyOpts._postgresqlPassword
   Log.info logger $ Log.msg @Text "Opening RabbitMQ channel: background-worker-jobs-publisher..."
   amqpJobsPublisherChannel <-

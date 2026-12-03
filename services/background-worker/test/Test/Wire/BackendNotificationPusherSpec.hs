@@ -73,6 +73,7 @@ import Wire.BackendNotificationPusher
 import Wire.BackgroundWorker.Env
 import Wire.BackgroundWorker.Options
 import Wire.BackgroundWorker.Util
+import Wire.MLSCommitLockStore.CassandraAndPostgres (newCommitLockSlots)
 import Wire.PostgresMigrationOpts
 import Wire.RateLimit.Interpreter (newRateLimitEnv)
 
@@ -538,6 +539,7 @@ spec = do
       backendNotificationMetrics <- mkBackendNotificationMetrics
       meetingsCleanupMetrics <- mkMeetingsCleanupMetrics
       workerRunningGauge <- mkWorkerRunningGauge
+      mlsCommitLockGuard <- newCommitLockSlots 1
       domains <- runAppT Env {..} $ getRemoteDomains (fromJust rabbitmqAdminClient)
       domains `shouldBe` map Domain ["foo.example", "bar.example", "baz.example"]
       readTVarIO mockAdmin.listQueuesVHostCalls `shouldReturn` ["test-vhost"]
@@ -614,6 +616,7 @@ spec = do
       backendNotificationMetrics <- mkBackendNotificationMetrics
       meetingsCleanupMetrics <- mkMeetingsCleanupMetrics
       workerRunningGauge <- mkWorkerRunningGauge
+      mlsCommitLockGuard <- newCommitLockSlots 1
       domainsThread <- async $ runAppT Env {..} $ getRemoteDomains (fromJust rabbitmqAdminClient)
 
       -- Wait for first call
