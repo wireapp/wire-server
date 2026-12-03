@@ -9,6 +9,9 @@ data:
     logLevel: {{ .logLevel }}
     logNetStrings: {{ .logNetStrings }}
 
+    {{- $store := include "gundeck.presenceStore" $ }}
+    {{- if not (or (eq $store "redis") (eq $store "postgresql")) }}{{ fail (printf "gundeck.presenceStore must be redis or postgresql, got %s" $store) }}{{- end }}
+    presenceStore: {{ $store }}
     gundeck:
       host: 0.0.0.0
       port: {{ $.Values.gundeck.service.internalPort }}
@@ -41,6 +44,7 @@ data:
       {{- end }}
     {{- end }}
 
+    {{- if ne $store "postgresql" }}
     redis:
       host: {{ .redis.host }}
       port: {{ .redis.port }}
@@ -61,6 +65,7 @@ data:
       {{- if eq (include "gundeck.configureAdditionalRedisCa" .) "true" }}
       tlsCa: /etc/wire/gundeck/additional-redis-ca/{{ include "gundeck.additionalRedisTlsSecretKey" . }}
       {{- end }}
+    {{- end }}
     {{- end }}
 
     postgresql: {{ toYaml .postgresql | nindent 6 }}

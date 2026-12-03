@@ -46,6 +46,7 @@ import Wire.JobSubsystem (arbiterSchemaName)
 import Wire.JobSubsystem.ArbiterAdapter
 import Wire.JobSubsystem.Migrations (runJobMigrations)
 import Wire.MeetingsCleanupWorker
+import Wire.PresenceCleanupWorker (presenceExpireSchedule, runExpirePresences)
 
 -- | Runtime settings shared by every job runner in a process.
 --
@@ -121,8 +122,9 @@ toJobJitter = \case
 -- | Start the worker pools for the job queues.
 --
 -- Each domain queue has its own Arbiter table and worker pool. The meetings
--- pool owns the recurring cleanup cron job, while the conversations pool owns
--- the adminless one-off jobs. Both pools are supervised by Arbiter's
+-- pool owns the recurring meetings cleanup cron job, while the conversations
+-- pool owns the adminless one-off jobs and the hourly cron job deleting
+-- expired gundeck presences. Both pools are supervised by Arbiter's
 -- multi-pool runner, so they share the process lifecycle without sharing a
 -- payload type or queue.
 runJobRunner ::
@@ -155,6 +157,7 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           AdminlessSetup payload -> runAppT env $ runAdminlessSetupJob extEnv (mapJobPayload (const payload) job)
           AdminlessDeletion payload -> runAppT env $ runAdminlessDeletionJob extEnv (mapJobPayload (const payload) job)
           AdminlessReminder payload -> runAppT env $ runAdminlessReminderJob extEnv (mapJobPayload (const payload) job)
+          PresenceExpire _ -> runAppT env runExpirePresences
 
   cronJob <- case ArbiterWorkerCron.cronJob
     "meetings-cleanup"
@@ -166,6 +169,17 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           & ArbiterCore.setMaxAttempts (Just 3)
     ) of
     Left err -> throwIO . userError $ "Invalid cron schedule for meetings-cleanup: " <> err
+    Right job -> pure job
+  presenceExpireCronJob <- case ArbiterWorkerCron.cronJob
+    "presence-expire"
+    presenceExpireSchedule
+    ArbiterWorkerCron.SkipOverlap
+    ( \_ scheduledFor ->
+        (ArbiterCore.defaultGroupedJob "presence-expire" (PresenceExpire PresenceExpireJob))
+          & ArbiterCore.setNotVisibleUntil (Just scheduledFor)
+          & ArbiterCore.setMaxAttempts (Just 3)
+    ) of
+    Left err -> throwIO . userError $ "Invalid cron schedule for presence-expire: " <> err
     Right job -> pure job
 
   meetingsWorkerConfig <-
@@ -200,6 +214,8 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
           conversationsWorkerConfig
+            { ArbiterWorkerConfig.cronJobs = [presenceExpireCronJob]
+            }
       workerPools =
         [ ArbiterWorker.namedWorkerPool meetingsWorkerConfig',
           ArbiterWorker.namedWorkerPool conversationsWorkerConfig'
@@ -223,6 +239,7 @@ conversationsJobPayloadTypeName = \case
   AdminlessSetup _ -> "adminless_setup"
   AdminlessDeletion _ -> "adminless_deletion"
   AdminlessReminder _ -> "adminless_reminder"
+  PresenceExpire _ -> "presence_expire"
 
 mapJobPayload :: (a -> b) -> ArbiterCore.JobRead a -> ArbiterCore.JobRead b
 mapJobPayload f job =

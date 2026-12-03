@@ -1,0 +1,11 @@
+Gundeck can again store presences in PostgreSQL: the presence store is
+selectable via `gundeck.presenceStore` (`redis` (default) or `postgresql`)
+or the `GUNDECK_PRESENCE_STORE` environment variable.  When PostgreSQL is
+selected, presences are stored through gundeck's PostgreSQL connection
+(`gundeck.config.postgresql`, `postgresqlPool` and optionally
+`secrets.pgPassword`); the `redis-ephemeral` release and its TLS
+certificates are then unnecessary.
+As with Redis, all presences of a user expire 7 days after the user's
+latest presence registration; expired rows are deleted on the user's next
+registration and hourly by the background-worker job `presence-expire`
+(gundeck must use the same database as the background-worker).
