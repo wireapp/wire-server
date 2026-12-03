@@ -17,6 +17,7 @@
 
 module Main where
 
+import Cannon.NotificationFanIn qualified as FanIn
 import Data.Metrics.Servant (routesToPaths)
 import Data.Metrics.Test (pathsConsistencyCheck)
 import Data.Metrics.Types (treeLookup)
@@ -26,6 +27,7 @@ import Test.Cannon.FanInInbox qualified as FanInInbox
 import Test.Cannon.Options qualified as Options
 import Test.Tasty
 import Test.Tasty.HUnit
+import Wire.API.Notification.FanIn (FanInServerMessage (FanInSynchronization))
 import Wire.API.Routes.Internal.Cannon qualified as Internal
 import Wire.API.Routes.Public.Cannon (CannonAPI)
 import Wire.API.Routes.Version (SpecialiseToVersion, Version (V20))
@@ -44,6 +46,14 @@ main =
           let paths = routesToPaths @(SpecialiseToVersion 'V20 CannonAPI)
           treeLookup paths ["events"] @?= Just "/events"
           treeLookup paths ["await"] @?= Just "/await",
+        testCase "fan-in backlog metrics retain merged triggers and the earliest wake-up" $ do
+          let requested = FanIn.queueRead FanIn.ReadAfterAck Nothing Nothing
+              woken = FanIn.queueRead FanIn.ReadWakeup (Just 2) (Just requested)
+              merged = FanIn.queueRead FanIn.ReadWakeup (Just 1) (Just woken)
+          FanIn.readWakeupAt merged @?= Just 1
+          FanIn.readMetricLabels merged 0 [] @?= ("ack+wakeup", "empty")
+          FanIn.readMetricLabels merged 0 [FanInSynchronization] @?= ("ack+wakeup", "control")
+          FanIn.readMetricLabels merged 1 [FanInSynchronization] @?= ("ack+wakeup", "events"),
         Options.tests,
         FanInInbox.tests,
         D.tests

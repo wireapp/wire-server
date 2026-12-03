@@ -38,6 +38,7 @@ import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Range (fromRange, unsafeRange)
 import Data.Set qualified as Set
+import Data.Text qualified as Text
 import GHC.Clock (getMonotonicTime)
 import Hasql.Pool (UsageError)
 import Hasql.Pool.Extended qualified as PG
@@ -77,7 +78,41 @@ data FanInSocket = FanInSocket
     socket :: WS.Connection
   }
 
-data ReadRequest = ReadRequested | ReadNotified !Double
+data ReadTrigger = ReadConnect | ReadAfterAck | ReadAfterFullSync | ReadAfterSend | ReadRecovery | ReadWakeup
+  deriving stock (Eq, Ord)
+
+data ReadRequest = ReadRequest
+  { readTriggers :: !(Set ReadTrigger),
+    readWakeupAt :: !(Maybe Double)
+  }
+
+-- A socket can have one pending read, even when several things request it.
+queueRead :: ReadTrigger -> Maybe Double -> Maybe ReadRequest -> ReadRequest
+queueRead trigger notifiedAt = \case
+  Nothing -> ReadRequest (Set.singleton trigger) notifiedAt
+  Just pending ->
+    ReadRequest
+      (Set.insert trigger pending.readTriggers)
+      ( case (pending.readWakeupAt, notifiedAt) of
+          (Just earlier, Just later) -> Just (min earlier later)
+          (previous, current) -> previous <|> current
+      )
+
+readMetricLabels :: ReadRequest -> Int -> [FanInServerMessage] -> (Text, Text)
+readMetricLabels request eventCount messages =
+  (Text.intercalate "+" (map triggerLabel (Set.toAscList request.readTriggers)), outcome)
+  where
+    triggerLabel = \case
+      ReadConnect -> "connect"
+      ReadAfterAck -> "ack"
+      ReadAfterFullSync -> "full_sync_ack"
+      ReadAfterSend -> "after_send"
+      ReadRecovery -> "recovery"
+      ReadWakeup -> "wakeup"
+    outcome
+      | eventCount > 0 = "events"
+      | null messages = "empty"
+      | otherwise = "control"
 
 data SocketCommand = ReadBacklog !ReadRequest | RecoverBacklog | Forward FanInPush | PeerClosed
 
@@ -97,6 +132,7 @@ newFanInRuntime config = do
   void (evaluate fanInAckProcessing)
   void (evaluate fanInAckBatchMessages)
   void (evaluate fanInRecoveryChecks)
+  void (evaluate fanInReads)
   registerFanInDeliveryMetrics
   pure FanInRuntime {pool, sockets}
 
@@ -156,9 +192,7 @@ wakeFanInSessions runtime request = do
 
 markReadNotified :: Double -> FanInSocket -> STM ()
 markReadNotified notifiedAt entry =
-  modifyTVar' entry.wake $ \case
-    Just (ReadNotified pendingAt) -> Just (ReadNotified (min pendingAt notifiedAt))
-    _ -> Just (ReadNotified notifiedAt)
+  modifyTVar' entry.wake (Just . queueRead ReadWakeup (Just notifiedAt))
 
 notifyFanIn :: O.Opts -> Legacy.Env -> FanInRuntime -> FanInCannonRequest -> IO ()
 notifyFanIn opts env runtime request = void $ runFanIn opts env runtime emptyFanInDeliveryState (notifyFanInSessions request)
@@ -222,12 +256,12 @@ fanInWebSocketApp opts env runtime uid cid pending = do
             sentClose <- readIORef (WS.connectionSentClose conn)
             unless sentClose $ void (try @SomeException (WS.sendClose conn ("" :: Text)))
       flip finally close $ WS.withPingPong WS.defaultPingPongOptions conn $ \socket -> do
-        wake <- newTVarIO (Just ReadRequested)
+        wake <- newTVarIO (Just (queueRead ReadConnect Nothing Nothing))
         transient <- newTBQueueIO 100
         let entry = FanInSocket uid cid wake transient socket
         atomically $ modifyTVar' runtime.sockets (Map.insert sid entry)
         inbox <- newInbox
-        let requestRead = atomically $ modifyTVar' wake (Just . fromMaybe ReadRequested)
+        let requestRead trigger = atomically $ modifyTVar' wake (Just . queueRead trigger Nothing)
             handleAckBatch first = do
               requestedAt <- getMonotonicTime
               (startedAt, finishedAt, batchSize) <- modifyMVar state $ \current -> do
@@ -250,9 +284,8 @@ fanInWebSocketApp opts env runtime uid cid pending = do
               case next of
                 Right message -> do
                   case message of
-                    FanInAck ack -> handleAckBatch ack
-                    FanInAckFullSync -> run (handleFanInClientMessage sid FanInAckFullSync)
-                  requestRead
+                    FanInAck ack -> handleAckBatch ack >> requestRead ReadAfterAck
+                    FanInAckFullSync -> run (handleFanInClientMessage sid FanInAckFullSync) >> requestRead ReadAfterFullSync
                   processMessages
                 Left end -> pure end
             sendBatch readRequest = do
@@ -262,15 +295,16 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                 (updated, events) <- runFanIn opts env runtime current (readFanInSession sid (unsafeRange 100))
                 pure (updated, (startedAt, events))
               Prom.observe fanInReadLockWait (startedAt - requestedAt)
-              case readRequest of
-                ReadRequested -> pure ()
-                ReadNotified notifiedAt -> Prom.observe fanInWakeToRead (startedAt - notifiedAt)
+              for_ readRequest.readWakeupAt $ \notifiedAt ->
+                Prom.observe fanInWakeToRead (startedAt - notifiedAt)
               sendStartedAt <- getMonotonicTime
               for_ events (WS.sendBinaryData socket . A.encode)
               sendFinishedAt <- getMonotonicTime
               unless (null events) $ Prom.observe fanInWebSocketWrite (sendFinishedAt - sendStartedAt)
-              Prom.observe fanInBatchEvents (fromIntegral (length [() | FanInEvent _ <- events]))
-              unless (null events) requestRead
+              let eventCount = length [() | FanInEvent _ <- events]
+              Prom.observe fanInBatchEvents (fromIntegral eventCount)
+              unless (null events) (requestRead ReadAfterSend)
+              Prom.withLabel fanInReads (readMetricLabels readRequest eventCount events) Prom.incCounter
             -- A wake-up can be lost when Redis loses a registration or Arbiter
             -- exhausts its retries. Stagger a full read and registration refresh
             -- across sessions so recovery does not require the client to reconnect.
@@ -296,7 +330,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
                   Prom.incCounter fanInRecoveryChecks
                   -- Still read the durable backlog if the presence store is down.
                   void (tryAny register)
-                  requestRead
+                  requestRead ReadRecovery
                   timer <- newRecoveryTimer
                   sendMessages timer preferTransient
                 Forward push -> do
@@ -395,3 +429,10 @@ fanInBatchEvents =
     Prom.histogram
       (Prom.Info "wire_cannon_fan_in_read_batch_events" "Notification events in each completed backlog read, including empty reads")
       [0, 1, 2, 5, 10, 20, 50, 100]
+
+{-# NOINLINE fanInReads #-}
+fanInReads :: Prom.Vector (Text, Text) Prom.Counter
+fanInReads =
+  Prom.unsafeRegister $
+    Prom.vector ("trigger", "outcome") $
+      Prom.counter (Prom.Info "wire_cannon_fan_in_reads_total" "Completed fan-in backlog reads by merged triggers and outcome")
