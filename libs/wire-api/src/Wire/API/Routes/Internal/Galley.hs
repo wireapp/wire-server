@@ -312,6 +312,12 @@ type ITeamsAPIBase =
                         :> Get '[JSON] TeamMemberList
                     )
              :<|> Named
+                    "list-team-member-ids"
+                    ( "ids"
+                        :> QueryParam' '[Strict] "paging_state" TeamMembersPagingState
+                        :> Get '[JSON] TeamMemberIdsPage
+                    )
+             :<|> Named
                     "unchecked-select-team-member-infos"
                     ( "by-ids"
                         :> ReqBody '[JSON] UserIds

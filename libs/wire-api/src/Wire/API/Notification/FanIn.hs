@@ -28,9 +28,10 @@ import Data.Id
 import Data.List.NonEmpty (NonEmpty)
 import Data.OpenApi qualified as S
 import Data.Qualified (Qualified)
+import Data.Range (Range, fromRange, rangedSchema)
 import Data.Schema
 import Imports
-import Wire.API.Event.WebSocketProtocol (AckData (..), EventData)
+import Wire.API.Event.WebSocketProtocol (EventData)
 import Wire.API.MLS.Epoch (Epoch)
 import Wire.API.MLS.Group (GroupId)
 import Wire.API.Notification (NotificationId)
@@ -224,7 +225,7 @@ deriving via (Schema FanInMLSAck) instance S.ToSchema FanInMLSAck
 
 -- | Session-local delivery tags map to both the notification and its stream.
 -- There is no global ordering across streams. The synchronization message has
--- no marker or delivery tag. AckData retains the existing wire representation.
+-- no marker or delivery tag.
 data FanInServerMessage
   = FanInEvent EventData
   | FanInNotificationsMissed
@@ -271,7 +272,8 @@ deriving via (Schema FanInServerMessage) instance FromJSON FanInServerMessage
 
 deriving via (Schema FanInServerMessage) instance S.ToSchema FanInServerMessage
 
-data FanInClientMessage = FanInAck AckData | FanInAckFullSync
+-- | An ACK covers the named delivery and all earlier deliveries in its stream.
+data FanInClientMessage = FanInAck Word64 | FanInAckFullSync
   deriving stock (Eq, Show)
 
 makePrisms ''FanInClientMessage
@@ -302,11 +304,7 @@ instance ToSchema FanInClientMessage where
         FanInAckFullSync -> FullSyncTag
       messageSchema :: SchemaP SwaggerDoc (A.Object, FanInClientMessageTag) [Pair] FanInClientMessage FanInClientMessage
       messageSchema = dispatch $ \case
-        AckTag ->
-          tag _FanInAck $
-            AckData
-              <$> (.deliveryTag) .= field "delivery_tag" schema
-              <*> (.multiple) .= field "multiple" schema
+        AckTag -> tag _FanInAck (field "delivery_tag" schema)
         FullSyncTag -> tag _FanInAckFullSync (pure ())
 
 deriving via (Schema FanInClientMessage) instance ToJSON FanInClientMessage
@@ -336,3 +334,16 @@ deriving via (Schema FanInCannonRequest) instance ToJSON FanInCannonRequest
 deriving via (Schema FanInCannonRequest) instance FromJSON FanInCannonRequest
 
 deriving via (Schema FanInCannonRequest) instance S.ToSchema FanInCannonRequest
+
+-- | Wake a batch of sessions on one Cannon pod.
+newtype FanInWakeRequest = FanInWakeRequest {sessions :: Range 1 1000 [ConnId]}
+  deriving stock (Eq, Show)
+
+instance ToSchema FanInWakeRequest where
+  schema = named "FanInWakeRequest" $ FanInWakeRequest <$> (fromRange . (.sessions)) .= rangedSchema (array schema)
+
+deriving via (Schema FanInWakeRequest) instance ToJSON FanInWakeRequest
+
+deriving via (Schema FanInWakeRequest) instance FromJSON FanInWakeRequest
+
+deriving via (Schema FanInWakeRequest) instance S.ToSchema FanInWakeRequest

@@ -254,7 +254,7 @@ receiveFanInTestEvent socket = do
 
 acknowledgeFanInEvent :: WS.Connection -> Value -> App ()
 acknowledgeFanInEvent socket tag =
-  sendFanInMessage socket (object ["type" .= ("ack" :: String), "delivery_tag" .= tag, "multiple" .= False])
+  sendFanInMessage socket (object ["type" .= ("ack" :: String), "delivery_tag" .= tag])
 
 target :: String -> Value -> Value
 target tag contents = object ["tag" .= tag, "contents" .= contents]

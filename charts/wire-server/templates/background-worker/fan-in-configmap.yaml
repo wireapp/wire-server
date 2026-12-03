@@ -1,0 +1,26 @@
+{{- $worker := index .Values "background-worker" }}
+{{- if $worker.fanIn.enabled }}
+{{- $database := .Values.gundeck.config.notificationFanInPostgres }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fan-in-worker
+  labels:
+    app: fan-in-worker
+    release: {{ .Release.Name }}
+data:
+  fan-in-worker.yaml: |
+    listen:
+      host: "0.0.0.0"
+      port: {{ $worker.service.internalPort }}
+    gundeck: {{ toYaml $worker.config.gundeck | nindent 6 }}
+    galley: {{ toYaml $worker.config.galley | nindent 6 }}
+    logLevel: {{ $worker.config.logLevel }}
+    logFormat: {{ $worker.config.logFormat }}
+    connection: {{ toYaml $database.connection | nindent 6 }}
+    postgresqlPool: {{ toYaml $database.pool | nindent 6 }}
+    {{- if hasKey .Values.gundeck.secrets "notificationFanInPostgresPassword" }}
+    password: /etc/wire/fan-in-worker/secrets/notificationFanInPostgresPassword
+    {{- end }}
+    jobs: {{ toYaml $worker.fanIn.jobs | nindent 6 }}
+{{- end }}

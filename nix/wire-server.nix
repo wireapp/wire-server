@@ -539,6 +539,7 @@ let
     pkgs.dash
     (pkgs.haskell-language-server.override { supportedGhcVersions = [ "910" ]; })
     pkgs.ghcid
+    pkgs.go
     pkgs.kind
     pkgs.netcat
     pkgs.niv

@@ -24,6 +24,7 @@ where
 import Cassandra qualified
 import Control.Lens (view, (^.))
 import Data.Id
+import Data.Range (fromRange)
 import Gundeck.CanonicalInterpreter (GundeckApp)
 import Gundeck.Client
 import Gundeck.Client qualified as Client
@@ -31,6 +32,7 @@ import Gundeck.Monad
 import Gundeck.NotificationFanIn.Ingestion (pushFanInH, updateFanInMembershipH)
 import Gundeck.Options (consumableNotifications, settings)
 import Gundeck.Presence qualified as Presence
+import Gundeck.Presence.Data qualified as PresenceData
 import Gundeck.Push qualified as Push
 import Gundeck.Push.Data qualified as PushTok
 import Gundeck.Push.Native.Types qualified as PushTok
@@ -47,6 +49,10 @@ servantSitemap =
   hoistServer (Proxy @LegacyInternalAPI) embed legacySitemap
     :<|> ( Named @"i-fan-in-push" pushFanInH
              :<|> Named @"i-fan-in-membership" updateFanInMembershipH
+             :<|> ( Named @"i-fan-in-presences-list" (embed . runWithDefaultRedis . PresenceData.listFanIn . fromRange)
+                      :<|> Named @"i-fan-in-presences-add" (\presence -> NoContent <$ embed (PresenceData.addFanIn presence))
+                      :<|> Named @"i-fan-in-presences-remove" (\uid session -> NoContent <$ embed (PresenceData.removeFanIn uid session))
+                  )
          )
 
 legacySitemap :: ServerT LegacyInternalAPI Gundeck

@@ -73,6 +73,7 @@ data:
 
     {{- with required "gundeck.config.notificationFanInPostgres is required" .notificationFanInPostgres }}
     notificationFanInPostgres:
+      wakeups: {{ (index $.Values "background-worker").fanIn.enabled }}
       connection: {{ required "gundeck.config.notificationFanInPostgres.connection is required" .connection | toYaml | nindent 8 }}
       pool: {{ required "gundeck.config.notificationFanInPostgres.pool is required" .pool | toYaml | nindent 8 }}
       {{- if hasKey $.Values.gundeck.secrets "notificationFanInPostgresPassword" }}

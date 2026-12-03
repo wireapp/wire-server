@@ -16,6 +16,7 @@ library
     Wire.BackendNotificationPusher
     Wire.BackgroundWorker
     Wire.BackgroundWorker.Env
+    Wire.BackgroundWorker.FanIn
     Wire.BackgroundWorker.Health
     Wire.BackgroundWorker.Jobs.Consumer
     Wire.BackgroundWorker.Jobs.Registry
@@ -51,6 +52,7 @@ library
     , extended
     , extra
     , galley-types
+    , hasql
     , hasql-resource-pool
     , HsOpenSSL
     , http-client

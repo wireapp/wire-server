@@ -26,7 +26,7 @@ import Servant.OpenApi (HasOpenApi (toOpenApi))
 import Wire.API.Error
 import Wire.API.Error.Cannon
 import Wire.API.Internal.BulkPush
-import Wire.API.Notification.FanIn (FanInCannonRequest)
+import Wire.API.Notification.FanIn (FanInCannonRequest, FanInWakeRequest)
 import Wire.API.RawJson
 import Wire.API.Routes.MultiVerb
 import Wire.API.Routes.Named
@@ -63,6 +63,14 @@ type API =
                       :> Post '[JSON] BulkPushResponse
                   )
            :<|> FanInCannonAPI
+           :<|> Named
+                  "fan-in-wake"
+                  ( Summary "Wake local fan-in sessions"
+                      :> "fan-in"
+                      :> "wake"
+                      :> ReqBody '[JSON] FanInWakeRequest
+                      :> Post '[JSON] NoContent
+                  )
            :<|> Named
                   "check-presence"
                   ( "presences"

@@ -25,6 +25,7 @@ import Data.Id
 import Data.Metrics.Servant
 import Data.OpenApi qualified as S hiding (HasServer, Header)
 import Data.OpenApi.Declare qualified as S
+import Data.Range (Range)
 import Data.Text qualified as Text
 import Data.Typeable
 import Imports
@@ -136,4 +137,10 @@ type FanInInternalAPI =
   "fan-in"
     :> ( Named "i-fan-in-push" (Summary "Publish fan-in notifications" :> Description "Accept notifications addressed to users, clients, teams, MLS epochs or connections. Persistent events are stored for incremental sync; retry with the same IDs to avoid duplicates. UUIDv7 IDs are required. Transient events are rejected until forwarding is implemented." :> CanThrow 'E.FanInInvalidNotificationId :> CanThrow 'E.FanInTransientUnsupported :> CanThrow 'E.FanInLocalDomainMissing :> "push" :> ReqBody '[JSON] [FanInPush] :> Post '[JSON] NoContent)
            :<|> Named "i-fan-in-membership" (Summary "Update fan-in epoch membership" :> Description "Record the membership of a committed MLS epoch, retaining superseded membership for offline clients. Identical retries are idempotent, ignoring member order and duplicates. Stale epochs or conflicting membership for the current epoch return 409. An empty list retires the group while retaining history." :> CanThrow 'E.FanInStaleEpoch :> CanThrow 'E.FanInConflictingEpoch :> "membership" :> ReqBody '[JSON] FanInMembershipUpdate :> Put '[JSON] NoContent)
+           :<|> ( "presences"
+                    :> ( Named "i-fan-in-presences-list" (ReqBody '[JSON] (Range 1 500 [UserId]) :> Post '[JSON] [Presence])
+                           :<|> Named "i-fan-in-presences-add" (ReqBody '[JSON] Presence :> Put '[JSON] NoContent)
+                           :<|> Named "i-fan-in-presences-remove" (Capture "user" UserId :> Capture "session" ConnId :> Delete '[JSON] NoContent)
+                       )
+                )
        )

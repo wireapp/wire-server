@@ -20,6 +20,9 @@ module Gundeck.Presence.Data
     list,
     listAll,
     deleteAll,
+    addFanIn,
+    listFanIn,
+    removeFanIn,
   )
 where
 
@@ -57,9 +60,15 @@ import Wire.API.Presence
 --
 
 add :: Presence -> Gundeck ()
-add p = do
+add = addAt toKey
+
+addFanIn :: Presence -> Gundeck ()
+addFanIn = addAt fanInKey
+
+addAt :: (UserId -> ByteString) -> Presence -> Gundeck ()
+addAt key p = do
   now <- posixTime
-  let k = toKey (userId p)
+  let k = key (userId p)
   let v = toField (connId p)
   let d = Lazy.toStrict $ Aeson.encode $ PresenceData p.resource p.clientId now
   runWithAdditionalRedis . retry x3 $ do
@@ -105,6 +114,18 @@ listAll :: (MonadRedis m, MonadThrow m) => [UserId] -> m [[Presence]]
 listAll [] = pure []
 listAll uu = mapM list uu
 
+listFanIn :: (MonadRedis m, MonadThrow m) => [UserId] -> m [Presence]
+listFanIn users = do
+  replies <- liftRedis $ traverse (hgetall . fanInKey) users
+  rows <- either (throwM . RedisSimpleError) pure (sequence replies)
+  pure $ concat (zipWith (\u -> mapMaybe (readPresence u)) users rows)
+
+removeFanIn :: UserId -> ConnId -> Gundeck ()
+removeFanIn uid session =
+  runWithAdditionalRedis . retry x3 $ do
+    result <- liftRedis $ hdel (fanInKey uid) (pure (toField session))
+    either (throwM . RedisSimpleError) (const (pure ())) result
+
 -- Helpers -------------------------------------------------------------------
 
 data PresenceData = PresenceData !URI !(Maybe ClientId) !Milliseconds
@@ -131,6 +152,9 @@ instance FromJSON PresenceData where
 
 toKey :: UserId -> ByteString
 toKey u = Lazy.toStrict $ runBuilder (byteString "user:" <> builder u)
+
+fanInKey :: UserId -> ByteString
+fanInKey u = "fan-in:" <> toKey u
 
 toField :: ConnId -> ByteString
 toField (ConnId con) = con

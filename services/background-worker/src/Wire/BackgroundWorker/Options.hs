@@ -33,6 +33,20 @@ import Util.Options
 import Wire.Migration
 import Wire.PostgresMigrationOpts
 
+data FanInOpts = FanInOpts
+  { listen :: !Endpoint,
+    gundeck :: !Endpoint,
+    galley :: !Endpoint,
+    logLevel :: !Level,
+    logFormat :: !(Maybe (Last LogFormat)),
+    connection :: !(Map Text Text),
+    password :: !(Maybe FilePathSecrets),
+    postgresqlPool :: !PoolConfig,
+    jobs :: !JobConfig
+  }
+  deriving (FromJSON) via Generically FanInOpts
+  deriving stock (Generic)
+
 data Opts = Opts
   { logLevel :: !Level,
     logFormat :: !(Maybe (Last LogFormat)),

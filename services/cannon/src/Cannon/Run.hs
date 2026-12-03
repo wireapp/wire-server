@@ -39,11 +39,13 @@ import Control.Exception.Safe (catchAny)
 import Control.Lens ((^.))
 import Control.Monad.Catch (MonadCatch)
 import Control.Monad.Codensity
+import Data.ByteString.Char8 qualified as BS
 import Data.Metrics.Servant
 import Data.Proxy
 import Data.Text (pack, strip)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Typeable
+import GHC.Stats qualified as RTS
 import Imports hiding (head, threadDelay)
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp hiding (run)
@@ -94,6 +96,7 @@ run o = lowerCodensity $ do
     mkEnv ext o cassandra g d1 d2 man rnd clk (o ^. Cannon.Options.rabbitmq)
 
   void $ Codensity $ Async.withAsync $ runCannon e refreshMetrics
+  lift registerRTSMetrics
   let s = newSettings $ Server (o ^. cannon . host) (o ^. cannon . port) (applog e) Nothing
 
   otelMiddleWare <- lift newOpenTelemetryWaiMiddleware
@@ -183,3 +186,28 @@ websocketClientsGauge =
         { Prom.metricName = "net_websocket_clients",
           Prom.metricHelp = "Number of connected websocket clients"
         }
+
+-- Collect one RTS snapshot on each scrape so all counters use the same window.
+registerRTSMetrics :: IO ()
+registerRTSMetrics =
+  whenM RTS.getRTSStatsEnabled $
+    Prom.register (Prom.Metric (pure ((), collect)))
+  where
+    collect = do
+      stats <- RTS.getRTSStats
+      capabilities <- getNumCapabilities
+      pure
+        [ counter "wire_cannon_rts_gc_cpu_seconds_total" "CPU time spent in garbage collection" (seconds (RTS.gc_cpu_ns stats)),
+          counter "wire_cannon_rts_mutator_cpu_seconds_total" "CPU time spent outside garbage collection by the Haskell runtime" (seconds (RTS.mutator_cpu_ns stats)),
+          counter "wire_cannon_rts_elapsed_seconds_total" "Elapsed wall time since runtime startup" (seconds (RTS.elapsed_ns stats)),
+          counter "wire_cannon_rts_gc_elapsed_seconds_total" "Elapsed wall time spent in garbage collection" (seconds (RTS.gc_elapsed_ns stats)),
+          counter "wire_cannon_rts_allocated_bytes_total" "Bytes allocated on the Haskell heap" (RTS.allocated_bytes stats),
+          counter "wire_cannon_rts_gc_collections_total" "Number of garbage collections" (RTS.gcs stats),
+          sample Prom.GaugeType "wire_cannon_rts_capabilities" "Active GHC runtime capabilities" capabilities
+        ]
+    seconds :: RTS.RtsTime -> Double
+    seconds ns = fromIntegral ns / 1e9
+    counter :: (Show a) => Text -> Text -> a -> Prom.SampleGroup
+    counter = sample Prom.CounterType
+    sample :: (Show a) => Prom.SampleType -> Text -> Text -> a -> Prom.SampleGroup
+    sample kind name help value = Prom.SampleGroup (Prom.Info name help) kind [Prom.Sample name [] (BS.pack (show value))]

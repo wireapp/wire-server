@@ -21,6 +21,7 @@
 module Wire.FanInDeliverySubsystem where
 
 import Data.Id
+import Data.List.NonEmpty (NonEmpty)
 import Data.Range
 import Data.UUID (UUID)
 import Imports
@@ -36,10 +37,13 @@ data FanInDeliverySubsystem m a where
   -- | Read a bounded batch using session send cursors (not just durable acks).
   -- Recheck stream authorization. Emit missed/synchronization markers according
   -- to the sync phase; a wake-up requests another read through this operation.
-  ReadFanInSession :: FanInSessionId -> Range 1 10000 Int32 -> FanInDeliverySubsystem m [FanInServerMessage]
-  -- | Validate delivery tags; persist only contiguous acknowledged prefixes per
-  -- stream. Full-sync acknowledgements reinitialize the session's cursors.
+  ReadFanInSession :: FanInSessionId -> Range 1 10000 Int32 -> FanInDeliverySubsystem m FanInReadBatch
+  -- | Validate delivery tags and advance the cursor for the tagged stream.
+  -- Full-sync acknowledgements reinitialize the session's cursors.
   HandleFanInClientMessage :: FanInSessionId -> FanInClientMessage -> FanInDeliverySubsystem m ()
+  -- | Apply ACKs received on one socket, committing at most one cursor per stream.
+  -- Returns whether Cannon should resume a read blocked by the delivery window.
+  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty Word64 -> FanInDeliverySubsystem m Bool
   -- | Wake persistent sessions or forward transient payloads as appropriate.
   NotifyFanInSessions :: FanInCannonRequest -> FanInDeliverySubsystem m ()
   DeliverFanInTransient :: FanInSessionId -> FanInPush -> FanInDeliverySubsystem m (Maybe FanInServerMessage)
@@ -48,6 +52,13 @@ data FanInDeliverySubsystem m a where
 -- | Session identity independent of legacy RabbitMQ channel delivery tags.
 newtype FanInSessionId = FanInSessionId UUID
   deriving stock (Eq, Ord, Show)
+
+data FanInReadBatch = FanInReadBatch
+  { messages :: [FanInServerMessage],
+    -- | More backlog may be available and the delivery window still has room.
+    -- A full window is resumed by the ACK handler instead.
+    continueReading :: Bool
+  }
 
 makeSem ''FanInDeliverySubsystem
 

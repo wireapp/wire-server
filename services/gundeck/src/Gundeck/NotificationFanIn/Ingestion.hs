@@ -17,14 +17,14 @@
 
 module Gundeck.NotificationFanIn.Ingestion (pushFanInH, updateFanInMembershipH) where
 
-import Gundeck.CanonicalInterpreter (GundeckApp)
+import Gundeck.CanonicalInterpreter (GundeckApp, publishWithFanInWakeups)
 import Imports
 import Servant (NoContent (..))
 import Wire.API.Notification.FanIn (FanInMembershipUpdate, FanInPush)
-import Wire.FanInNotificationSubsystem (publishFanInNotifications, updateFanInMembership)
+import Wire.FanInNotificationSubsystem (updateFanInMembership)
 
 pushFanInH :: [FanInPush] -> GundeckApp NoContent
-pushFanInH pushes = NoContent <$ publishFanInNotifications pushes
+pushFanInH pushes = NoContent <$ publishWithFanInWakeups pushes
 
 updateFanInMembershipH :: FanInMembershipUpdate -> GundeckApp NoContent
 updateFanInMembershipH update = NoContent <$ updateFanInMembership update

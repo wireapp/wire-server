@@ -22,6 +22,7 @@ import OpenSSL (withOpenSSL)
 import Options.Applicative
 import Util.Options
 import Wire.BackgroundWorker
+import Wire.BackgroundWorker.FanIn (runFanInWorker)
 
 configPathsParser :: FilePath -> FilePath -> Parser (FilePath, FilePath)
 configPathsParser backgroundWorkerConfigPath defaultGalleyConfigPath =
@@ -45,11 +46,18 @@ main = withOpenSSL $ do
   let desc = "Background Worker"
       backgroundWorkerConfigPath = "/etc/wire/background-worker/conf/background-worker.yaml"
       defaultGalleyConfigPath = "/etc/wire/galley/conf/galley.yaml"
-  (config, galleyConfig) <-
+  (fanIn, (config, galleyConfig)) <-
     execParser
       $ info
-        (configPathsParser backgroundWorkerConfigPath defaultGalleyConfigPath <**> helper)
+        ( (,)
+            <$> switch (long "fan-in" <> help "Run only the notification fan-in wake-up worker")
+            <*> configPathsParser backgroundWorkerConfigPath defaultGalleyConfigPath
+            <**> helper
+        )
         (header desc <> fullDesc)
-  backgroundWorkerOptions <- decodeConfigFile config
-  galleyOptions <- decodeConfigFile galleyConfig
-  run backgroundWorkerOptions galleyOptions
+  if fanIn
+    then decodeConfigFile config >>= runFanInWorker
+    else do
+      backgroundWorkerOptions <- decodeConfigFile config
+      galleyOptions <- decodeConfigFile galleyConfig
+      run backgroundWorkerOptions galleyOptions
