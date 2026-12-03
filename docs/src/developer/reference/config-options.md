@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      verificationCodes: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2637,6 +2638,7 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          proposals: cassandra
+         verificationCodes: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2729,6 +2731,7 @@ them with the expected schema.
          scimExternalIds: postgresql
          scimUserMeta: postgresql
          proposals: cassandra
+         verificationCodes: postgresql
    background-worker:
      config:
        migrateConversations: false
