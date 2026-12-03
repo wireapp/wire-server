@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      activationKeys: postgresql
 background-worker:
   config:
     migrateConversations: false

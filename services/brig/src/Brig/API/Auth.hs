@@ -200,7 +200,8 @@ changeSelfEmail ::
     Member SparAPIAccess r,
     Member (Input AuthenticationSubsystemConfig) r,
     Member CryptoSign r,
-    Member Now r
+    Member Now r,
+    Member Random r
   ) =>
   [Either Text SomeUserToken] ->
   Maybe (Either Text SomeAccessToken) ->

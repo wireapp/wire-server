@@ -21,14 +21,18 @@ import Data.Id
 import Data.Map
 import Data.Text (pack)
 import Data.Text.Ascii qualified as Ascii
-import Data.Text.Encoding qualified as T
 import Imports hiding ((!?))
 import Polysemy
 import Polysemy.State
 import Text.Printf (printf)
 import Wire.API.User.Activation
-import Wire.ActivationCodeStore (ActivationCodeStore (..))
-import Wire.UserKeyStore
+import Wire.ActivationCodeStore
+  ( ActivationCodeCheck (..),
+    ActivationCodeStore (..),
+    ActivationKeyRow (..),
+    maxAttempts,
+  )
+import Wire.UserKeyStore (EmailKey)
 
 emailKeyToCode :: EmailKey -> ActivationCode
 emailKeyToCode =
@@ -39,19 +43,26 @@ emailKeyToCode =
     . length
     . show
 
+-- | Stored per opaque 'ActivationKey': the stored key text, the associated
+-- user, the code and the retries left.
+type MockActivationCodes = Map Ascii.AsciiBase64Url (Text, Maybe UserId, ActivationCode, Int32)
+
 inMemoryActivationCodeStoreInterpreter ::
-  (Member (State (Map EmailKey (Maybe UserId, ActivationCode))) r) =>
+  (Member (State MockActivationCodes) r) =>
   InterpreterFor ActivationCodeStore r
 inMemoryActivationCodeStoreInterpreter =
   interpret \case
-    LookupActivationCode ek -> gets (!? ek)
-    NewActivationCode ek _ uid -> do
-      let key =
-            ActivationKey
-              . Ascii.encodeBase64Url
-              . T.encodeUtf8
-              . emailKeyUniq
-              $ ek
-          c = emailKeyToCode ek
-      modify (insert ek (uid, c)) $> Activation key c
-    DeleteActivationCode ek -> modify (delete ek)
+    LookupActivationCode key -> gets (fmap (\(_, uid, c, _) -> (uid, c)) . (!? fromActivationKey key))
+    NewActivationCode key keyText _ uid code -> modify (insert (fromActivationKey key) (keyText, uid, code, maxAttempts))
+    DeleteActivationCode key -> modify (delete (fromActivationKey key))
+    CheckActivationCode key code -> do
+      m <- get
+      case m !? fromActivationKey key of
+        Nothing -> pure ActivationKeyNotFound
+        Just (keyText, uid, c, retries)
+          | c == code -> pure $ ActivationCodeMatches (ActivationKeyRow "email" keyText uid)
+          | retries >= 1 -> do
+              put (insert (fromActivationKey key) (keyText, uid, c, retries - 1) m)
+              pure ActivationCodeMismatch
+          | otherwise -> pure ActivationRetriesExhausted
+    DeleteActivationKey key -> modify (delete (fromActivationKey key))
