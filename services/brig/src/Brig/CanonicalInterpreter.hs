@@ -445,12 +445,13 @@ runBrigToIO e (AppT ma) = do
         CassandraStorage -> interpretNonceStoreToCassandra e.casClient
         PostgresqlStorage -> interpretNonceStoreToPostgres
         MigrationToPostgresql -> interpretNonceStoreToCassandraAndPostgres e.casClient
-      -- There is no dual-write interpreter for clients: 'MigrationToPostgresql'
-      -- is treated as 'PostgresqlStorage'.
+      -- Clients have no dual-write interpreter; 'MigrationToPostgresql' is
+      -- rejected at startup in 'Brig.App.newEnv'.
       clientStore = case e.postgresMigration.clients of
         CassandraStorage -> interpretClientStoreCassandra clientStoreCassandraEnv
         PostgresqlStorage -> interpretClientStoreToPostgres
-        MigrationToPostgresql -> interpretClientStoreToPostgres
+        MigrationToPostgresql ->
+          error "brig.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
 
       -- SessionStore sits before the global runInputConst e.hasqlPool /
       -- mapError postgresUsageErrorToHttpError providers, so the Postgres-backed

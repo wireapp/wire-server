@@ -431,9 +431,11 @@ removeClientPrekeys opts db uid cid = liftIO $ case opts.postgresMigration.clien
   CassandraStorage ->
     DB.runClient db $
       DB.write removeClientKeys (DB.params DB.LocalQuorum (uid, cid))
-  _ -> do
+  PostgresqlStorage -> do
     pool <- HasqlPool.initPostgresPool opts.postgresqlPool opts.postgresql opts.postgresqlPassword
     deletePrekeysRaw pool uid cid
+  MigrationToPostgresql ->
+    error "brig.yaml: postgresMigration.clients: migration-to-postgresql is not supported"
   where
     removeClientKeys :: DB.PrepQuery DB.W (UserId, ClientId) ()
     removeClientKeys = "DELETE FROM prekeys where user = ? and client = ?"

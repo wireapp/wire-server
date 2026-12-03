@@ -25,6 +25,7 @@
 module Wire.ClientStore.Postgres
   ( interpretClientStoreToPostgres,
     deletePrekeysRaw,
+    groupMLSPublicKeysByUsers,
   )
 where
 
@@ -244,12 +245,21 @@ lookupClientIdsBulkImpl uids = do
       Set.union
       ([(u, Set.empty) | u <- uids] <> [(u, Set.singleton c) | (u, c) <- rows])
 
+-- | Group bulk MLS public key rows by user and client, preserving all
+-- signature schemes per client.
+groupMLSPublicKeysByUsers ::
+  [(UserId, ClientId, SignatureSchemeTag, ByteString)] ->
+  Map UserId (Map ClientId [(SignatureSchemeTag, ByteString)])
+groupMLSPublicKeysByUsers keyRows =
+  Map.fromListWith
+    (Map.unionWith (<>))
+    [(u, Map.singleton cid [(ss, bs)]) | (u, cid, ss, bs) <- keyRows]
+
 lookupClientsBulkImpl :: (PGConstraints r) => [UserId] -> Sem r (UserMap (Set Client))
 lookupClientsBulkImpl uids = do
   rows' <- runStatement uids selectClientsByUsersStatement
   keyRows <- V.toList <$> runStatement uids selectMLSPublicKeysByUsersStatement
-  let keyMap =
-        Map.fromListWith (<>) [(u, Map.singleton cid [(ss, bs)]) | (u, cid, ss, bs) <- keyRows]
+  let keyMap = groupMLSPublicKeysByUsers keyRows
       rowsByUser =
         Map.fromListWith
           (<>)
