@@ -1172,18 +1172,19 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       guard $ isAlive cutoff storedMeeting
       guard $ storedMeeting.creator == tUnqualified zUser
       guard $ qDomain meetingId == tDomain zUser
-      conv <- getVisibleMeetingConversation meetingId storedMeeting
+      -- Visibility guard only: rejects hidden meetings; the result is unused.
+      _ <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.addInvitedEmails (qUnqualified meetingId) emails
       -- The store unions into 'invited_emails', so only addresses not
       -- already invited get an invitation: re-adding an address is a
       -- no-op for mail. The snapshot is pre-add, which is the correct
-      -- baseline for the diff. Registered conversation members are
-      -- (re-)invited as well.
+      -- baseline for the diff. Registered conversation members already got
+      -- their invitation when they joined, so they are not re-invited.
       let newlyAdded = List.nubOrd emails \\ storedMeeting.invitedEmails
       unless (null newlyAdded) $
         lift $
-          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded (Email.conversationMemberIds conv) mLocale DispatchInvitation
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded [] mLocale DispatchInvitation
 
   pure $ isJust result
 
@@ -1266,16 +1267,17 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       guard $ isAlive cutoff storedMeeting
       guard $ storedMeeting.creator == tUnqualified zUser
       guard $ qDomain meetingId == tDomain zUser
-      conv <- getVisibleMeetingConversation meetingId storedMeeting
+      -- Visibility guard only: rejects hidden meetings; the result is unused.
+      _ <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.replaceInvitedEmails (qUnqualified meetingId) emails
-      -- Added addresses get an invitation (and members are re-invited);
+      -- Added addresses get an invitation (members are not re-invited);
       -- addresses dropped by the replacement get the cancellation email.
       let added = List.nubOrd emails \\ storedMeeting.invitedEmails
           removed = storedMeeting.invitedEmails \\ emails
       unless (null added) $
         lift $
-          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added (Email.conversationMemberIds conv) mLocale Email.DispatchInvitation
+          Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added [] mLocale Email.DispatchInvitation
       unless (null removed) $
         lift $
           Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting removed [] Nothing Email.DispatchCancel

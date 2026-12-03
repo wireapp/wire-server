@@ -286,6 +286,14 @@ loadTeamTemplates tOptions templatesDir defLocale sender = readLocalesDir defLoc
     readTemplate' = readTemplateWithDefault templatesDir defLocale "team"
     readText' = readTextWithDefault templatesDir defLocale "team"
 
+-- | Load the meeting templates of every locale.
+--
+-- Contract for template maintainers (wire-emails / Crowdin): a locale's
+-- @meeting/email/update.txt@ must contain the literal @${update_blocks}@
+-- placeholder to use the per-change update blocks. A locale whose update
+-- template lacks it (e.g. a translation not regenerated yet) is not broken:
+-- its update emails are rendered with the default locale instead (see
+-- 'meetingUpdateHasBlocks').
 loadMeetingTemplates :: FilePath -> Locale -> EmailAddress -> IO (Localised MeetingTemplates)
 loadMeetingTemplates templatesDir defLocale sender = readLocalesDir defLocale templatesDir "meeting" $ \fp -> do
   hasBlocks <- DT.isInfixOf "${update_blocks}" <$> readText' fp "email/update.txt"

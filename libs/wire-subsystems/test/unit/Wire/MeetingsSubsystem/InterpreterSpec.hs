@@ -3773,7 +3773,7 @@ specMeetingEmails =
           map (.kind) (drop 1 rpcs) `shouldBe` [MeetingEmailUpdate, MeetingEmailUpdate, MeetingEmailCancel]
           map (.recipients) (drop 1 rpcs) `shouldBe` [[addrA, memberEmail], [addrA, memberEmail], [addrA, memberEmail]]
 
-    it "includes registered conversation members in invitations sent by add/replace invited emails" $ do
+    it "does not re-invite registered conversation members on add/replace invited emails" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
@@ -3787,7 +3787,7 @@ specMeetingEmails =
         Right rpcs -> do
           map (.kind) rpcs `shouldBe` [MeetingEmailInvitation, MeetingEmailInvitation, MeetingEmailCancel]
           -- The replace drops addrB, who gets the cancellation.
-          map (.recipients) rpcs `shouldBe` [[addrB, memberEmail], [addrC, memberEmail], [addrB]]
+          map (.recipients) rpcs `shouldBe` [[addrB], [addrC], [addrB]]
 
     it "emails a member once when their address is also an invited address" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
