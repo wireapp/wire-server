@@ -20,17 +20,22 @@ module Wire.ExpirationsCleanupWorker
     expirationsJobName,
     expirationsJobSchedule,
     deleteInBatches,
+    CleanupFailure (..),
+    usageErrorFailure,
+    renderCleanupFailure,
+    cleanupFailedMessage,
     runExpirationsCleanup,
   )
 where
 
-import Control.Exception (throwIO)
-import Hasql.Pool (UsageError)
+import Arbiter.Core.Exceptions (throwRetryable)
+import Data.Text qualified as T
+import Hasql.Errors qualified as HasqlErrors
+import Hasql.Pool qualified as Pool
 import Imports
 import Polysemy
 import Polysemy.Error (runError)
 import Polysemy.Input (runInputConst)
-import System.IO.Error (userError)
 import System.Logger qualified as Log
 import Wire.API.Jobs (ExpirationsJobPayload (..))
 import Wire.ActivationCodeStore.Postgres (deleteExpiredActivationKeys)
@@ -68,22 +73,59 @@ deleteInBatches batchSize deleteBatch
         then go total'
         else pure total'
 
+-- | Category of a failed cleanup. It is what gets logged and what Arbiter
+-- stores as the job's last error, so it must never carry the text of the
+-- underlying database error: connection errors embed the host, port, user and
+-- database name, and server errors may embed row data.
+data CleanupFailure
+  = -- | No pooled connection became available in time.
+    PoolAcquisitionTimeout
+  | -- | The connection to the database could not be established or was lost.
+    ConnectionFailure
+  | -- | A statement failed; carries the SQLSTATE code when there is one.
+    SessionFailure (Maybe Text)
+  deriving stock (Eq, Show)
+
+-- | Map a pool usage error to its category, dropping all details except a
+-- well-formed SQLSTATE code (five ASCII upper-case letters or digits).
+usageErrorFailure :: Pool.UsageError -> CleanupFailure
+usageErrorFailure = \case
+  Pool.AcquisitionTimeoutUsageError -> PoolAcquisitionTimeout
+  Pool.ConnectionError _ -> ConnectionFailure
+  Pool.SessionError (HasqlErrors.ConnectionSessionError _) -> ConnectionFailure
+  Pool.SessionError err -> SessionFailure (mfilter isSqlState (HasqlErrors.toSqlState err))
+  where
+    isSqlState code = T.length code == 5 && T.all (\c -> isAsciiUpper c || isDigit c) code
+
+-- | Short, detail-free description of a cleanup failure.
+renderCleanupFailure :: CleanupFailure -> Text
+renderCleanupFailure = \case
+  PoolAcquisitionTimeout -> "connection pool acquisition timeout"
+  ConnectionFailure -> "connection error"
+  SessionFailure (Just code) -> "session error (SQLSTATE " <> code <> ")"
+  SessionFailure Nothing -> "session error"
+
+-- | Message of the exception that makes Arbiter retry a failed cleanup.
+cleanupFailedMessage :: CleanupFailure -> Text
+cleanupFailedMessage failure = "expirations cleanup failed: " <> renderCleanupFailure failure
+
 -- | Delete all expired rows of the table the payload refers to.
 runExpirationsCleanup :: ExpirationsJobPayload -> AppT IO ()
 runExpirationsCleanup payload = do
   env <- ask
   result <-
-    liftIO . runM . runError @UsageError . runInputConst env.hasqlPool $
+    liftIO . runM . runError @Pool.UsageError . runInputConst env.hasqlPool $
       deleteInBatches expirationsCleanupBatchSize $ case payload of
         ExpireActivationKeys -> deleteExpiredActivationKeys
   case result of
     Left err -> do
+      let failure = usageErrorFailure err
       Log.err env.logger $
         Log.msg (Log.val "Failed to delete expired rows")
           . Log.field "job" (expirationsJobName payload)
-          . Log.field "error" (show err)
-      -- Rethrow so that Arbiter records the failure and retries the job.
-      liftIO . throwIO . userError $ "Failed to delete expired rows: " <> show err
+          . Log.field "error" (renderCleanupFailure failure)
+      -- Fail the job so that Arbiter records the failure and retries it.
+      throwRetryable $ cleanupFailedMessage failure
     Right total ->
       Log.info env.logger $
         Log.msg (Log.val "Deleted expired rows")
