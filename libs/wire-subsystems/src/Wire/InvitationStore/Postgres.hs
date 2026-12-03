@@ -333,4 +333,5 @@ deleteExpiredTeamInvitations batchSize = runStatement batchSize deleteExpired
           WHERE expires_at <= now()
           LIMIT ($1 :: int4)
         )
+        AND expires_at <= now()
       |]

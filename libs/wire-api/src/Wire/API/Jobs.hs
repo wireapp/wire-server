@@ -266,10 +266,10 @@ data ExpirationsJobPayload
 instance ToSchema ExpirationsJobPayload where
   schema =
     object $
-      id .= field "type" tagSchema
+      field "type" tagSchema
     where
       tagSchema :: ValueSchema NamedSwaggerDoc ExpirationsJobPayload
-      tagSchema = enum @Text $ element "expire_team_invitations" ExpireTeamInvitations
+      tagSchema = namedEnum @Text "ExpirationsJobPayloadTag" $ element "expire_team_invitations" ExpireTeamInvitations
 
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =

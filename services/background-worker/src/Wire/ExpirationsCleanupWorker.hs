@@ -25,8 +25,6 @@ module Wire.ExpirationsCleanupWorker
 where
 
 import Control.Exception (throwIO)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
-import Data.Text qualified as T
 import Hasql.Pool (UsageError)
 import Imports
 import Polysemy
@@ -74,19 +72,16 @@ deleteInBatches batchSize deleteBatch
 runExpirationsCleanup :: ExpirationsJobPayload -> AppT IO ()
 runExpirationsCleanup payload = do
   env <- ask
-  let deleteBatch :: Int32 -> IO (Either UsageError Int64)
-      deleteBatch n =
-        runM . runError . runInputConst env.hasqlPool $ case payload of
-          ExpireTeamInvitations -> deleteExpiredTeamInvitations n
   result <-
-    liftIO . runExceptT $
-      deleteInBatches expirationsCleanupBatchSize (ExceptT . deleteBatch)
+    liftIO . runM . runError @UsageError . runInputConst env.hasqlPool $
+      deleteInBatches expirationsCleanupBatchSize $ case payload of
+        ExpireTeamInvitations -> deleteExpiredTeamInvitations
   case result of
     Left err -> do
       Log.err env.logger $
         Log.msg (Log.val "Failed to delete expired rows")
           . Log.field "job" (expirationsJobName payload)
-          . Log.field "error" (T.pack (show err))
+          . Log.field "error" (show err)
       -- Rethrow so that Arbiter records the failure and retries the job.
       liftIO . throwIO . userError $ "Failed to delete expired rows: " <> show err
     Right total ->
