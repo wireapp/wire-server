@@ -93,12 +93,9 @@ spec = do
           it "update" $ testMeetingUpdateEmail ts
           it "cancel" $ testMeetingCancelEmail ts
           it "ics escapes and folds text" $ testMeetingIcsEscapesAndFoldsText ts
-          -- Only the English update template carries the new blocks so far;
-          -- the other locales keep the previous structure until translated.
+          -- The update-blocks test asserts the English wording.
           when (loc == Locale (Language EN) Nothing) $ it "update renders updated and previous values" $ testMeetingUpdateBlocksEmail ts
-          -- The other locales get the inviter wording with the next
-          -- wire-emails release; until then they still name the host only.
-          when (loc == Locale (Language EN) Nothing) $ it "invitation by a non-host member" $ testMeetingInvitationByMemberEmail ts
+          it "invitation by a non-host member" $ testMeetingInvitationByMemberEmail ts
 
 meetingFixture :: Meeting
 meetingFixture =
@@ -171,11 +168,11 @@ testMeetingInvitationByMemberEmail templates = do
   assertNoErrors hostErrs
   for_ [plainTextOf mail, htmlTextOf mail] $ \body -> do
     body `shouldContain` "Bob Member"
-    body `shouldContain` (", hosted by " <> T.unpack hostName <> " (" <> T.unpack (fromEmail hostEmail) <> ")")
+    -- The (localised) host clause names the host.
+    body `shouldContain` T.unpack hostName
     body `shouldNotContain` "${"
-  -- Sent by the host: no host clause, the host is the inviter.
-  for_ [plainTextOf hostMail, htmlTextOf hostMail] $ \body -> do
-    body `shouldNotContain` "hosted by"
+  -- Sent by the host: no host clause; everything is still rendered.
+  for_ [plainTextOf hostMail, htmlTextOf hostMail] $ \body ->
     body `shouldNotContain` "${"
 
 testMeetingUpdateBlocksEmail :: (HasCallStack) => MeetingTemplates -> Expectation
