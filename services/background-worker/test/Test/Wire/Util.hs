@@ -65,7 +65,8 @@ testEnv = do
             notifications = CassandraStorage,
             clients = CassandraStorage,
             mlsKeyPackages = CassandraStorage,
-            federationDomainConfig = CassandraStorage
+            federationDomainConfig = CassandraStorage,
+            verificationCodes = CassandraStorage
           }
   statuses <- newIORef mempty
   backendNotificationMetrics <- mkBackendNotificationMetrics
