@@ -282,3 +282,4 @@ postgresMigration:
   oauthAuthCode: postgresql
   notifications: postgresql
   clients: postgresql
+  providerPassword: postgresql

@@ -2433,6 +2433,7 @@ galley:
       domainRegistration: postgresql
       user: postgresql
       blockList: postgresql
+      providerPassword: postgresql
       passwordReset: postgresql
       customBackend: postgresql
       budget: postgresql
@@ -2635,6 +2636,7 @@ them with the expected schema.
          conversationCodes: postgresql
          teamFeatures: postgresql
          domainRegistration: postgresql
+         providerPassword: postgresql
          user: postgresql
          blockList: cassandra
          passwordReset: postgresql
