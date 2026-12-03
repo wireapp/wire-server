@@ -2507,6 +2507,25 @@ CREATE TABLE public.team_features (
 ALTER TABLE public.team_features OWNER TO "wire-server";
 
 --
+-- Name: team_invitation; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team_invitation (
+    team uuid NOT NULL,
+    invitation_id uuid NOT NULL,
+    role integer,
+    created_at timestamp with time zone NOT NULL,
+    created_by uuid,
+    email text NOT NULL,
+    name text,
+    code text NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE public.team_invitation OWNER TO "wire-server";
+
+--
 -- Name: team_member; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2523,6 +2542,19 @@ CREATE TABLE public.team_member (
 
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
+
+--
+-- Name: team_scim_pending_user_email; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team_scim_pending_user_email (
+    team uuid NOT NULL,
+    email text NOT NULL,
+    user_id uuid NOT NULL
+);
+
+
+ALTER TABLE public.team_scim_pending_user_email OWNER TO "wire-server";
 
 --
 -- Name: user_client_index; Type: TABLE; Schema: public; Owner: wire-server
@@ -3198,6 +3230,14 @@ ALTER TABLE ONLY public.team_features
 
 
 --
+-- Name: team_invitation team_invitation_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team_invitation
+    ADD CONSTRAINT team_invitation_pkey PRIMARY KEY (team, invitation_id);
+
+
+--
 -- Name: team_member team_member_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -3211,6 +3251,14 @@ ALTER TABLE ONLY public.team_member
 
 ALTER TABLE ONLY public.team
     ADD CONSTRAINT team_pkey PRIMARY KEY (team);
+
+
+--
+-- Name: team_scim_pending_user_email team_scim_pending_user_email_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team_scim_pending_user_email
+    ADD CONSTRAINT team_scim_pending_user_email_pkey PRIMARY KEY (team, email, user_id);
 
 
 --
@@ -3928,6 +3976,27 @@ CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btre
 --
 
 CREATE INDEX scim_invitation_claim_expiry_idx ON public.scim_invitation_claim USING btree (expires_at, team, email);
+
+
+--
+-- Name: team_invitation_code_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_invitation_code_idx ON public.team_invitation USING btree (code);
+
+
+--
+-- Name: team_invitation_email_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_invitation_email_idx ON public.team_invitation USING btree (email);
+
+
+--
+-- Name: team_invitation_expires_at_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_invitation_expires_at_idx ON public.team_invitation USING btree (expires_at);
 
 
 --
