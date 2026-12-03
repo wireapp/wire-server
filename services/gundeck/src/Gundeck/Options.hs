@@ -31,7 +31,7 @@ import System.Logger.Extended (Level, LogFormat)
 import Util.Options
 import Util.Options.Common
 import Wire.API.Routes.Version
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 
 newtype NotificationTTL = NotificationTTL
   {notificationTTLSeconds :: Word32}
@@ -169,6 +169,18 @@ postgresSettings o = case (o ^. postgresql, o ^. postgresqlPool) of
   (Nothing, _) -> Right Nothing
   (Just _, Nothing) -> Left "Invalid configuration: postgresqlPool is required when postgresql is set"
   (Just pgConfig, Just poolConfig) -> Right (Just (pgConfig, poolConfig))
+
+-- | Where gundeck stores push tokens: Cassandra unless a @postgresMigration@
+-- block says otherwise.
+pushTokenStoreLocation :: Opts -> StorageLocation
+pushTokenStoreLocation o = maybe CassandraStorage (.pushTokens) (o ^. postgresMigration)
+
+-- | The PostgreSQL push token store needs gundeck's PostgreSQL connection,
+-- which is optional otherwise.
+validatePushTokenStore :: Opts -> Either String ()
+validatePushTokenStore o = case (pushTokenStoreLocation o, o ^. postgresql) of
+  (PostgresqlStorage, Nothing) -> Left "Invalid configuration: postgresql is required when postgresMigration.pushTokens is postgresql"
+  _ -> Right ()
 
 defSqsThrottleMillis :: Int
 defSqsThrottleMillis = 500

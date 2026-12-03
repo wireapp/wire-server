@@ -116,6 +116,7 @@ galley:
       clients: cassandra
       mlsKeyPackages: cassandra
       federationDomainConfig: cassandra
+      pushTokens: cassandra
 
     settings:
       httpPoolSize: 128

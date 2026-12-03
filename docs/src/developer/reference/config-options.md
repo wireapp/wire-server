@@ -2474,6 +2474,7 @@ galley:
       notifications: postgresql
       clients: postgresql
       mlsKeyPackages: postgresql
+      pushTokens: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2551,6 +2552,11 @@ The current settings and their background-worker flags are:
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
+`pushTokens` (gundeck push token store) has no background-worker flag: there is
+no data migration, and `migration-to-postgresql` behaves like `cassandra`.
+`postgresql` requires gundeck's PostgreSQL settings (see below); gundeck refuses
+to start without them.
+
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
 PostgreSQL is optional for gundeck: when `gundeck.config.postgresql` is not set,
@@ -2602,6 +2608,7 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+         pushTokens: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2690,6 +2697,7 @@ them with the expected schema.
          notifications: postgresql
          clients: cassandra
          mlsKeyPackages: cassandra
+         pushTokens: postgresql
    background-worker:
      config:
        migrateConversations: false
