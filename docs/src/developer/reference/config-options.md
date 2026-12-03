@@ -2474,6 +2474,7 @@ galley:
       notifications: postgresql
       clients: postgresql
       mlsKeyPackages: postgresql
+      invitations: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2602,6 +2603,7 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+         invitations: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2690,6 +2692,7 @@ them with the expected schema.
          notifications: postgresql
          clients: cassandra
          mlsKeyPackages: cassandra
+         invitations: postgresql
    background-worker:
      config:
        migrateConversations: false

@@ -60,7 +60,9 @@ import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
 import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
 import Wire.API.Team.Permission (Permissions)
+import Wire.API.Team.Role
 import Wire.API.Team.SearchVisibility (TeamSearchVisibility)
+import Wire.API.User (InvitationCode)
 import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey (PrekeyId)
@@ -99,7 +101,9 @@ tests =
       testRoundTrip @Int32 @PrekeyId,
       testRoundTrip @Text @SignatureSchemeTag,
       testRoundTrip @ByteString @KeyPackageRef,
-      testRoundTrip @ByteString @KeyPackageData
+      testRoundTrip @ByteString @KeyPackageData,
+      testRoundTrip @Int32 @Role,
+      testRoundTrip @Text @InvitationCode
     ]
 
 testRoundTrip ::
