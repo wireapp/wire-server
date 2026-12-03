@@ -48,6 +48,8 @@ import Test.Tasty qualified as T
 import Test.Tasty.QuickCheck
 import Type.Reflection (typeRep)
 import Wire.API.Connection qualified as Connection
+import Wire.API.MLS.Proposal (Proposal, ProposalOrigin, ProposalRef)
+import Wire.API.MLS.Serialisation (RawMLS)
 import Wire.API.OAuth qualified as OAuth
 import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
@@ -88,7 +90,10 @@ tests =
       testRoundTrip @Text @Icon,
       testRoundTrip @Int32 @TeamBinding,
       testRoundTrip @Int32 @TeamStatus,
-      testRoundTrip @Int32 @TeamSearchVisibility
+      testRoundTrip @Int32 @TeamSearchVisibility,
+      testRoundTrip @ByteString @ProposalRef,
+      testRoundTrip @Int32 @ProposalOrigin,
+      testRoundTrip @ByteString @(RawMLS Proposal)
     ]
 
 testRoundTrip ::

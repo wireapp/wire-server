@@ -24,6 +24,7 @@ library
     Wire.BackgroundWorker.Workers
     Wire.DeadUserNotificationWatcher
     Wire.Effects
+    Wire.ExpirationsCleanupWorker
     Wire.MeetingsCleanupWorker
     Wire.PostgresMigrations
 
@@ -51,6 +52,7 @@ library
     , extended
     , extra
     , galley-types
+    , hasql
     , hasql-resource-pool
     , HsOpenSSL
     , http-client
@@ -197,6 +199,7 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
+    Test.Wire.ExpirationsCleanupWorkerSpec
     Test.Wire.Util
 
   build-depends:
@@ -209,6 +212,8 @@ test-suite background-worker-test
     , data-default
     , extended
     , federator
+    , hasql
+    , hasql-resource-pool
     , hspec
     , http-client
     , http-media

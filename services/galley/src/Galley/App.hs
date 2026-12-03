@@ -158,6 +158,7 @@ import Wire.ParseException
 import Wire.PostgresMigrationOpts (migrationToPostgresqlUnsupported)
 import Wire.ProposalStore (ProposalStore)
 import Wire.ProposalStore.Cassandra
+import Wire.ProposalStore.Postgres
 import Wire.RateLimit
 import Wire.RateLimit.Interpreter
 import Wire.Rpc
@@ -353,6 +354,7 @@ validateOptions o = do
   unless (mlsDefaultProtocol mlsConfig `elem` mlsSupportedProtocols mlsConfig) $
     error "The list 'settings.featureFlags.mls.supportedProtocols' must include the value in the field 'settings.featureFlags.mls.defaultProtocol'"
   maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.teamStore" ((o ^. O.postgresMigration).teamStore)
+  maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.proposals" ((o ^. O.postgresMigration).proposals)
   conversationCodeURISettings o
 
 createEnv :: Opts -> Logger -> IO Env
@@ -486,6 +488,12 @@ evalGalley e =
         if teamStoreOnPostgres
           then interpretTeamListToPostgres
           else interpretTeamListToCassandra
+      proposalStoreInterpreter =
+        case (e ^. options . postgresMigration).proposals of
+          CassandraStorage -> interpretProposalStoreToCassandra
+          -- Rejected at startup (no data migration); unreachable.
+          MigrationToPostgresql -> interpretProposalStoreToCassandra
+          PostgresqlStorage -> interpretProposalStoreToPostgres
       localUnit = toLocalUnsafe (e ^. options . settings . federationDomain) ()
       teamSubsystemConfig =
         TeamSubsystemConfig
@@ -605,7 +613,7 @@ evalGalley e =
         . randomToIO
         . runHashPassword e._options._settings._passwordHashingOptions
         . interpretRateLimit e._passwordHashingRateLimitEnv
-        . interpretProposalStoreToCassandra
+        . proposalStoreInterpreter
         . convCodesStoreInterpreter
         . interpretUserClientIndexStoreToCassandra (e ^. cstate)
         . interpretMeetingsStoreToPostgres
