@@ -45,6 +45,9 @@ interpretUserClientIndexStoreToCassandra cas = interpret $ \case
     embedClient cas $ updateClient False uid cid
   DeleteClients uid -> do
     embedClient cas $ eraseClients uid
+  ShouldRemoveClient uid cid -> do
+    clients <- embedClient cas $ lookupClients [uid]
+    pure $ cid `elem` Clients.clientIds uid clients
 
 updateClient :: Bool -> UserId -> ClientId -> Client ()
 updateClient add usr cls = do

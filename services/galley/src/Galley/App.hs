@@ -203,6 +203,7 @@ import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem.Interpreter
 import Wire.UserClientIndexStore (UserClientIndexStore)
 import Wire.UserClientIndexStore.Cassandra (interpretUserClientIndexStoreToCassandra)
+import Wire.UserClientIndexStore.Postgres (interpretUserClientIndexStoreToPostgres)
 import Wire.UserGroupStore (UserGroupStore)
 import Wire.UserGroupStore.Postgres (interpretUserGroupStoreToPostgres)
 
@@ -353,6 +354,7 @@ validateOptions o = do
   unless (mlsDefaultProtocol mlsConfig `elem` mlsSupportedProtocols mlsConfig) $
     error "The list 'settings.featureFlags.mls.supportedProtocols' must include the value in the field 'settings.featureFlags.mls.defaultProtocol'"
   maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.teamStore" ((o ^. O.postgresMigration).teamStore)
+  maybe (pure ()) error $ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.clients" ((o ^. O.postgresMigration).clients)
   conversationCodeURISettings o
 
 createEnv :: Opts -> Logger -> IO Env
@@ -486,6 +488,14 @@ evalGalley e =
         if teamStoreOnPostgres
           then interpretTeamListToPostgres
           else interpretTeamListToCassandra
+      -- Galley shares brig's PostgreSQL 'clients' table; 'MigrationToPostgresql'
+      -- is rejected at startup by 'validateOptions'.
+      userClientIndexStoreInterpreter =
+        case (e ^. options . postgresMigration).clients of
+          CassandraStorage -> interpretUserClientIndexStoreToCassandra (e ^. cstate)
+          PostgresqlStorage -> interpretUserClientIndexStoreToPostgres
+          MigrationToPostgresql ->
+            error "galley.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Galley.App.validateOptions)"
       localUnit = toLocalUnsafe (e ^. options . settings . federationDomain) ()
       teamSubsystemConfig =
         TeamSubsystemConfig
@@ -607,7 +617,7 @@ evalGalley e =
         . interpretRateLimit e._passwordHashingRateLimitEnv
         . interpretProposalStoreToCassandra
         . convCodesStoreInterpreter
-        . interpretUserClientIndexStoreToCassandra (e ^. cstate)
+        . userClientIndexStoreInterpreter
         . interpretMeetingsStoreToPostgres
         . interpretTeamCollaboratorsStoreToPostgres
         . interpretFireAndForget
