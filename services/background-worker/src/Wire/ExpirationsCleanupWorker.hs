@@ -18,6 +18,7 @@
 module Wire.ExpirationsCleanupWorker
   ( ExpirationsJob (..),
     expirationsJobName,
+    expirationsJobBatchSize,
     expirationsJobForGroupKey,
     expirationsCronJob,
     runExpirationsCleanup,
@@ -36,25 +37,41 @@ import Polysemy.Input (runInputConst)
 import System.IO.Error (userError)
 import System.Logger qualified as Log
 import Wire.BackgroundWorker.Env (AppT, Env (..))
+import Wire.NotificationStore.Postgres (deleteExpiredNotificationPayloads, deleteExpiredNotifications)
 import Wire.OAuthAuthCodeStore.Postgres (deleteExpiredOAuthAuthCodes)
 import Wire.SessionStore.Postgres (deleteExpiredCookies)
 
 -- | The recurring cleanups of the expirations queue, one cron job each. The
 -- queue's payload is unit, so a job is told apart by its group key, which is
 -- the name of the cron job that enqueued it.
-data ExpirationsJob = ExpireUserCookies | ExpireOAuthAuthCode
+data ExpirationsJob
+  = ExpireUserCookies
+  | ExpireOAuthAuthCode
+  | ExpireNotifications
+  | ExpireNotificationPayloads
   deriving stock (Eq, Ord, Bounded, Enum, Show)
 
--- | Rows deleted per job run. One run is one statement, hence one short
--- transaction that never holds many row locks.
-expirationsCleanupBatchSize :: Word32
-expirationsCleanupBatchSize = 10000
+-- | Rows deleted per job run, unless a job needs more. One run is one
+-- statement, hence one short transaction that never holds many row locks.
+expirationsDefaultBatchSize :: Word32
+expirationsDefaultBatchSize = 10000
+
+-- | Rows deleted per run of a job.
+expirationsJobBatchSize :: ExpirationsJob -> Word32
+expirationsJobBatchSize = \case
+  -- Every push writes one row per recipient, so these tables see by far the
+  -- highest insert rate; a larger batch every minute keeps up with it.
+  ExpireNotifications -> 50000
+  ExpireNotificationPayloads -> 50000
+  _ -> expirationsDefaultBatchSize
 
 -- | Name of the Arbiter cron job (and job group) of a cleanup.
 expirationsJobName :: ExpirationsJob -> Text
 expirationsJobName = \case
   ExpireUserCookies -> "expire-user-cookies"
   ExpireOAuthAuthCode -> "expire-oauth-auth-code"
+  ExpireNotifications -> "expire-notifications"
+  ExpireNotificationPayloads -> "expire-notification-payloads"
 
 -- | Cron schedule of a cleanup (5-field, UTC). One run deletes one batch and
 -- returns, so a backlog is drained by the following runs; runs with nothing to
@@ -67,6 +84,11 @@ expirationsJobSchedule = \case
   -- (120000 rows per hour) above what a single user can insert at the default
   -- nginz per-user rate limit, and an idle run is a single index lookup.
   ExpireOAuthAuthCode -> "*/5 * * * *"
+  -- 50000 rows every minute drains up to 3 million rows per hour per table.
+  -- A payload expires together with the notifications referencing it, so
+  -- both jobs delete rows that no read returns any more.
+  ExpireNotifications -> "* * * * *"
+  ExpireNotificationPayloads -> "* * * * *"
 
 -- | The Arbiter cron job enqueueing a cleanup. Overlapping runs are skipped
 -- and a failing run is attempted at most three times, like the meetings
@@ -103,11 +125,14 @@ runExpirationsCleanup groupKey = case expirationsJobForGroupKey groupKey of
     liftIO . throwIO . userError $ "Unknown expirations job: " <> T.unpack groupKey
   Just job -> do
     env <- ask
+    let batchSize = expirationsJobBatchSize job
     result <-
       liftIO . runM . runError @UsageError . runInputConst env.hasqlPool $
         case job of
-          ExpireUserCookies -> deleteExpiredCookies expirationsCleanupBatchSize
-          ExpireOAuthAuthCode -> deleteExpiredOAuthAuthCodes expirationsCleanupBatchSize
+          ExpireUserCookies -> deleteExpiredCookies batchSize
+          ExpireOAuthAuthCode -> deleteExpiredOAuthAuthCodes batchSize
+          ExpireNotifications -> deleteExpiredNotifications batchSize
+          ExpireNotificationPayloads -> deleteExpiredNotificationPayloads batchSize
     case result of
       Left err -> do
         Log.err env.logger $

@@ -17,7 +17,7 @@
 
 -- | Helpers for executing raw SQL against the galley Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql, tableExists, withPostgresConnection) where
+module Testlib.PG (execSql, querySql, tableExists, withPostgresConnection) where
 
 -- Imports only low-level Testlib modules (not "Testlib.Prelude") so that
 -- "Testlib.ModService" can use this module without an import cycle.
@@ -85,6 +85,24 @@ execSql resource sql = do
           <> show code
           <> ") running: "
           <> T.unpack sql
+
+-- | Run a SQL query like 'execSql' and return its unaligned, tuples-only
+-- output (@psql -tA@) with surrounding whitespace stripped. Rows are
+-- separated by newlines, columns by @|@. Fails if @psql@ exits non-zero.
+querySql :: (HasCallStack) => BackendResource -> Text -> App Text
+querySql resource sql = do
+  cp <- psqlProcess resource ["-t", "-A"] sql
+  (exitCode, out, err) <- liftIO $ readCreateProcessWithExitCode cp ""
+  case exitCode of
+    ExitSuccess -> pure (T.strip (T.pack out))
+    ExitFailure code ->
+      failApp $
+        "psql failed (exit "
+          <> show code
+          <> ") running: "
+          <> T.unpack sql
+          <> "\n"
+          <> err
 
 -- | Whether a table exists in the given backend's Postgres database. The
 -- table name is interpolated into the query, so only lower-case ASCII

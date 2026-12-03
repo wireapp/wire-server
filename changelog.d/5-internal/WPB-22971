@@ -1,0 +1,3 @@
+Migration of notifications from cassandra to postgres
+
+Adds a `Wire.NotificationStore.Postgres` interpreter for gundeck push notifications (`notifications`, `notification_payload`), selectable via `settings.postgresMigration.notifications` (default `cassandra`; `postgresql` requires gundeck's `postgresql` settings). Expired rows are deleted by the `expire-notifications` and `expire-notification-payloads` periodic jobs of background-worker (Arbiter `expirations` queue), every minute, at most 50 000 rows per table and run; nothing to configure, and reads keep filtering expired rows between runs. A shared payload row expires together with the notifications referencing it.

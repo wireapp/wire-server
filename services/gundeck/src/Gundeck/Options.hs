@@ -22,7 +22,6 @@ module Gundeck.Options where
 
 import Control.Lens hiding (Level)
 import Data.Aeson.TH
-import Data.Yaml (FromJSON)
 import Gundeck.Aws.Arn
 import Hasql.Pool.Extended (PoolConfig)
 import Imports
@@ -31,11 +30,8 @@ import System.Logger.Extended (Level, LogFormat)
 import Util.Options
 import Util.Options.Common
 import Wire.API.Routes.Version
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts)
-
-newtype NotificationTTL = NotificationTTL
-  {notificationTTLSeconds :: Word32}
-  deriving (Eq, Ord, Show, Generic, FromJSON)
+import Wire.NotificationStore (NotificationTTL (..))
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
 
 data AWSOpts = AWSOpts
   { -- | AWS account
@@ -169,6 +165,18 @@ postgresSettings o = case (o ^. postgresql, o ^. postgresqlPool) of
   (Nothing, _) -> Right Nothing
   (Just _, Nothing) -> Left "Invalid configuration: postgresqlPool is required when postgresql is set"
   (Just pgConfig, Just poolConfig) -> Right (Just (pgConfig, poolConfig))
+
+-- | Where gundeck stores user notifications: Cassandra unless a
+-- @postgresMigration@ block says otherwise.
+notificationStoreLocation :: Opts -> StorageLocation
+notificationStoreLocation o = maybe CassandraStorage (.notifications) (o ^. postgresMigration)
+
+-- | The PostgreSQL notification store needs gundeck's PostgreSQL connection,
+-- which is optional otherwise.
+validateNotificationStore :: Opts -> Either String ()
+validateNotificationStore o = case (notificationStoreLocation o, o ^. postgresql) of
+  (PostgresqlStorage, Nothing) -> Left "Invalid configuration: postgresql is required when postgresMigration.notifications is postgresql"
+  _ -> Right ()
 
 defSqsThrottleMillis :: Int
 defSqsThrottleMillis = 500

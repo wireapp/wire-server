@@ -35,6 +35,18 @@ spec = describe "ExpirationsCleanupWorker" $ do
       let names = "meetings-cleanup" : map expirationsJobName [minBound .. maxBound :: ExpirationsJob]
        in nub names `shouldBe` names
 
+  describe "expirationsJobBatchSize" $ do
+    it "deletes 50000 rows per run for notifications and their payloads" $
+      for_ [ExpireNotifications, ExpireNotificationPayloads] $ \job ->
+        expirationsJobBatchSize job `shouldBe` 50000
+    it "defaults to 10000 rows per run for every other job" $
+      for_ [minBound .. maxBound :: ExpirationsJob] $ \job ->
+        unless (job `elem` [ExpireNotifications, ExpireNotificationPayloads]) $
+          expirationsJobBatchSize job `shouldBe` 10000
+    it "is positive for every job" $
+      for_ [minBound .. maxBound :: ExpirationsJob] $ \job ->
+        expirationsJobBatchSize job `shouldSatisfy` (> 0)
+
   describe "expirationsJobForGroupKey" $ do
     it "recognizes the group key of every cron job" $
       for_ [minBound .. maxBound :: ExpirationsJob] $ \job ->
