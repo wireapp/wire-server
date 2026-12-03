@@ -1838,6 +1838,22 @@ CREATE TABLE public.team_member (
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
 
+
+--
+-- Name: team_notifications; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team_notifications (
+    team uuid NOT NULL,
+    id uuid NOT NULL,
+    payload bytea NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE public.team_notifications OWNER TO "wire-server";
+
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
 --
@@ -2358,6 +2374,14 @@ ALTER TABLE ONLY public.team_member
 
 ALTER TABLE ONLY public.team
     ADD CONSTRAINT team_pkey PRIMARY KEY (team);
+
+
+--
+-- Name: team_notifications team_notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team_notifications
+    ADD CONSTRAINT team_notifications_pkey PRIMARY KEY (team, id);
 
 
 --
@@ -2898,6 +2922,20 @@ CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btre
 --
 
 CREATE INDEX team_member_user_idx ON public.team_member USING btree (user_id, team);
+
+
+--
+-- Name: team_notifications_expires_at_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_notifications_expires_at_idx ON public.team_notifications USING btree (expires_at);
+
+
+--
+-- Name: team_notifications_team_occurred_at_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_notifications_team_occurred_at_idx ON public.team_notifications USING btree (team, occurred_at, id);
 
 
 --

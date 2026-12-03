@@ -135,6 +135,18 @@ instance ToSchema AdminlessSetupJob where
         <*> (.adminlessSetupJobOrigUserId) .= maybe_ (optField "orig_user_id" schema)
         <*> (.adminlessSetupJobRequestId) .= field "request_id" schema
 
+-- | Payload of the periodic job deleting expired team notifications. It is
+-- empty: the schedule itself carries all execution context.
+data TeamNotificationsExpireJob = TeamNotificationsExpireJob
+  deriving stock (Eq, Generic, Show)
+  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema TeamNotificationsExpireJob)
+
+instance ToSchema TeamNotificationsExpireJob where
+  schema = object $ pure TeamNotificationsExpireJob
+
+instance Arbitrary TeamNotificationsExpireJob where
+  arbitrary = pure TeamNotificationsExpireJob
+
 -- | Common representation for all queue payload envelopes.
 -- The queue-specific sum supplies the type tag and its associated data schema,
 -- while this helper guarantees the stable {"type": ..., "data": ...} shape.
@@ -199,12 +211,14 @@ data ConversationsJobPayload
   = AdminlessSetup AdminlessSetupJob
   | AdminlessDeletion AdminlessDeletionJob
   | AdminlessReminder AdminlessReminderJob
+  | TeamNotificationsExpire TeamNotificationsExpireJob
   deriving stock (Eq, Generic, Show)
 
 data ConversationsJobPayloadTag
   = AdminlessSetupTag
   | AdminlessReminderTag
   | AdminlessDeletionTag
+  | TeamNotificationsExpireTag
   deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
   deriving (Arbitrary) via GenericUniform ConversationsJobPayloadTag
 
@@ -214,7 +228,8 @@ instance ToSchema ConversationsJobPayloadTag where
       mconcat
         [ element "adminless_setup" AdminlessSetupTag,
           element "adminless_deletion" AdminlessDeletionTag,
-          element "adminless_reminder" AdminlessReminderTag
+          element "adminless_reminder" AdminlessReminderTag,
+          element "team_notifications_expire" TeamNotificationsExpireTag
         ]
 
 makePrisms ''ConversationsJobPayload
@@ -228,12 +243,14 @@ conversationsJobPayloadObjectSchema = taggedJobPayloadObjectSchema toTag toSchem
         AdminlessSetup {} -> AdminlessSetupTag
         AdminlessDeletion {} -> AdminlessDeletionTag
         AdminlessReminder {} -> AdminlessReminderTag
+        TeamNotificationsExpire {} -> TeamNotificationsExpireTag
 
     toSchema :: ConversationsJobPayloadTag -> ObjectSchema SwaggerDoc ConversationsJobPayload
     toSchema = \case
       AdminlessSetupTag -> tag _AdminlessSetup (field "data" schema)
       AdminlessDeletionTag -> tag _AdminlessDeletion (field "data" schema)
       AdminlessReminderTag -> tag _AdminlessReminder (field "data" schema)
+      TeamNotificationsExpireTag -> tag _TeamNotificationsExpire (field "data" schema)
 
 instance ToSchema ConversationsJobPayload where
   schema = object conversationsJobPayloadObjectSchema
@@ -245,7 +262,7 @@ deriving via (Schema ConversationsJobPayload) instance ToJSON ConversationsJobPa
 deriving via (Schema ConversationsJobPayload) instance S.ToSchema ConversationsJobPayload
 
 instance Arbitrary ConversationsJobPayload where
-  arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary]
+  arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary, TeamNotificationsExpire <$> arbitrary]
 
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =
