@@ -71,7 +71,8 @@ data Session = Session
     missed :: Bool,
     missedReported :: Bool,
     synchronized :: Bool,
-    turn :: Int
+    turn :: Int,
+    blockedWindow :: Maybe Int
   }
 
 type FanInDeliveryState = Map FanInSessionId Session
@@ -85,7 +86,7 @@ interpretFanInDeliverySubsystem :: forall r. (DeliveryConstraints r) => Domain -
 interpretFanInDeliverySubsystem localDomain = interpret $ \case
   OpenFanInSession uid cid -> do
     sid <- FanInSessionId <$> liftIO UUID.nextRandom
-    session <- refresh localDomain Nothing (Session uid cid Map.empty Map.empty 1 False False False 0)
+    session <- refresh localDomain Nothing (Session uid cid Map.empty Map.empty 1 False False False 0 Nothing)
     modify (Map.insert sid session)
     pure sid
   ReadFanInSession sid pageSize -> do
@@ -93,16 +94,20 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
     session <- observeDuration fanInReadRefresh (refresh localDomain (Just readRefreshMetrics) original)
     if session.missed
       then do
-        save sid session {missedReported = True}
+        save sid session {missedReported = True, blockedWindow = Nothing}
         pure [FanInNotificationsMissed | not session.missedReported]
       else do
-        let capacity = max 0 (min 100 (fromIntegral (fromRange pageSize)) - Map.size session.pending)
+        let window = min 100 (fromIntegral (fromRange pageSize))
+            capacity = max 0 (window - Map.size session.pending)
             ordered = Map.keys session.streams
             offset = if null ordered then 0 else session.turn `mod` length ordered
             keys = drop offset ordered <> take offset ordered
         (updated, events, more) <- observeDuration fanInReadFetch (fetchStreams capacity session keys)
         let marker = not updated.synchronized && not more
-        save sid updated {synchronized = updated.synchronized || marker, turn = session.turn + 1}
+            -- When the window fills, there may be more rows or streams left
+            -- to check. The next ACK that opens space resumes that read.
+            blockedWindow = window <$ guard (more && Map.size updated.pending >= window)
+        save sid updated {synchronized = updated.synchronized || marker, turn = session.turn + 1, blockedWindow}
         pure (events <> [FanInSynchronization | marker])
   HandleFanInClientMessage sid message -> do
     original <- findSession sid
@@ -115,11 +120,18 @@ interpretFanInDeliverySubsystem localDomain = interpret $ \case
           boundary <- maybe createFanInEmptyCursor pure headId
           for_ state.ackKeys $ \ackKey -> advanceFanInAck ackKey boundary
           pure (key, state {cursor = Just boundary})
-        save sid session {streams = Map.fromList states, pending = Map.empty, missed = False, missedReported = False, synchronized = False}
+        save sid session {streams = Map.fromList states, pending = Map.empty, missed = False, missedReported = False, synchronized = False, blockedWindow = Nothing}
       FanInAck ack -> acknowledge localDomain sid original (ack NE.:| [])
   AcknowledgeFanInBatch sid acks -> do
     session <- findSession sid
     acknowledge localDomain sid session acks
+    case session.blockedWindow of
+      Nothing -> pure False
+      Just window -> do
+        updated <- findSession sid
+        let resume = not updated.missed && Map.size updated.pending < window
+        when resume $ save sid updated {blockedWindow = Nothing}
+        pure resume
   DeliverFanInTransient sid push -> do
     session <- findSession sid >>= refresh localDomain Nothing
     -- Recheck current membership for transient events too. These events do not

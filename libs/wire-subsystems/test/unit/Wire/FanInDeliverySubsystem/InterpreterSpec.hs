@@ -135,7 +135,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (C uid cid) [5, 6]
       _ <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {lookups = []})
-      acknowledgeFanInBatch sid (2 :| [5, 1, 4])
+      _ <- acknowledgeFanInBatch sid (2 :| [5, 1, 4])
       committedLookups <- gets @Model lookups
       closeFanInSession sid
       reopened <- openFanInSession uid (Just cid)
@@ -160,16 +160,25 @@ spec = describe "Fan-in delivery" $ do
       handleFanInClientMessage sid (FanInAck 2)
     either Just (const Nothing) result `shouldBe` Just FanInInvalidDeliveryTag
     Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 1)
-  it "releases the bounded delivery window through an acknowledged tag" $ do
+  it "persists an ACK without requesting a read when the delivery window had room" $ do
+    (model, result) <- runScenario initial $ do
+      sid <- openFanInSession uid (Just cid)
+      addRows (U uid) [2]
+      _ <- readFanInSession sid (unsafeRange 100)
+      acknowledgeFanInBatch sid (1 :| [])
+    snd <$> result `shouldBe` Right False
+    Map.lookup (FanInUserAck uid cid) model.acks `shouldBe` Just (nid 2)
+  it "requests one read when an ACK frees space in a blocked delivery window" $ do
     (_, result) <- runScenario initial $ do
       sid <- openFanInSession uid (Just cid)
       addRows (U uid) [2 .. 151]
       first <- readFanInSession sid (unsafeRange 10000)
       blocked <- readFanInSession sid (unsafeRange 10000)
-      handleFanInClientMessage sid (FanInAck 100)
+      resume <- acknowledgeFanInBatch sid (99 :| [])
+      alreadyResuming <- acknowledgeFanInBatch sid (100 :| [])
       next <- readFanInSession sid (unsafeRange 10000)
-      pure (length (eventIds first), eventIds blocked, eventIds next)
-    snd <$> result `shouldBe` Right (100, [], map nid [102 .. 151])
+      pure (length (eventIds first), eventIds blocked, resume, alreadyResuming, eventIds next)
+    snd <$> result `shouldBe` Right (100, [], True, False, map nid [102 .. 151])
   it "signals an expired cursor once and resumes only after full-sync acknowledgement" $ do
     let expired = initial {rows = Map.singleton (U uid) [notification 2, notification 3], heads = Map.singleton (U uid) (nid 3), acks = Map.singleton (FanInUserAck uid cid) (nid 1)}
     (model, result) <- runScenario expired $ do
@@ -243,7 +252,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (T tid) [3]
       sent <- readFanInSession sid (unsafeRange 100)
       modify @Model (\m -> m {teams = []})
-      acknowledgeFanInBatch sid (1 :| [2])
+      _ <- acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {teams = [tid]})
       replay <- readFanInSession sid (unsafeRange 100)
       pure (eventIds sent, eventIds replay)
@@ -275,7 +284,7 @@ spec = describe "Fan-in delivery" $ do
       addRows (L other) [2]
       addRows (R remote other) [3]
       received <- readFanInSession sid (unsafeRange 100)
-      acknowledgeFanInBatch sid (1 :| [2])
+      _ <- acknowledgeFanInBatch sid (1 :| [2])
       modify @Model (\m -> m {connections = []})
       addRows (L other) [4]
       addRows (R remote other) [5]

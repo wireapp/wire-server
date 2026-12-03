@@ -264,16 +264,17 @@ fanInWebSocketApp opts env runtime uid cid pending = do
         let requestRead trigger = atomically $ modifyTVar' wake (Just . queueRead trigger Nothing)
             handleAckBatch first = do
               requestedAt <- getMonotonicTime
-              (startedAt, finishedAt, batchSize) <- modifyMVar state $ \current -> do
+              (startedAt, finishedAt, batchSize, resume) <- modifyMVar state $ \current -> do
                 startedAt <- getMonotonicTime
                 -- Include ACKs that arrived while we were waiting for the lock.
                 acks <- atomically (takeAckBatch opts._optsFanInAckBatchSize inbox first)
-                (updated, ()) <- runFanIn opts env runtime current (acknowledgeFanInBatch sid acks)
+                (updated, resume) <- runFanIn opts env runtime current (acknowledgeFanInBatch sid acks)
                 finishedAt <- getMonotonicTime
-                pure (updated, (startedAt, finishedAt, NE.length acks))
+                pure (updated, (startedAt, finishedAt, NE.length acks, resume))
               Prom.observe fanInAckLockWait (startedAt - requestedAt)
               Prom.observe fanInAckProcessing (finishedAt - startedAt)
               Prom.observe fanInAckBatchMessages (fromIntegral batchSize)
+              when resume (requestRead ReadAfterAck)
             receiveMessages = do
               received <- try @WS.ConnectionException (receiveClientInput socket)
               case either (const (Left PeerDisconnected)) id received of
@@ -284,7 +285,7 @@ fanInWebSocketApp opts env runtime uid cid pending = do
               case next of
                 Right message -> do
                   case message of
-                    FanInAck ack -> handleAckBatch ack >> requestRead ReadAfterAck
+                    FanInAck ack -> handleAckBatch ack
                     FanInAckFullSync -> run (handleFanInClientMessage sid FanInAckFullSync) >> requestRead ReadAfterFullSync
                   processMessages
                 Left end -> pure end

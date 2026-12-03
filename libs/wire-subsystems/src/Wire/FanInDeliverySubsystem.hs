@@ -42,7 +42,8 @@ data FanInDeliverySubsystem m a where
   -- Full-sync acknowledgements reinitialize the session's cursors.
   HandleFanInClientMessage :: FanInSessionId -> FanInClientMessage -> FanInDeliverySubsystem m ()
   -- | Apply ACKs received on one socket, committing at most one cursor per stream.
-  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty Word64 -> FanInDeliverySubsystem m ()
+  -- Returns whether Cannon should resume a read blocked by the delivery window.
+  AcknowledgeFanInBatch :: FanInSessionId -> NonEmpty Word64 -> FanInDeliverySubsystem m Bool
   -- | Wake persistent sessions or forward transient payloads as appropriate.
   NotifyFanInSessions :: FanInCannonRequest -> FanInDeliverySubsystem m ()
   DeliverFanInTransient :: FanInSessionId -> FanInPush -> FanInDeliverySubsystem m (Maybe FanInServerMessage)
