@@ -191,6 +191,7 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  userKey: cassandra
 
 optSettings:
   setActivationTimeout: 4

@@ -2441,6 +2441,7 @@ galley:
       oauthAuthCode: postgresql
       properties: postgresql
       notifications: postgresql
+      userKey: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2608,6 +2609,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          oauthAuthCode: postgresql
          properties: postgresql
          notifications: postgresql
+         userKey: postgresql
    background-worker:
      config:
        migrateConversations: false
