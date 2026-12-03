@@ -63,12 +63,10 @@ data:
       {{- end }}
     {{- end }}
 
-    {{- if .postgresql }}
     postgresql: {{ toYaml .postgresql | nindent 6 }}
     postgresqlPool: {{ toYaml .postgresqlPool | nindent 6 }}
     {{- if hasKey $.Values.gundeck.secrets "pgPassword" }}
     postgresqlPassword: /etc/wire/gundeck/secrets/pgPassword
-    {{- end }}
     {{- end }}
 
     postgresMigration: {{- toYaml $.Values.galley.config.postgresMigration | nindent 6 }}

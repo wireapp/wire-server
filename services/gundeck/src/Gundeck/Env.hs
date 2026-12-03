@@ -108,7 +108,22 @@ createEnv o = do
         }
   mtbs <- mkThreadBudgetState `mapM` (o ^. settings . maxConcurrentNativePushes)
   rabbitMqChannelMVar <- Q.mkRabbitMqChannelMVar l (Just "gundeck") (o ^. rabbitmq)
-  pure $! (rThread : rAdditionalThreads,) $! Env (RequestId defRequestId) o l n p hspool r rAdditional a io mtbs rabbitMqChannelMVar
+  pure $!
+    (rThread : rAdditionalThreads,) $!
+      Env
+        { _reqId = RequestId defRequestId,
+          _options = o,
+          _applog = l,
+          _manager = n,
+          _cstate = p,
+          _hasqlPool = hspool,
+          _rstate = r,
+          _rstateAdditionalWrite = rAdditional,
+          _awsEnv = a,
+          _time = io,
+          _threadBudgetState = mtbs,
+          _rabbitMqChannel = rabbitMqChannelMVar
+        }
 
 reqIdMsg :: RequestId -> Logger.Msg -> Logger.Msg
 reqIdMsg = ("request" Logger..=) . unRequestId
