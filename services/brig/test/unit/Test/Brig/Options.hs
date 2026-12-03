@@ -94,6 +94,17 @@ tests =
             validateMlsKeyPackagesStorage CassandraStorage @?= Right (),
           testCase "accepts postgresql" $
             validateMlsKeyPackagesStorage PostgresqlStorage @?= Right ()
+        ],
+      testGroup
+        "searchBackend"
+        [ testCase "elasticsearch parses" $
+            (eitherDecode "\"elasticsearch\"" :: Either String SearchBackend) @?= Right SearchBackendElasticSearch,
+          testCase "postgres parses" $
+            (eitherDecode "\"postgres\"" :: Either String SearchBackend) @?= Right SearchBackendPostgres,
+          testCase "invalid value fails to parse" $
+            case eitherDecode "\"sqlite\"" :: Either String SearchBackend of
+              Left _ -> pure ()
+              Right _ -> assertFailure "expected invalid searchBackend to fail parsing"
         ]
     ]
   where
