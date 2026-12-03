@@ -62,6 +62,7 @@ import Wire.DomainRegistrationStore (DomainRegistrationStore)
 import Wire.DomainRegistrationStore qualified as DomainRegistrationStore
 import Wire.EmailSubsystem
 import Wire.InvitationStore
+import Wire.Sem.Random
 import Wire.SparAPIAccess (SparAPIAccess, getIdentityProviders)
 import Wire.StoredUser qualified as SU
 import Wire.TeamSubsystem
@@ -257,6 +258,7 @@ resendTeamMemberVerificationEmail ::
     Member UserStore r,
     Member (Error UserSubsystemError) r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member (Input UserSubsystemConfig) r,
     Member TinyLog r,
     Member DomainRegistrationStore r,
@@ -293,6 +295,7 @@ requestEmailChange ::
     Member UserStore r,
     Member (Error UserSubsystemError) r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member (Input UserSubsystemConfig) r,
     Member TinyLog r,
     Member DomainRegistrationStore r,
@@ -373,6 +376,7 @@ createEmailChangeToken ::
     Member (Error UserSubsystemError) r,
     Member UserSubsystem r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member (Input UserSubsystemConfig) r
   ) =>
   Local UserId ->
