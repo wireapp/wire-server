@@ -3795,6 +3795,30 @@ specMeetingEmails =
           -- The replace drops addrB, who gets the cancellation.
           map (.recipients) rpcs `shouldBe` [[addrB], [addrC], [addrB]]
 
+    it "sends no cancellation to a dropped address that belongs to a member (replace)" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        plantTestUser uid2 (Just addrA) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
+        addConversationMember (convIdOf meeting) uid2
+        _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrC] Nothing
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailInvitation, [addrC])]
+
+    it "sends no cancellation to a removed address that belongs to a member (remove)" $ do
+      result <- runTestStack now0 gen0 Map.empty def $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        plantTestUser uid2 (Just addrA) hostLocale
+        meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
+        addConversationMember (convIdOf meeting) uid2
+        _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrA, addrB]
+        drop 1 <$> sentRpcs
+      case result of
+        Left err -> fail $ "Error: " <> show err
+        Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailCancel, [addrB])]
+
     it "emails a member once when their address is also an invited address" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale

@@ -29,6 +29,7 @@ module Wire.MeetingsSubsystem.Email
     mkApiMeeting,
     prepareMeetingEmails,
     sendMeetingEmailsFor,
+    sendRemovedInviteesCancel,
     sendMeetingMembersAddedEmailAsync,
     storedMeetingToMeeting,
     teamMeetingsEnabled,
@@ -412,6 +413,32 @@ sendMeetingEmailsFor emailsEnabled domain sm invited memberIds callerLocale disp
   prepareMeetingEmails emailsEnabled domain sm invited memberIds
     >>= mapM_ \((hn, he, creatorLoc, mtg), recipients) ->
       dispatchMeetingEmails (hn, he, fromMaybe creatorLoc callerLocale, mtg) recipients Nothing dispatch
+
+-- | Cancellation to invited addresses dropped from a meeting, except those
+-- belonging to a user still in the meeting conversation (the creator
+-- included): they keep access to the meeting.
+sendRemovedInviteesCancel ::
+  ( Member CodeStore r,
+    Member BrigAPIAccess r,
+    Member (Final IO) r,
+    Member Async r,
+    Member Licensing r,
+    Member TinyLog r
+  ) =>
+  -- | Whether @settings.meetings.emailsEnabled@ is set.
+  Bool ->
+  Domain ->
+  Store.StoredMeeting ->
+  -- | Addresses dropped from the invited list.
+  [EmailAddress] ->
+  -- | Users of the meeting conversation.
+  [UserId] ->
+  Sem r ()
+sendRemovedInviteesCancel emailsEnabled domain sm removed memberIds
+  | not emailsEnabled || null removed = pure ()
+  | otherwise = do
+      memberAddrs <- memberEmailAddresses sm memberIds
+      sendMeetingEmailsFor emailsEnabled domain sm (removed List.\\ memberAddrs) [] Nothing DispatchCancel
 
 -- | Invitation email to the registered users among the users a member just
 -- added to the meeting conversation, attributed to that member (the creator
