@@ -267,11 +267,11 @@ data ExpirationsJobPayload
 instance ToSchema ExpirationsJobPayload where
   schema =
     object $
-      id .= field "type" tagSchema
+      field "type" tagSchema
     where
       tagSchema :: ValueSchema NamedSwaggerDoc ExpirationsJobPayload
       tagSchema =
-        enum @Text $
+        namedEnum @Text "ExpirationsJobPayloadTag" $
           element "expire_verification_codes" ExpireVerificationCodes
             <> element "expire_verification_codes_throttle" ExpireVerificationCodesThrottle
 

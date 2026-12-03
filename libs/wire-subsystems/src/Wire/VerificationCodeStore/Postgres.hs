@@ -62,6 +62,7 @@ deleteExpiredVerificationCodes batchSize = runStatement batchSize deleteExpired
           WHERE expires_at <= now()
           LIMIT ($1 :: int4)
         )
+        AND expires_at <= now()
       |]
 
 -- | Delete at most @batchSize@ expired verification-code throttle rows and
@@ -78,6 +79,7 @@ deleteExpiredVerificationCodesThrottle batchSize = runStatement batchSize delete
           WHERE expires_at <= now()
           LIMIT ($1 :: int4)
         )
+        AND expires_at <= now()
       |]
 
 interpretVerificationCodeStoreToPostgres ::
