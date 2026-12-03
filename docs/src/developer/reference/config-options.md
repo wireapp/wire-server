@@ -2474,6 +2474,7 @@ galley:
       notifications: postgresql
       clients: postgresql
       mlsKeyPackages: postgresql
+      activationKeys: postgresql
 background-worker:
   config:
     migrateConversations: false
