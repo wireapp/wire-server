@@ -1,0 +1,3 @@
+Migration of notifications from cassandra to postgres
+
+Adds a `Wire.NotificationStore.Postgres` interpreter for gundeck push notifications (`notifications`, `notification_payload`), selectable via `settings.postgresMigration.notifications` (default `cassandra`). Expired rows are deleted by the `notifications_cleanup` Arbiter job in background-worker, scheduled via `notificationsCleanup.schedule` (default hourly) with batched, parameterized deletes of `batchSize` rows per table. background-worker now requires a `notificationsCleanup` config block (`batchSize` between 1 and 100000, cron `schedule`; the chart defaults to hourly). The job runs whatever the notifications backend; with Cassandra the PostgreSQL tables stay empty and each run is a no-op.
