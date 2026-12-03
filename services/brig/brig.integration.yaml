@@ -190,6 +190,7 @@ postgresMigration:
   sessions: postgresql
   oauthAuthCode: postgresql
   properties: postgresql
+  notifications: postgresql
 
 optSettings:
   setActivationTimeout: 4

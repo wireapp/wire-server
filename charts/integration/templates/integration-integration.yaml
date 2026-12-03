@@ -40,6 +40,9 @@ spec:
     - name: "gundeck-config"
       configMap:
         name: "gundeck"
+    - name: "gundeck-secrets"
+      secret:
+        secretName: "gundeck"
 
     - name: "cargohold-config"
       configMap:
@@ -236,6 +239,8 @@ spec:
 
     - name: gundeck-config
       mountPath: /etc/wire/gundeck/conf
+    - name: gundeck-secrets
+      mountPath: /etc/wire/gundeck/secrets
 
     - name: cargohold-config
       mountPath: /etc/wire/cargohold/conf

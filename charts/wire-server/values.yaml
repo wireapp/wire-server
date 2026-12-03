@@ -110,6 +110,7 @@ galley:
       sessions: cassandra
       oauthAuthCode: cassandra
       properties: cassandra
+      notifications: cassandra
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000
@@ -769,6 +770,21 @@ gundeck:
       # tlsCaSecretRef:
       #   name: <secret-name>
       #   key: <ca-attribute>
+
+    # Postgres connection settings
+    #
+    # Values are described in https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
+    # To set the password via a gundeck secret see `secrets.pgPassword`.
+
+    postgresql:
+      host: postgresql # DNS name without protocol
+      port: "5432"
+      user: wire-server
+      dbname: wire-server
+    postgresqlPool:
+      size: 100
+      acquisitionTimeout: 10s
+      idlenessTimeout: 10m
     redis:
       host: redis-ephemeral
       port: 6379

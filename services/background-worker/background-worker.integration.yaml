@@ -109,3 +109,4 @@ postgresMigration:
   sessions: postgresql
   oauthAuthCode: postgresql
   properties: postgresql
+  notifications: postgresql
