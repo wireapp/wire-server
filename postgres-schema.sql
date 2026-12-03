@@ -1702,6 +1702,19 @@ CREATE TABLE public.mls_public_keys (
 
 
 ALTER TABLE public.mls_public_keys OWNER TO "wire-server";
+-- Name: mls_key_packages; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_key_packages (
+    user_id uuid NOT NULL,
+    client text NOT NULL,
+    cipher_suite integer NOT NULL,
+    ref bytea NOT NULL,
+    data bytea NOT NULL
+);
+
+
+ALTER TABLE public.mls_key_packages OWNER TO "wire-server";
 
 --
 -- Name: nonce; Type: TABLE; Schema: public; Owner: wire-server
@@ -2363,6 +2376,11 @@ ALTER TABLE ONLY public.mls_history_client
 
 ALTER TABLE ONLY public.mls_public_keys
     ADD CONSTRAINT mls_public_keys_pkey PRIMARY KEY (user_id, client_id, sig_scheme);
+-- Name: mls_key_packages mls_key_packages_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.mls_key_packages
+    ADD CONSTRAINT mls_key_packages_pkey PRIMARY KEY (user_id, client, cipher_suite, ref);
 
 
 --
