@@ -2491,7 +2491,7 @@ The current settings and their background-worker flags are:
 - `connections` -> `migrateConnections`
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
-- `clients` -> `migrateClients`
+- `clients` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over clients already stored in Cassandra, so use `postgresql` only for fresh deployments.
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Gundeck itself now
@@ -2506,7 +2506,7 @@ therefore never alters a table that already exists in PostgreSQL. Operators
 whose PostgreSQL database still carries these tables from an older
 brig-on-PostgreSQL era must reconcile them before enabling the migration:
 if an existing table's columns do not match the schema the migration expects
-(see `libs/wire-subsystems/postgres-migrations/20261023090000-client-store.sql`,
+(see `libs/wire-subsystems/postgres-migrations/20261130101500-client-store.sql`,
 notably `client_id` as `text`), the migration leaves the divergent table in
 place and the store fails at runtime. In that case drop or rename the stale
 tables (after backing up any still-needed rows) so the migration can create
