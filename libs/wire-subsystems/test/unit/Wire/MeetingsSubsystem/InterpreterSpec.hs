@@ -3785,8 +3785,9 @@ specMeetingEmails =
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
         addConversationMember (convIdOf meeting) uid2
-        _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB] Nothing
-        _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrC] Nothing
+        _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB, memberEmail] Nothing
+        _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [memberEmail]
+        _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrC, memberEmail] Nothing
         sentRpcs
       case result of
         Left err -> fail $ "Error: " <> show err
@@ -3798,7 +3799,7 @@ specMeetingEmails =
     it "sends no cancellation to a dropped address that belongs to a member (replace)" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
-        plantTestUser uid2 (Just addrA) hostLocale
+        plantTestUser uid2 (Just (unsafeEmailAddress "A" "example.com")) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         addConversationMember (convIdOf meeting) uid2
         _ <- replaceInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrC] Nothing
@@ -3810,7 +3811,7 @@ specMeetingEmails =
     it "sends no cancellation to a removed address that belongs to a member (remove)" $ do
       result <- runTestStack now0 gen0 Map.empty def $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
-        plantTestUser uid2 (Just addrA) hostLocale
+        plantTestUser uid2 (Just (unsafeEmailAddress "A" "example.com")) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         addConversationMember (convIdOf meeting) uid2
         _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrA, addrB]

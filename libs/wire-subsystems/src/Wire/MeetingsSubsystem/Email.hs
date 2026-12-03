@@ -29,7 +29,7 @@ module Wire.MeetingsSubsystem.Email
     mkApiMeeting,
     prepareMeetingEmails,
     sendMeetingEmailsFor,
-    sendRemovedInviteesCancel,
+    sendInviteListChanges,
     sendMeetingMembersAddedEmailAsync,
     storedMeetingToMeeting,
     teamMeetingsEnabled,
@@ -43,6 +43,7 @@ import Data.Id
 import Data.List.Extra qualified as List
 import Data.Misc (HttpsUrl)
 import Data.Qualified (Qualified (..), qUnqualified)
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Imports
 import Polysemy
@@ -72,6 +73,7 @@ import Wire.RpcException
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
 import Wire.StoredConversation (LocalMember (..), StoredConversation (..), localBotsAndUsers)
+import Wire.UserKeyStore (emailKeyUniq, mkEmailKey)
 
 -- | Resolve the join-link base for a domain. 'Nothing' means the deployment
 -- has no join-link URI configured for the user's domain (multi-ingress mode
@@ -181,7 +183,7 @@ userDisplayNameBestEffort sm uid =
 -- regular (non-app, non-bot) activated accounts ('getUsers' omits pending
 -- invitations and deleted users) whose email is verified; suspended users are
 -- mailed too. Users brig does not know are dropped. Best-effort: a lookup
--- failure is warn-logged and yields no addresses. No RPC for an empty list.
+-- failure is warn-logged and yields Nothing. No RPC for an empty list.
 memberEmailAddresses ::
   ( Member BrigAPIAccess r,
     Member (Final IO) r,
@@ -189,19 +191,11 @@ memberEmailAddresses ::
   ) =>
   Store.StoredMeeting ->
   [UserId] ->
-  Sem r [EmailAddress]
-memberEmailAddresses _ [] = pure []
-memberEmailAddresses sm uids = do
-  mUsers <-
-    brigLookupBestEffort "member profile lookup failed" sm.id (BrigAPIAccess.getUsers uids) Just
-  pure $ case mUsers of
-    Nothing -> []
-    Just users ->
-      [ e
-      | u <- users,
-        userType u == UserTypeRegular,
-        Just e <- [userEmail u]
-      ]
+  Sem r (Maybe [EmailAddress])
+memberEmailAddresses _ [] = pure (Just [])
+memberEmailAddresses sm uids =
+  brigLookupBestEffort "member profile lookup failed" sm.id (BrigAPIAccess.getUsers uids) $
+    \users -> Just [e | u <- users, userType u == UserTypeRegular, Just e <- [userEmail u]]
 
 -- | Pure meeting-record construction given the already-produced join link
 -- and the live code's password flag.
@@ -268,7 +262,7 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
       meetingEmailsLicensed >>= \case
         False -> pure Nothing
         True -> do
-          memberAddrs <- memberEmailAddresses sm candidates
+          memberAddrs <- fromMaybe [] <$> memberEmailAddresses sm candidates
           let recipients = List.nubOrd (invited <> memberAddrs)
           if null recipients
             then pure Nothing
@@ -414,10 +408,8 @@ sendMeetingEmailsFor emailsEnabled domain sm invited memberIds callerLocale disp
     >>= mapM_ \((hn, he, creatorLoc, mtg), recipients) ->
       dispatchMeetingEmails (hn, he, fromMaybe creatorLoc callerLocale, mtg) recipients Nothing dispatch
 
--- | Cancellation to invited addresses dropped from a meeting, except those
--- belonging to a user still in the meeting conversation (the creator
--- included): they keep access to the meeting.
-sendRemovedInviteesCancel ::
+-- | Notify only addresses whose effective participation changed.
+sendInviteListChanges ::
   ( Member CodeStore r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
@@ -429,16 +421,26 @@ sendRemovedInviteesCancel ::
   Bool ->
   Domain ->
   Store.StoredMeeting ->
-  -- | Addresses dropped from the invited list.
+  -- | Explicitly invited addresses after the edit.
   [EmailAddress] ->
-  -- | Users of the meeting conversation.
   [UserId] ->
+  Maybe Locale ->
   Sem r ()
-sendRemovedInviteesCancel emailsEnabled domain sm removed memberIds
-  | not emailsEnabled || null removed = pure ()
-  | otherwise = do
-      memberAddrs <- memberEmailAddresses sm memberIds
-      sendMeetingEmailsFor emailsEnabled domain sm (removed List.\\ memberAddrs) [] Nothing DispatchCancel
+sendInviteListChanges emailsEnabled domain sm after memberIds locale =
+  when (emailsEnabled && beforeKeys /= afterKeys) $ do
+    members <- memberEmailAddresses sm memberIds
+    for_ members $ \memberAddrs -> do
+      let memberKeys = keys memberAddrs
+          changed addresses excluded = List.nubOrdOn key [a | a <- addresses, Set.notMember (key a) excluded]
+          added = changed after (Set.union beforeKeys memberKeys)
+          removed = changed sm.invitedEmails (Set.union afterKeys memberKeys)
+      unless (null added) $ sendMeetingEmailsFor emailsEnabled domain sm added [] locale DispatchInvitation
+      unless (null removed) $ sendMeetingEmailsFor emailsEnabled domain sm removed [] Nothing DispatchCancel
+  where
+    key = emailKeyUniq . mkEmailKey
+    keys = Set.fromList . map key
+    beforeKeys = keys sm.invitedEmails
+    afterKeys = keys after
 
 -- | Invitation email to the registered users among the users a member just
 -- added to the meeting conversation, attributed to that member (the creator
