@@ -21,6 +21,9 @@
 -- public keys and signatures as FIPS 204 @pkEncode@ / @sigEncode@ byte strings.
 module Wire.API.MLS.MLDSA
   ( verifySignature,
+    sign,
+    SigningKey,
+    VerificationKey,
     MLDSA44,
     MLDSA65,
     MLDSA87,
@@ -28,8 +31,10 @@ module Wire.API.MLS.MLDSA
 where
 
 import Crypto.Error (maybeCryptoError)
-import Crypto.PubKey.MLDSA (MLDSA, MLDSA44, MLDSA65, MLDSA87)
+import Crypto.PubKey.MLDSA (MLDSA, MLDSA44, MLDSA65, MLDSA87, SigningKey, VerificationKey)
 import Crypto.PubKey.MLDSA qualified as MLDSA
+import Crypto.Random.Types (MonadRandom)
+import Data.ByteArray qualified as BA
 import Data.Proxy
 import Imports
 import Wire.API.MLS.Serialisation
@@ -50,3 +55,8 @@ verifySignature _ pub x sig = fromMaybe False $ do
   pk :: MLDSA.VerificationKey p <- maybeCryptoError (MLDSA.verificationKey pub)
   s :: MLDSA.Signature p <- maybeCryptoError (MLDSA.signature sig)
   pure $ MLDSA.verify pk MLDSA.emptyContext x.raw s
+
+-- | Sign a message with pure ML-DSA and the empty context string, as MLS
+-- clients expect. The result is the FIPS 204 @sigEncode@ byte string.
+sign :: (MLDSA p, MonadRandom m) => SigningKey p -> ByteString -> m ByteString
+sign sk msg = BA.convert <$> MLDSA.sign sk MLDSA.emptyContext msg

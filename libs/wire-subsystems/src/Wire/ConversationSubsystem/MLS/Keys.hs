@@ -37,9 +37,8 @@ data SomeKeyPair where
 data RemovalKeyError
   = -- | No MLS private keys are configured (see 'mlsPrivateKeyPaths').
     RemovalKeyNotConfigured
-  | -- | MLS private keys are configured, but the backend cannot sign with this
-    -- scheme until ML-DSA signing is implemented.
-    RemovalKeyUnsupported SignatureSchemeTag
+  | -- | MLS private keys are configured, but not for this (optional) scheme.
+    RemovalKeyMissing SignatureSchemeTag
   deriving stock (Eq, Show)
 
 getMLSRemovalKey ::
@@ -68,6 +67,14 @@ getMLSRemovalKey ss = inputs $ \cfg -> case cfg.mlsKeys of
           SomeKeyPair
             (Proxy @Ecdsa_secp521r1_sha512)
             (mlsKeyPair_ecdsa_secp521r1_sha512 keys)
-      Mldsa44 -> Left (RemovalKeyUnsupported ss)
-      Mldsa65 -> Left (RemovalKeyUnsupported ss)
-      Mldsa87 -> Left (RemovalKeyUnsupported ss)
+      Mldsa44 -> ifConfigured (Proxy @Mldsa44) keys.mlsKeyPair_mldsa44
+      Mldsa65 -> ifConfigured (Proxy @Mldsa65) keys.mlsKeyPair_mldsa65
+      Mldsa87 -> ifConfigured (Proxy @Mldsa87) keys.mlsKeyPair_mldsa87
+
+    ifConfigured ::
+      forall s.
+      (IsSignatureScheme s) =>
+      Proxy s ->
+      Maybe (KeyPair s) ->
+      Either RemovalKeyError SomeKeyPair
+    ifConfigured p = maybe (Left (RemovalKeyMissing ss)) (Right . SomeKeyPair p)

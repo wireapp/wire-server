@@ -319,6 +319,11 @@ newtype Ciphersuite = Ciphersuite {code :: String}
 instance Default Ciphersuite where
   def = Ciphersuite "0x0002"
 
+-- | A ciphersuite drawn from both the classical and the post-quantum suites.
+-- Tests taking a plain 'Ciphersuite' only run with the classical ones.
+newtype AnyCiphersuite = AnyCiphersuite Ciphersuite
+  deriving stock (Show)
+
 data ClientGroupState = ClientGroupState
   { groups :: Map ConvId ByteString,
     -- | mls-test-cli stores by signature scheme
@@ -340,6 +345,14 @@ csSignatureScheme (Ciphersuite code) = case code of
   "0x0002" -> "ecdsa_secp256r1_sha256"
   "0x0005" -> "ecdsa_secp521r1_sha512"
   "0x0007" -> "ecdsa_secp384r1_sha384"
+  "0x0012" -> "ecdsa_secp256r1_sha256"
+  "0x0013" -> "ecdsa_secp256r1_sha256"
+  "0x0014" -> "ecdsa_secp384r1_sha384"
+  "0x0016" -> "ecdsa_secp256r1_sha256"
+  "0x0017" -> "ecdsa_secp384r1_sha384"
+  "0x0020" -> "mldsa44"
+  "0x0021" -> "mldsa65"
+  "0x0022" -> "mldsa87"
   _ -> "ed25519"
 
 data MLSProtocol = MLSProtocolMLS | MLSProtocolMixed

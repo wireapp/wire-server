@@ -217,6 +217,24 @@ mkEnv currentTestName ge = do
 allCiphersuites :: [Ciphersuite]
 allCiphersuites = map Ciphersuite ["0x0001", "0x0002", "0x0005", "0x0007"]
 
+-- | The post-quantum suites from table 2 of draft-ietf-mls-pq-ciphersuites-07.
+pqCiphersuites :: [Ciphersuite]
+pqCiphersuites =
+  map
+    Ciphersuite
+    [ "0x0010",
+      "0x0011",
+      "0x0012",
+      "0x0013",
+      "0x0014",
+      "0x0015",
+      "0x0016",
+      "0x0017",
+      "0x0020",
+      "0x0021",
+      "0x0022"
+    ]
+
 mkMLSState :: Codensity IO MLSState
 mkMLSState = Codensity $ \k ->
   withSystemTempDirectory "mls" $ \tmp -> do
