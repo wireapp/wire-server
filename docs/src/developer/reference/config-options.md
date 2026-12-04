@@ -2353,7 +2353,8 @@ server, verification can be turned off by settings `insecureSkipVerifyTls` to
 
 ## Configure PostgreSQL
 
-`brig`, `galley`, `gundeck`, and `background-worker` require a PostgreSQL database. The configured user needs to
+`brig`, `galley`, and `background-worker` require a PostgreSQL database;
+for `gundeck` it is optional (see below). The configured user needs to
 be able to write data and change the schema (e.g. create and alter tables.)
 
 The internal configuration YAML file format and the Helm charts for `brig` and
@@ -2410,8 +2411,8 @@ The `port` needs to be a number provided as string.
 Besides the password file (`postgresqlPassword`), the fields correspond to
 [libpq-connect
 parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
-The `postgresqlPassword` file is read by `brig`, `galley`, `gundeck`, and `background-worker`. Its content is
-used as `password` field.
+The `postgresqlPassword` file is read by `brig`, `galley`, `background-worker`, and
+(when `postgresql` is set) `gundeck`. Its content is used as `password` field.
 
 ### Using PostgreSQL for storing Cassandra-backed data
 
@@ -2492,9 +2493,12 @@ The current settings and their background-worker flags are:
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
-tables and migration arrive with the NotificationStore migration. Gundeck itself now
-requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` block
-(including `notifications`) to boot (strict config parsing).
+tables and migration arrive with the NotificationStore migration. Until then,
+PostgreSQL is optional for gundeck: when `gundeck.config.postgresql` is not set,
+gundeck neither connects to PostgreSQL nor runs schema migrations. When it is
+set, `gundeck.config.postgresqlPool` is required as well. The chart ships no
+default for either. A `postgresMigration` block, if present, must be complete
+(including `notifications`).
 
 **Migration pattern per migration setting**
 
