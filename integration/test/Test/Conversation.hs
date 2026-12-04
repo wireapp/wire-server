@@ -20,6 +20,7 @@
 module Test.Conversation where
 
 import API.Brig
+import API.BrigCommon (AddClient (clabel))
 import qualified API.BrigInternal as BrigI
 import API.Galley
 import API.GalleyInternal hiding (getConversation)
@@ -42,12 +43,13 @@ import qualified Proto.Otr_Fields as Proto
 import SetupHelpers hiding (deleteUser)
 import Test.MLS.History (channelsConfig)
 import Testlib.One2One (generateRemoteAndConvIdWithDomain)
+import qualified Testlib.PG as PG
 import Testlib.Prelude
 import Testlib.ResourcePool
 import Testlib.VersionedFed
 
 testProteusBulkClientLookupOnPostgres :: (HasCallStack) => App ()
-testProteusBulkClientLookupOnPostgres = withModifiedBackend overrides $ \domain -> do
+testProteusBulkClientLookupOnPostgres = withModifiedBackend postgresClientIndexOverrides $ \domain -> do
   (alice, teamId, [bob, carol, userWithoutClients]) <- createTeam domain 4
   aliceClient <- addClient alice def >>= getJSON 201 >>= objId
   bobClient <- addClient bob def >>= getJSON 201 >>= objId
@@ -68,14 +70,35 @@ testProteusBulkClientLookupOnPostgres = withModifiedBackend overrides $ \domain 
     %. "missing"
     `shouldMatch` Aeson.object
       [fromString domain .= Aeson.object [fromString bobId .= [bobClient], fromString carolId .= [carolClient]]]
+
+testPostgresClientIndexSurvivesBrigDeletion :: (HasCallStack) => App ()
+testPostgresClientIndexSurvivesBrigDeletion =
+  startDynamicBackendsReturnResources [postgresClientIndexOverrides] $ \[backend] -> do
+    user <- randomUser backend.berDomain def
+    clientId <- addClient user def {clabel = "pending Galley removal"} >>= getJSON 201 >>= objId
+    let assertIndex expected = do
+          clients <- I.getIndexedClients user >>= getJSON 200
+          clients `shouldMatch` (expected :: [String])
+    assertIndex [clientId]
+
+    -- Simulate Brig having deleted the client before Galley consumes the event.
+    PG.execSql backend (T.pack "DELETE FROM clients WHERE label = 'pending Galley removal'")
+    bindResponse (getClient user clientId) $ \response -> response.status `shouldMatchInt` 404
+    assertIndex [clientId]
+
+    replicateM_ 2 $ do
+      I.removeIndexedClient user clientId >>= assertSuccess
+      assertIndex []
+
+postgresClientIndexOverrides :: ServiceOverrides
+postgresClientIndexOverrides =
+  def
+    { brigCfg = postgresClients,
+      galleyCfg = postgresClients >=> setField "settings.intraListing" False,
+      backgroundWorkerCfg = postgresClients
+    }
   where
     postgresClients = setField "postgresMigration.clients" ("postgresql" :: String)
-    overrides =
-      def
-        { brigCfg = postgresClients,
-          galleyCfg = postgresClients >=> setField "settings.intraListing" False,
-          backgroundWorkerCfg = postgresClients
-        }
 
 -- FUTUREWORK: what about federation?
 testConversationWithAppOwnTeamConvTypeProteus :: (HasCallStack) => App ()

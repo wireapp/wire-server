@@ -19,22 +19,21 @@ module Wire.ConversationSubsystem.ClientsSpec (spec) where
 
 import Data.Domain (Domain (..))
 import Data.Id (ClientId (..), Id (..), UserId)
-import Data.Qualified (Local, toLocalUnsafe)
+import Data.Qualified (Local, toLocalUnsafe, toRemoteUnsafe)
 import Data.Text qualified as Text
 import Data.UUID qualified as UUID
-import Galley.Types.Clients qualified as Clients
 import Galley.Types.Error (InternalError)
 import Imports
 import Polysemy (InterpreterFor, Member, interpret, interpretH, run)
 import Polysemy.Error (runError)
 import Polysemy.Input (runInputConst)
-import Polysemy.State (State, modify, runState)
+import Polysemy.State (State, get, modify, runState)
 import Test.Hspec
 import Wire.API.Conversation.Config (ConversationSubsystemConfig (..))
 import Wire.API.Federation.Error (FederationError)
 import Wire.API.MLS.Keys (MLSKeysByPurpose, MLSPrivateKeys)
 import Wire.API.Team.FeatureFlags (FeatureDefaults (FeatureLegalHoldDisabledByDefault))
-import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
+import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess (..))
 import Wire.ConversationStore (ConversationStore (..))
 import Wire.ConversationSubsystem.Clients (rmClient)
 import Wire.ExternalAccess (ExternalAccess)
@@ -49,7 +48,8 @@ import Wire.UserClientIndexStore (UserClientIndexStore (..))
 
 data RmClientTrace = RmClientTrace
   { queriedConversations :: Bool,
-    deletedClients :: [(UserId, ClientId)]
+    deletedClients :: [(UserId, ClientId)],
+    remoteRemovals :: Int
   }
   deriving stock (Eq, Show)
 
@@ -60,7 +60,7 @@ runRmClientTest ::
   (RmClientTrace, Either InternalError (Either FederationError ()))
 runRmClientTest shouldRemove uid cid =
   run
-    . runState RmClientTrace {queriedConversations = False, deletedClients = []}
+    . runState RmClientTrace {queriedConversations = False, deletedClients = [], remoteRemovals = 0}
     . runError @InternalError
     . runError @FederationError
     . runInputConst @(Local ()) (toLocalUnsafe (Domain "wire.com") ())
@@ -70,12 +70,12 @@ runRmClientTest shouldRemove uid cid =
     . interpretUserClientIndexStoreMock shouldRemove
     . interpretConversationStoreMock
     . interpretUnused @ExternalAccess "ExternalAccess"
-    . interpretUnused @BackendNotificationQueueAccess "BackendNotificationQueueAccess"
+    . interpretBackendNotificationQueueMock
     . interpretUnused @NotificationSubsystem "NotificationSubsystem"
     . interpretUnused @Now "Now"
     . interpretUnused @ProposalStore "ProposalStore"
     . interpretUnused @Random "Random"
-    $ rmClient uid cid
+    $ replicateM_ 2 (rmClient uid cid)
   where
     testConfig :: ConversationSubsystemConfig
     testConfig =
@@ -92,10 +92,10 @@ runRmClientTest shouldRemove uid cid =
       Bool ->
       InterpreterFor UserClientIndexStore r
     interpretUserClientIndexStoreMock removeFlag = interpret $ \case
-      ShouldRemoveClient _ _ -> pure removeFlag
-      -- Simulate PostgreSQL where brig already deleted the client row before
-      -- galley's asynchronous rmClient runs.
-      GetClients _ -> pure (Clients.fromList [])
+      ShouldRemoveClient u c -> do
+        trace <- get
+        pure (removeFlag && (u, c) `notElem` trace.deletedClients)
+      GetClients _ -> error "unexpected client listing during removal"
       DeleteClient u c ->
         modify (\t -> t {deletedClients = t.deletedClients <> [(u, c)]})
       CreateClient _ _ -> pure ()
@@ -110,8 +110,18 @@ runRmClientTest shouldRemove uid cid =
         pure ResultSet {resultSetResult = [], resultSetType = ResultSetComplete}
       GetRemoteConversationIds {} -> do
         modify (\t -> t {queriedConversations = True})
-        pure ResultSet {resultSetResult = [], resultSetType = ResultSetComplete}
+        let remoteConv = toRemoteUnsafe (Domain "remote.example") (Id (UUID.fromWords 2 0 0 0))
+        pure ResultSet {resultSetResult = [remoteConv], resultSetType = ResultSetComplete}
       _ -> error "unexpected ConversationStore call in ClientsSpec"
+
+    interpretBackendNotificationQueueMock ::
+      (Member (State RmClientTrace) r) =>
+      InterpreterFor BackendNotificationQueueAccess r
+    interpretBackendNotificationQueueMock = interpret $ \case
+      EnqueueNotification {} -> do
+        modify (\t -> t {remoteRemovals = t.remoteRemovals + 1})
+        pure (Right (error "queued action result is ignored"))
+      _ -> error "unexpected federation notification in ClientsSpec"
 
     interpretUnused :: forall e r. String -> InterpreterFor e r
     interpretUnused name = interpretH $ \_ ->
@@ -132,13 +142,14 @@ expectSuccess = \case
 spec :: Spec
 spec = do
   describe "rmClient" $ do
-    it "queries conversations and invokes DeleteClient when ShouldRemoveClient returns True even if GetClients is empty" $ do
+    it "queues a remote removal once when replaying a completed client removal" $ do
       let (trace, res) = runRmClientTest True uid1 cid1
       expectSuccess res
       trace
         `shouldBe` RmClientTrace
           { queriedConversations = True,
-            deletedClients = [(uid1, cid1)]
+            deletedClients = [(uid1, cid1)],
+            remoteRemovals = 1
           }
 
     it "short-circuits without querying conversations or invoking DeleteClient when ShouldRemoveClient returns False" $ do
@@ -147,7 +158,8 @@ spec = do
       trace
         `shouldBe` RmClientTrace
           { queriedConversations = False,
-            deletedClients = []
+            deletedClients = [],
+            remoteRemovals = 0
           }
 
   describe "migrationToPostgresqlUnsupported for galley and background-worker clients" $ do

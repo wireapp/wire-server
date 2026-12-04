@@ -1,1 +1,1 @@
-Use the shared PostgreSQL clients table for galley's user client index store when postgresMigration.clients is postgresql
+Support Galley's PostgreSQL client index on new installations when postgresMigration.clients is postgresql.

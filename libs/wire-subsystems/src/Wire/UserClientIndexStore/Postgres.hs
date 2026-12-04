@@ -17,30 +17,75 @@
 
 -- | PostgreSQL interpreter for 'UserClientIndexStore'.
 --
--- Reads directly from brig's shared @clients@ table (Index-Only Scan on
--- @clients_pkey@). Brig owns all mutations to @clients@, so 'CreateClient',
--- 'DeleteClient', and 'DeleteClients' are no-ops here; in particular, keeping
--- 'DeleteClients' a no-op is required because brig's bot/account deletion
--- notifies galley before looking up and deleting the user's clients and
--- prekeys.
+-- Galley keeps an index entry until it completes conversation cleanup for the
+-- client. Brig can delete its client record before that cleanup runs.
 module Wire.UserClientIndexStore.Postgres
   ( interpretUserClientIndexStoreToPostgres,
   )
 where
 
+import Data.Id (ClientId, UserId)
+import Data.Vector (Vector)
+import Data.Vector qualified as V
 import Galley.Types.Clients qualified as Clients
+import Hasql.Statement qualified as Hasql
+import Hasql.TH (resultlessStatement, singletonStatement, vectorStatement)
 import Imports
 import Polysemy (InterpreterFor, interpret)
-import Wire.ClientStore.Postgres (lookupClientIdsBulkPostgres)
-import Wire.Postgres (PGConstraints)
+import Wire.API.PostgresMarshall (dimapPG, lmapPG)
+import Wire.ClientStore.Postgres (groupClientIdsByUser)
+import Wire.Postgres (PGConstraints, runStatement)
 import Wire.UserClientIndexStore (UserClientIndexStore (..))
 
 interpretUserClientIndexStoreToPostgres ::
   (PGConstraints r) =>
   InterpreterFor UserClientIndexStore r
 interpretUserClientIndexStoreToPostgres = interpret $ \case
-  GetClients uids -> Clients.fromUserClients <$> lookupClientIdsBulkPostgres uids
-  CreateClient _ _ -> pure ()
-  DeleteClient _ _ -> pure ()
-  DeleteClients _ -> pure ()
-  ShouldRemoveClient _ _ -> pure True
+  GetClients [] -> pure mempty
+  GetClients uids -> do
+    rows <- runStatement uids selectClientsStatement
+    pure $ Clients.fromUserClients (groupClientIdsByUser uids (V.toList rows))
+  CreateClient uid cid -> runStatement (uid, cid) insertClientStatement
+  DeleteClient uid cid -> runStatement (uid, cid) deleteClientStatement
+  DeleteClients uid -> runStatement uid deleteClientsStatement
+  ShouldRemoveClient uid cid -> runStatement (uid, cid) clientExistsStatement
+
+selectClientsStatement :: Hasql.Statement [UserId] (Vector (UserId, ClientId))
+selectClientsStatement =
+  dimapPG @(Vector _)
+    [vectorStatement|SELECT user_id :: uuid, client_id :: text
+                     FROM user_client_index
+                     WHERE user_id = ANY ($1 :: uuid[])
+                     ORDER BY user_id, client_id
+                    |]
+
+insertClientStatement :: Hasql.Statement (UserId, ClientId) ()
+insertClientStatement =
+  lmapPG
+    [resultlessStatement|INSERT INTO user_client_index (user_id, client_id)
+                         VALUES ($1 :: uuid, $2 :: text)
+                         ON CONFLICT DO NOTHING
+                        |]
+
+deleteClientStatement :: Hasql.Statement (UserId, ClientId) ()
+deleteClientStatement =
+  lmapPG
+    [resultlessStatement|DELETE FROM user_client_index
+                         WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                        |]
+
+deleteClientsStatement :: Hasql.Statement UserId ()
+deleteClientsStatement =
+  lmapPG
+    [resultlessStatement|DELETE FROM user_client_index
+                         WHERE user_id = ($1 :: uuid)
+                        |]
+
+clientExistsStatement :: Hasql.Statement (UserId, ClientId) Bool
+clientExistsStatement =
+  lmapPG
+    [singletonStatement|SELECT EXISTS (
+                          SELECT 1 FROM user_client_index
+                          WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                        ) :: bool
+                       |]
