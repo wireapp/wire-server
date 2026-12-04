@@ -39,13 +39,14 @@ import UnliftIO.Async qualified as Async
 import Wire.API.Jobs
 import Wire.AdminlessJobsWorker (runAdminlessDeletionJob, runAdminlessReminderJob, runAdminlessSetupJob)
 import Wire.BackgroundWorker.Env (AppT, Env (..), runAppT)
-import Wire.BackgroundWorker.Options (JobConfig (..), JobJitter (..), MeetingsCleanupConfig (..))
+import Wire.BackgroundWorker.Options (JobConfig (..), JobJitter (..), MeetingsCleanupConfig (..), NotificationsCleanupConfig (..))
 import Wire.BackgroundWorker.Util
 import Wire.ExternalAccess.External
 import Wire.JobSubsystem (arbiterSchemaName)
 import Wire.JobSubsystem.ArbiterAdapter
 import Wire.JobSubsystem.Migrations (runJobMigrations)
 import Wire.MeetingsCleanupWorker
+import Wire.NotificationsCleanupWorker (runCleanupExpiredNotifications)
 
 -- | Runtime settings shared by every job runner in a process.
 --
@@ -74,8 +75,8 @@ data JobRunnerConfig registry = JobRunnerConfig
     jobRunnerSettings :: JobWorkerSettings
   }
 
-startWorker :: JobConfig -> MeetingsCleanupConfig -> AppT IO CleanupAction
-startWorker scheduledConfig meetingsCleanupConfig = do
+startWorker :: JobConfig -> MeetingsCleanupConfig -> NotificationsCleanupConfig -> AppT IO CleanupAction
+startWorker scheduledConfig meetingsCleanupConfig notificationsCleanupConfig = do
   env <- ask
   extEnv <- liftIO $ initExtEnv True
   let cleanupConfig =
@@ -107,7 +108,7 @@ startWorker scheduledConfig meetingsCleanupConfig = do
           } ::
           JobRunnerConfig JobRegistry
   liftIO $ runJobMigrations env.arbiterConnStr arbiterSchemaName
-  liftIO $ runJobRunner env extEnv workersConfig cleanupConfig
+  liftIO $ runJobRunner env extEnv workersConfig cleanupConfig notificationsCleanupConfig
 
 jobDuration :: Duration -> NominalDiffTime
 jobDuration = realToFrac . duration
@@ -121,8 +122,8 @@ toJobJitter = \case
 -- | Start the worker pools for the job queues.
 --
 -- Each domain queue has its own Arbiter table and worker pool. The meetings
--- pool owns the recurring cleanup cron job, while the conversations pool owns
--- the adminless one-off jobs. Both pools are supervised by Arbiter's
+-- and notifications pools own the recurring cleanup cron jobs, while the
+-- conversations pool owns the adminless one-off jobs. All pools are supervised by Arbiter's
 -- multi-pool runner, so they share the process lifecycle without sharing a
 -- payload type or queue.
 runJobRunner ::
@@ -130,12 +131,14 @@ runJobRunner ::
   ExtEnv ->
   JobRunnerConfig JobRegistry ->
   CleanupConfig ->
+  NotificationsCleanupConfig ->
   IO (IO ())
-runJobRunner env extEnv runnerConfig cleanupConfig = do
+runJobRunner env extEnv runnerConfig cleanupConfig notificationsCleanupConfig = do
   Log.info runnerConfig.jobRunnerLogger $
     Log.msg (Log.val "Starting job worker")
-      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName])
+      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName, notificationsQueueName])
       . Log.field "schedule" (show runnerConfig.jobRunnerSchedule)
+      . Log.field "notifications_cleanup_schedule" (show notificationsCleanupConfig.schedule)
 
   let arbiterEnv = mkNewWireArbiterEnv runnerConfig.jobRunnerSchemaName env.hasqlPool
       meetingsWorkerHandler _conn job = liftIO $ do
@@ -145,6 +148,14 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
             . Log.field "payload_type" (meetingsJobPayloadTypeName job.payload)
         case job.payload of
           MeetingsCleanup _ -> runAppT env $ runCleanupOldMeetings cleanupConfig
+
+      notificationsWorkerHandler _conn job = liftIO $ do
+        Log.info runnerConfig.jobRunnerLogger $
+          Log.msg (Log.val "Running job")
+            . Log.field "queue_name" notificationsQueueName
+            . Log.field "payload_type" (notificationsJobPayloadTypeName job.payload)
+        case job.payload of
+          NotificationsCleanup _ -> runAppT env $ runCleanupExpiredNotifications notificationsCleanupConfig.batchSize
 
       conversationsWorkerHandler _conn job = liftIO $ do
         Log.info runnerConfig.jobRunnerLogger $
@@ -156,17 +167,19 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           AdminlessDeletion payload -> runAppT env $ runAdminlessDeletionJob extEnv (mapJobPayload (const payload) job)
           AdminlessReminder payload -> runAppT env $ runAdminlessReminderJob extEnv (mapJobPayload (const payload) job)
 
-  cronJob <- case ArbiterWorkerCron.cronJob
-    "meetings-cleanup"
-    (serializeCronSchedule runnerConfig.jobRunnerSchedule)
-    ArbiterWorkerCron.SkipOverlap
-    ( \_ scheduledFor ->
-        (ArbiterCore.defaultGroupedJob "meetings-cleanup" (MeetingsCleanup MeetingsCleanupJob))
-          & ArbiterCore.setNotVisibleUntil (Just scheduledFor)
-          & ArbiterCore.setMaxAttempts (Just 3)
-    ) of
-    Left err -> throwIO . userError $ "Invalid cron schedule for meetings-cleanup: " <> err
-    Right job -> pure job
+  cronJob <- periodicJob "meetings-cleanup" runnerConfig.jobRunnerSchedule (MeetingsCleanup MeetingsCleanupJob)
+  notificationsCronJob <- periodicJob "notifications-cleanup" notificationsCleanupConfig.schedule (NotificationsCleanup NotificationsCleanupJob)
+
+  notificationsWorkerConfig <-
+    ( ArbiterWorker.transactionalWorkerConfig
+        runnerConfig.jobRunnerSettings.jobWorkerThreads
+        notificationsWorkerHandler ::
+        IO
+          ( ArbiterWorker.WorkerConfig
+              (WireArbiter JobRegistry)
+              NotificationsJobPayload
+          )
+    )
 
   meetingsWorkerConfig <-
     ( ArbiterWorker.transactionalWorkerConfig
@@ -200,9 +213,16 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
           conversationsWorkerConfig
+      notificationsWorkerConfig' =
+        applyExplicitDefaults
+          runnerConfig.jobRunnerSettings
+          notificationsWorkerConfig
+            { ArbiterWorkerConfig.cronJobs = [notificationsCronJob]
+            }
       workerPools =
         [ ArbiterWorker.namedWorkerPool meetingsWorkerConfig',
-          ArbiterWorker.namedWorkerPool conversationsWorkerConfig'
+          ArbiterWorker.namedWorkerPool conversationsWorkerConfig',
+          ArbiterWorker.namedWorkerPool notificationsWorkerConfig'
         ]
 
   workerAsync <-
@@ -214,9 +234,28 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
     runWireArbiter arbiterEnv $ ArbiterWorker.shutdownPools workerPools
     Async.cancel workerAsync
 
+-- | A recurring job: one run per schedule tick, skipped while the previous run
+-- is still in flight, retried at most three times.
+periodicJob :: Text -> CronSchedule -> payload -> IO (ArbiterWorkerCron.CronJob payload)
+periodicJob name schedule payload =
+  either (\err -> throwIO . userError $ "Invalid cron schedule for " <> T.unpack name <> ": " <> err) pure $
+    ArbiterWorkerCron.cronJob
+      name
+      (serializeCronSchedule schedule)
+      ArbiterWorkerCron.SkipOverlap
+      ( \_ scheduledFor ->
+          ArbiterCore.defaultGroupedJob name payload
+            & ArbiterCore.setNotVisibleUntil (Just scheduledFor)
+            & ArbiterCore.setMaxAttempts (Just 3)
+      )
+
 meetingsJobPayloadTypeName :: MeetingsJobPayload -> Text
 meetingsJobPayloadTypeName = \case
   MeetingsCleanup _ -> "meetings_cleanup"
+
+notificationsJobPayloadTypeName :: NotificationsJobPayload -> Text
+notificationsJobPayloadTypeName = \case
+  NotificationsCleanup _ -> "notifications_cleanup"
 
 conversationsJobPayloadTypeName :: ConversationsJobPayload -> Text
 conversationsJobPayloadTypeName = \case

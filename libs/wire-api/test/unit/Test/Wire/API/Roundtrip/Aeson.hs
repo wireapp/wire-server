@@ -167,6 +167,8 @@ tests =
       testRoundTrip @Conversation.Typing.TypingStatus,
       testRoundTrip @CustomBackend.CustomBackend,
       testRoundTrip @Jobs.MeetingsCleanupJob,
+      testRoundTrip @Jobs.NotificationsCleanupJob,
+      testRoundTrip @Jobs.NotificationsJobPayload,
       testRoundTripWithSwagger @Jobs.AdminlessDeletionJob,
       testRoundTripWithSwagger @Jobs.AdminlessReminderJob,
       testRoundTripWithSwagger @Jobs.AdminlessSetupJob,

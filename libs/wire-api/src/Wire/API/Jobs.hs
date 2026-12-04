@@ -50,6 +50,24 @@ type ConversationsQueueName = "conversations"
 conversationsQueueName :: Text
 conversationsQueueName = Text.pack $ symbolVal (Proxy @ConversationsQueueName)
 
+-- | The queue/table for jobs that operate on user notifications.
+type NotificationsQueueName = "notifications"
+
+notificationsQueueName :: Text
+notificationsQueueName = Text.pack $ symbolVal (Proxy @NotificationsQueueName)
+
+-- | Empty payload: the TTL cleanup deletes every row whose @expires_at@ lies
+-- in the past, so the schedule itself carries all execution context.
+data NotificationsCleanupJob = NotificationsCleanupJob
+  deriving stock (Eq, Generic, Show)
+  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema NotificationsCleanupJob)
+
+instance ToSchema NotificationsCleanupJob where
+  schema = object $ pure NotificationsCleanupJob
+
+instance Arbitrary NotificationsCleanupJob where
+  arbitrary = pure NotificationsCleanupJob
+
 -- | Empty payload because the schedule itself carries all execution context.
 data MeetingsCleanupJob = MeetingsCleanupJob
   deriving stock (Eq, Generic, Show)
@@ -247,8 +265,50 @@ deriving via (Schema ConversationsJobPayload) instance S.ToSchema ConversationsJ
 instance Arbitrary ConversationsJobPayload where
   arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary]
 
+-- | Payload persisted in the notifications queue. Keep the type tag and
+-- nested data shape stable when changing job payloads.
+data NotificationsJobPayload
+  = NotificationsCleanup NotificationsCleanupJob
+  deriving stock (Eq, Generic, Show)
+
+data NotificationsJobPayloadTag
+  = NotificationsCleanupTag
+  deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
+  deriving (Arbitrary) via GenericUniform NotificationsJobPayloadTag
+
+instance ToSchema NotificationsJobPayloadTag where
+  schema =
+    enum @Text $
+      element "notifications_cleanup" NotificationsCleanupTag
+
+makePrisms ''NotificationsJobPayload
+
+notificationsJobPayloadObjectSchema :: ObjectSchema SwaggerDoc NotificationsJobPayload
+notificationsJobPayloadObjectSchema = taggedJobPayloadObjectSchema toTag toSchema
+  where
+    toTag :: NotificationsJobPayload -> NotificationsJobPayloadTag
+    toTag = \case
+      NotificationsCleanup {} -> NotificationsCleanupTag
+
+    toSchema :: NotificationsJobPayloadTag -> ObjectSchema SwaggerDoc NotificationsJobPayload
+    toSchema = \case
+      NotificationsCleanupTag -> tag _NotificationsCleanup (field "data" schema)
+
+instance ToSchema NotificationsJobPayload where
+  schema = object notificationsJobPayloadObjectSchema
+
+deriving via (Schema NotificationsJobPayload) instance FromJSON NotificationsJobPayload
+
+deriving via (Schema NotificationsJobPayload) instance ToJSON NotificationsJobPayload
+
+deriving via (Schema NotificationsJobPayload) instance S.ToSchema NotificationsJobPayload
+
+instance Arbitrary NotificationsJobPayload where
+  arbitrary = NotificationsCleanup <$> arbitrary
+
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =
   '[ Queue MeetingsQueueName MeetingsJobPayload,
-     Queue ConversationsQueueName ConversationsJobPayload
+     Queue ConversationsQueueName ConversationsJobPayload,
+     Queue NotificationsQueueName NotificationsJobPayload
    ]

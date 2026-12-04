@@ -119,6 +119,10 @@ data:
       reaperInterval: {{ .jobs.reaperInterval }}
       reaperTimeout: {{ .jobs.reaperTimeout }}
       workerStaleThreshold: {{ .jobs.workerStaleThreshold }}
+    {{- with .notificationsCleanup }}
+    notificationsCleanup:
+{{ toYaml . | indent 6 }}
+    {{- end }}
     {{- with .meetingsCleanup }}
     meetingsCleanup:
 {{ toYaml . | indent 6 }}
