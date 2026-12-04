@@ -109,7 +109,8 @@ mkGlobalEnv cfgFile = do
             (intConfig.federationV0.originDomain, intConfig.federationV0.beServiceMap),
             (intConfig.federationV1.originDomain, intConfig.federationV1.beServiceMap),
             (intConfig.federationV2.originDomain, intConfig.federationV2.beServiceMap),
-            (intConfig.federationV3.originDomain, intConfig.federationV3.beServiceMap)
+            (intConfig.federationV3.originDomain, intConfig.federationV3.beServiceMap),
+            (intConfig.federationV4.originDomain, intConfig.federationV4.beServiceMap)
           ]
             <> [(berDomain resource, resourceServiceMap resource) | resource <- resources]
   tempDir <- Codensity $ withSystemTempDirectory "test"
@@ -132,6 +133,7 @@ mkGlobalEnv cfgFile = do
         gFederationV1Domain = intConfig.federationV1.originDomain,
         gFederationV2Domain = intConfig.federationV2.originDomain,
         gFederationV3Domain = intConfig.federationV3.originDomain,
+        gFederationV4Domain = intConfig.federationV4.originDomain,
         gDynamicDomains = (.domain) <$> Map.elems intConfig.dynamicBackends,
         gDefaultAPIVersion = 20,
         gServicesCwdBase = devEnvProjectRoot <&> (</> "services"),
@@ -141,6 +143,7 @@ mkGlobalEnv cfgFile = do
         gRabbitMQConfigV1 = intConfig.rabbitmqV1,
         gRabbitMQConfigV2 = intConfig.rabbitmqV2,
         gRabbitMQConfigV3 = intConfig.rabbitmqV3,
+        gRabbitMQConfigV4 = intConfig.rabbitmqV4,
         gTempDir = tempDir,
         gTimeOutSeconds = timeOutSeconds,
         gDNSMockServerConfig = intConfig.dnsMockServer,
@@ -187,6 +190,7 @@ mkEnv currentTestName ge = do
           federationV1Domain = gFederationV1Domain ge,
           federationV2Domain = gFederationV2Domain ge,
           federationV3Domain = gFederationV3Domain ge,
+          federationV4Domain = gFederationV4Domain ge,
           dynamicDomains = gDynamicDomains ge,
           defaultAPIVersion = gDefaultAPIVersion ge,
           -- hardcode API versions for federated domains because they don't have
@@ -197,7 +201,8 @@ mkEnv currentTestName ge = do
               [ (gFederationV0Domain ge, 4),
                 (gFederationV1Domain ge, 5),
                 (gFederationV2Domain ge, 8),
-                (gFederationV3Domain ge, 8)
+                (gFederationV3Domain ge, 8),
+                (gFederationV4Domain ge, 18)
               ],
           manager = manager,
           servicesCwdBase = gServicesCwdBase ge,

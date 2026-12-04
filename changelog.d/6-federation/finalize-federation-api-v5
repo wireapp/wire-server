@@ -1,0 +1,3 @@
+Federation API V5 is finalized and enabled by default; V6 is the new
+development version (disabled by default). Added a pinned V4 (wire-server
+release `5.36.0`) federation backend for local and CI compatibility tests.

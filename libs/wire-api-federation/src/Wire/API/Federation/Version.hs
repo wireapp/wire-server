@@ -26,6 +26,7 @@ module Wire.API.Federation.Version
     V3Sym0,
     V4Sym0,
     V5Sym0,
+    V6Sym0,
     intToVersion,
     versionInt,
     versionText,
@@ -69,7 +70,7 @@ import Servant.API (ToHttpApiData (..))
 import Wire.API.MLS.Group.Serialisation
 import Wire.API.VersionInfo qualified as API
 
-data Version = V0 | V1 | V2 | V3 | V4 | V5
+data Version = V0 | V1 | V2 | V3 | V4 | V5 | V6
   deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
   deriving (FromJSON, ToJSON) via (Schema Version)
 
@@ -84,6 +85,7 @@ versionInt V2 = 2
 versionInt V3 = 3
 versionInt V4 = 4
 versionInt V5 = 5
+versionInt V6 = 6
 
 versionText :: Version -> Text
 versionText = ("v" <>) . Text.pack . show . versionInt
@@ -102,14 +104,15 @@ instance ToSchema Version where
         element 2 V2,
         element 3 V3,
         element 4 V4,
-        element 5 V5
+        element 5 V5,
+        element 6 V6
       ]
 
 supportedVersions :: Set Version
 supportedVersions = Set.fromList [minBound .. maxBound]
 
 developmentVersions :: Set Version
-developmentVersions = Set.singleton V5
+developmentVersions = Set.singleton V6
 
 data FederationVersionExp
   = FederationVersionExpConst Version

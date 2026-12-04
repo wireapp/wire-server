@@ -13,13 +13,13 @@ import Wire.API.VersionInfo qualified as API
 
 spec :: Spec
 spec = describe "Federation API versions" $ do
-  it "uses v5 as the development version" $ do
-    developmentVersions `shouldBe` Set.fromList [V5]
-    expandVersionExp FederationVersionExpDevelopment `shouldBe` Set.fromList [V5]
+  it "uses v6 as the development version" $ do
+    developmentVersions `shouldBe` Set.fromList [V6]
+    expandVersionExp FederationVersionExpDevelopment `shouldBe` Set.fromList [V6]
 
   it "does not advertise disabled versions" $ do
     (versionInfoFor (supportedVersions Set.\\ developmentVersions)).vinfoSupported
-      `shouldBe` [0, 1, 2, 3, 4]
+      `shouldBe` [0, 1, 2, 3, 4, 5]
 
   it "decodes version information with filtered legacy versions" $ do
     let info = versionInfoFor (Set.fromList [V0, V1, V2, V3, V4])
@@ -38,11 +38,11 @@ spec = describe "Federation API versions" $ do
     expandVersionExp (FederationVersionExpConst V4) `shouldBe` Set.fromList [V4]
 
   it "allows an enabled development version" $ do
-    responseStatus <$> runMiddleware Set.empty (requestFor 5)
+    responseStatus <$> runMiddleware Set.empty (requestFor 6)
       `shouldReturn` HTTP.status200
 
   it "rejects a disabled development version" $ do
-    responseStatus <$> runMiddleware developmentVersions (requestFor 5)
+    responseStatus <$> runMiddleware developmentVersions (requestFor 6)
       `shouldReturn` HTTP.status404
 
   it "rejects an unsupported version" $ do

@@ -23,5 +23,6 @@ create_vhost federation-v0
 create_vhost federation-v1
 create_vhost federation-v2
 create_vhost federation-v3
+create_vhost federation-v4
 
 echo 'RabbitMQ resources created successfully!'
