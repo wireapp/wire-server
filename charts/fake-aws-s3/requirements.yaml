@@ -1,4 +1,0 @@
-dependencies:
-- name: minio
-  version: 5.0.13
-  repository: https://charts.min.io/
