@@ -28,13 +28,6 @@ mockEnrolBody =
       "password" .= defPassword
     ]
 
-mockActivateBody :: Value
-mockActivateBody =
-  object
-    [ "code" .= ("014921" :: String),
-      "client_time" .= ("2026-02-03T11:18:44.903Z" :: String)
-    ]
-
 mockRenameBody :: Value
 mockRenameBody = object ["name" .= ("private phone" :: String)]
 
