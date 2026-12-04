@@ -82,6 +82,13 @@ testMeetingCreate = do
   roles <- meeting %. "conversation" %. "access_role" & asList >>= traverse asString
   roles `shouldMatchSet` ["team_member", "non_team_member", "guest", "service"]
 
+  -- Meeting conversations never get Cells (Wire Drive), neither in the
+  -- create response nor in the stored conversation.
+  meeting %. "conversation" %. "cells_state" `shouldMatch` "disabled"
+  convQid <- meeting %. "conversation" %. "qualified_id"
+  conv <- getConversation owner convQid >>= getJSON 200
+  conv %. "cells_state" `shouldMatch` "disabled"
+
   -- Verify fetching the meeting
   (meetingId, domain) <- getMeetingIdAndDomain meeting
   r2 <- getMeeting owner domain meetingId
