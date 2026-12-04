@@ -2595,7 +2595,7 @@ specSCIMManaged = do
 
       do
         displayName <- Name <$> randomAlphaNum
-        let uupd = UserUpdate (Just displayName) Nothing Nothing Nothing Nothing
+        let uupd = UserUpdate (Just displayName) Nothing Nothing Nothing Nothing Nothing
         call $
           updateProfileBrig brig uid uupd !!! do
             statusCode === const 403

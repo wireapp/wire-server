@@ -1936,7 +1936,9 @@ CREATE TABLE public.wire_user (
     text_status text,
     rich_info jsonb,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    virtual_background_key text,
+    virtual_background_size integer
 );
 
 

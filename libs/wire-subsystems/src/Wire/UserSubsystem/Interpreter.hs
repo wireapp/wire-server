@@ -920,7 +920,18 @@ updateUserProfileImpl (tUnqualified -> uid) mconn updateOrigin update = do
     updateUser uid (storedUserUpdate update)
   let interestingToUpdateIndex = isJust update.name || isJust update.accentId
   when interestingToUpdateIndex $ syncUserIndex uid
-  generateUserEvent uid mconn (mkProfileUpdateEvent uid update)
+  -- The virtual background is private to the user, so it is never part of the
+  -- event sent to contacts: it gets a separate event which is only delivered
+  -- to the user's own clients. When it is the only change, the contacts event
+  -- would be empty, so it is skipped.
+  let profileEvent = mkProfileUpdateEvent uid update
+      onlyVirtualBackground =
+        isJust update.virtualBackground
+          && profileEvent == UserUpdated (emptyUserUpdatedData uid)
+  unless onlyVirtualBackground $
+    generateUserEvent uid mconn profileEvent
+  for_ update.virtualBackground $
+    generateUserEvent uid mconn . mkVirtualBackgroundUpdateEvent uid
   where
     guardMlsSupport user = for_ update.supportedProtocols $ \protocols -> do
       let currentProtocols = fromMaybe mempty user.supportedProtocols
@@ -935,11 +946,14 @@ storedUserUpdate update =
       textStatus = update.textStatus,
       pict = update.pict,
       assets = update.assets,
+      virtualBackground = update.virtualBackground,
       accentId = update.accentId,
       locale = update.locale,
       supportedProtocols = update.supportedProtocols
     }
 
+-- | Event sent to contacts. It must never carry private fields such as the
+-- virtual background, see 'mkVirtualBackgroundUpdateEvent'.
 mkProfileUpdateEvent :: UserId -> UserProfileUpdate -> UserEvent
 mkProfileUpdateEvent uid update =
   UserUpdated $
@@ -952,6 +966,11 @@ mkProfileUpdateEvent uid update =
         eupLocale = update.locale,
         eupSupportedProtocols = update.supportedProtocols
       }
+
+-- | Self-only event (see 'Brig.IO.Intra.dispatchNotifications').
+mkVirtualBackgroundUpdateEvent :: UserId -> Maybe Asset -> UserEvent
+mkVirtualBackgroundUpdateEvent uid virtualBackground =
+  UserUpdated $ (emptyUserUpdatedData uid) {eupVirtualBackground = Just virtualBackground}
 
 mkProfileUpdateHandleEvent :: UserId -> Handle -> UserEvent
 mkProfileUpdateHandleEvent uid handle =

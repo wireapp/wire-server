@@ -49,6 +49,7 @@ data StoredUser = StoredUser
     ssoId :: Maybe UserSSOId,
     accentId :: ColourId,
     assets :: Maybe [Asset],
+    virtualBackground :: Maybe Asset,
     activated :: Bool,
     status :: Maybe AccountStatus,
     expires :: Maybe UTCTimeMillis,
@@ -92,6 +93,9 @@ setStoredUserPict newPict user = user {pict = Just newPict}
 setStoredUserAssets :: [Asset] -> StoredUser -> StoredUser
 setStoredUserAssets newAssets user = user {assets = Just newAssets}
 
+setStoredUserVirtualBackground :: Maybe Asset -> StoredUser -> StoredUser
+setStoredUserVirtualBackground newVirtualBackground user = user {virtualBackground = newVirtualBackground}
+
 setStoredUserAccentId :: ColourId -> StoredUser -> StoredUser
 setStoredUserAccentId newAccentId user = user {accentId = newAccentId}
 
@@ -122,6 +126,7 @@ mkUserFromStored domain defaultLocale storedUser =
           userTextStatus = storedUser.textStatus,
           userPict = (fromMaybe noPict storedUser.pict),
           userAssets = (fromMaybe [] storedUser.assets),
+          userVirtualBackground = storedUser.virtualBackground,
           userAccentId = storedUser.accentId,
           userStatus = fromMaybe Active storedUser.status,
           userLocale = loc,
@@ -259,6 +264,7 @@ newStoredUserToStoredUser new =
       ssoId = new.ssoId,
       accentId = new.accentId,
       assets = Just new.assets,
+      virtualBackground = Nothing,
       activated = new.activated,
       status = Just new.status,
       expires = new.expires,
@@ -286,6 +292,7 @@ newStoredUserToUser (Qualified new domain) mbHandle =
       userTextStatus = new.textStatus,
       userPict = new.pict,
       userAssets = new.assets,
+      userVirtualBackground = Nothing,
       userAccentId = new.accentId,
       userStatus = new.status,
       userLocale = Locale new.language new.country,

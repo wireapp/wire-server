@@ -513,6 +513,13 @@ putSelf caller body = do
           "picture" .= body.picture
         ]
 
+-- | Set (@Just asset@) or remove (@Nothing@, sent as @null@) the virtual
+-- background with @PUT /self@.
+putSelfVirtualBackground :: (HasCallStack, MakesValue caller) => caller -> Maybe Value -> App Response
+putSelfVirtualBackground caller virtualBackground = do
+  req <- baseRequest caller Brig Versioned "/self"
+  submit "PUT" $ req & addJSONObject ["virtual_background" .= virtualBackground]
+
 -- | https://staging-nginz-https.zinfra.io/v6/api/swagger-ui/#/default/put_self_locale
 putSelfLocale :: (HasCallStack, MakesValue caller) => caller -> String -> App Response
 putSelfLocale caller locale = do

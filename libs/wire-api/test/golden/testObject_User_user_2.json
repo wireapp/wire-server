@@ -36,5 +36,10 @@
     "status": "deleted",
     "supported_protocols": [],
     "text_status": "text status",
-    "type": "bot"
+    "type": "bot",
+    "virtual_background": {
+        "key": "3-1-5cd81cc4-c643-4e9c-849c-c596a88c27fd",
+        "size": "complete",
+        "type": "image"
+    }
 }

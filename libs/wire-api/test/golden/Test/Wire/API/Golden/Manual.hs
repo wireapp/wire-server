@@ -402,7 +402,9 @@ tests =
             (testObject_UserEvent_16, "testObject_UserEvent_16.json"),
             (testObject_UserEvent_17, "testObject_UserEvent_17.json"),
             (testObject_UserEvent_18, "testObject_UserEvent_18.json"),
-            (testObject_UserEvent_19, "testObject_UserEvent_19.json")
+            (testObject_UserEvent_19, "testObject_UserEvent_19.json"),
+            (testObject_UserEvent_20, "testObject_UserEvent_20.json"),
+            (testObject_UserEvent_21, "testObject_UserEvent_21.json")
           ],
       testGroup "MLSPublicKeys" $
         testObjects

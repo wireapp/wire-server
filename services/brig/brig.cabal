@@ -182,6 +182,7 @@ library
     Brig.Schema.V92_AddUserType
     Brig.Schema.V93_AddScimPendingUserEmail
     Brig.Schema.V94_ReduceUserGCGracePeriod
+    Brig.Schema.V95_AddVirtualBackground
     Brig.Team.API
     Brig.Team.Template
     Brig.Template

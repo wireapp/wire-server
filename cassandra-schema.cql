@@ -1073,6 +1073,7 @@ CREATE TABLE brig_test.user (
     team uuid,
     text_status text,
     user_type int,
+    virtual_background frozen<asset>,
     write_time_bumper int,
     accent list<float>,
     assets list<frozen<asset>>,
