@@ -352,7 +352,7 @@ testFederatedChannel = do
 -- if the federation queue gets stuck, the second test run will fail
 -- therefore this test verifies that a notification that cannot be parsed by the remote
 -- backend does not block the queue
-testWithOldBackendVersion :: (HasCallStack) => FedDomain 1 -> App ()
+testWithOldBackendVersion :: (HasCallStack) => FedDomain 3 -> App ()
 testWithOldBackendVersion fedDomain = replicateM_ 2 do
   let cs = Ciphersuite "0x0001"
   (bärbel, tid, _) <- createTeam OwnDomain 2
@@ -372,7 +372,8 @@ testWithOldBackendVersion fedDomain = replicateM_ 2 do
   void $ createAddCommit bärbelClient convId [horst] >>= sendAndConsumeCommitBundle
 
   -- this will trigger a notification that the old backend cannot parse
-  updateChannelAddPermission bärbel conv "admins" >>= assertSuccess
+  -- (the history update action was introduced after fed-v3's release)
+  updateHistory bärbel conv (object ["depth" .= "infinite"]) >>= assertSuccess
 
 testAddPermissionAdminExternalPartner :: (HasCallStack) => App ()
 testAddPermissionAdminExternalPartner = do
