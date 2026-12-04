@@ -35,6 +35,7 @@ import Wire.API.Team.FeatureFlags
 import Wire.BackgroundWorker.Env hiding (federatorInternal)
 import Wire.BackgroundWorker.Env qualified as E
 import Wire.BackgroundWorker.Options
+import Wire.MLSCommitLockStore.CassandraAndPostgres (newCommitLockSlots)
 import Wire.PostgresMigrationOpts
 import Wire.RateLimit.Interpreter (RateLimitConfig (..), TokenBucketConfig (..), newRateLimitEnv)
 
@@ -110,6 +111,7 @@ testEnv = do
             listClientsUsingBrig = False
           }
   passwordHashingRateLimitEnv <- newRateLimitEnv defTestRateLimitConfig
+  mlsCommitLockGuard <- newCommitLockSlots 1
   pure Env {..}
 
 defTestRateLimitConfig :: RateLimitConfig

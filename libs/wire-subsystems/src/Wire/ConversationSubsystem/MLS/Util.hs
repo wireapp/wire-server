@@ -132,8 +132,8 @@ withCommitLock ::
 withCommitLock lConvOrSubId gid epoch =
   Codensity $ \k ->
     bracket
-      ( acquireCommitLock gid epoch ttl >>= \lockAcquired ->
-          when (lockAcquired == NotAcquired) $ do
+      ( acquireCommitLock gid epoch ttl >>= \case
+          Nothing -> do
             logStaleCommitLock
               "commit-lock-not-acquired"
               lConvOrSubId
@@ -141,9 +141,10 @@ withCommitLock lConvOrSubId gid epoch =
               epoch
               Nothing
             throw ConversationSubsystemErrorMLSStaleMessage
+          Just tok -> pure tok
       )
-      ( const $ do
-          releaseCommitLock gid epoch
+      ( \tok ->
+          releaseCommitLock tok
             `onException` (logCommitLockFailure "release" lConvOrSubId gid epoch)
       )
       ( const $

@@ -36,7 +36,15 @@
 
 module Wire.MigrationLock where
 
+import Control.Concurrent.Async qualified as Async
+import Control.Exception (onException, throwIO)
+import Control.Monad.Except (catchError)
+import Crypto.Hash (SHA256 (..), hashWith)
 import Data.Bits
+import Data.ByteArray qualified as BA
+import Data.ByteString qualified as BS
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as LBS
 import Data.Hashable (hash)
 import Data.Id
 import Data.UUID qualified as UUID
@@ -60,6 +68,7 @@ import Polysemy.Time.Data.TimeUnit
 import Polysemy.TinyLog (TinyLog)
 import Polysemy.TinyLog qualified as TinyLog
 import System.Logger.Message qualified as Log
+import System.Timeout qualified
 import Wire.API.Error
 import Wire.API.PostgresMarshall
 import Wire.Error
@@ -175,6 +184,108 @@ withMigrationLocks lockType maxWait lockables action = do
             [resultlessStatement|SELECT (1 :: int)
                                  FROM (SELECT pg_advisory_unlock_shared(lockId)
                                        FROM (SELECT UNNEST($1 :: bigint[]) as lockId) AS t) AS t2|]
+
+-- | Handle to the thread whose pooled connection holds an acquired lock.
+data MigrationLockToken = MigrationLockToken
+  { actionCompleted :: MVar (),
+    lockThread :: Async.Async (Either Hasql.UsageError ())
+  }
+
+-- | Thrown inside the lock-holding session when unlocking fails, so that the
+-- pool destroys the connection (and with it the lock) instead of reusing it.
+data MigrationLockReleaseFailed = MigrationLockReleaseFailed
+  deriving (Show)
+
+instance Exception MigrationLockReleaseFailed
+
+-- | Non-blocking acquire of a session-scoped advisory lock on a connection
+-- from the given (main) pool. Returns @Right Nothing@ if the key is already
+-- locked; the connection is then returned to the pool without holding any lock.
+tryAcquireMigrationLock :: HasqlPoolExt.Pool -> Int64 -> IO (Either Hasql.UsageError (Maybe MigrationLockToken))
+tryAcquireMigrationLock lockPool key = do
+  lockAcquired <- newEmptyTMVarIO
+  actionCompleted <- newEmptyMVar
+  let holdLock = do
+        ok <- Session.statement key tryAcquireLock
+        liftIO . atomically $ putTMVar lockAcquired ok
+        when ok $ do
+          liftIO $ takeMVar actionCompleted
+          released <- Session.statement key releaseLock `catchError` const (pure False)
+          unless released . liftIO $ throwIO MigrationLockReleaseFailed
+  lockThread <- Async.async $ useObserved lockPool holdLock
+  -- Wait until the lock is taken (or not), or the thread ended without
+  -- getting that far (pool or connection error). If we are interrupted while
+  -- waiting, cancelling the thread interrupts its session, which makes the
+  -- pool destroy the connection and thereby drop any lock it took.
+  outcome <-
+    atomically
+      ( (Right <$> readTMVar lockAcquired)
+          <|> (Left <$> Async.waitCatchSTM lockThread)
+      )
+      `onException` Async.cancel lockThread
+  case outcome of
+    Right True -> pure . Right . Just $ MigrationLockToken {actionCompleted, lockThread}
+    Right False -> pure (Right Nothing)
+    Left (Right (Left e)) -> pure (Left e)
+    Left (Right (Right ())) -> pure (Right Nothing)
+    Left (Left e) -> throwIO e
+
+-- | Release a lock acquired with 'tryAcquireMigrationLock'. Signals the
+-- holding session to unlock and gives it ~1s to finish cleanly; otherwise it
+-- is cancelled, which makes the pool destroy its connection and thereby drop
+-- the lock.
+releaseMigrationLock ::
+  forall x r.
+  ( Member (Embed IO) r,
+    Member TinyLog r,
+    MigrationLockable x
+  ) =>
+  x ->
+  MigrationLockToken ->
+  Sem r ()
+releaseMigrationLock lockable token = do
+  let logError :: String -> Sem r ()
+      logError errorStr =
+        TinyLog.warn $
+          Log.msg (Log.val "Failed to cleanly unlock the migration lock; its connection was discarded")
+            . Log.field ("scope_" <> lockScope @x) (toText lockable)
+            . Log.field "error" errorStr
+  res <- embed $ do
+    void $ tryPutMVar token.actionCompleted ()
+    r <- System.Timeout.timeout 1_000_000 (Async.waitCatch token.lockThread)
+    when (isNothing r) $ Async.cancel token.lockThread
+    pure r
+  case res of
+    Nothing -> logError "timed out waiting for unlock"
+    Just (Left e) -> logError (displayException e)
+    Just (Right (Left e)) -> logError (show e)
+    Just (Right (Right ())) -> pure ()
+
+tryAcquireLock :: Hasql.Statement Int64 Bool
+tryAcquireLock =
+  [singletonStatement|SELECT (pg_try_advisory_lock($1 :: bigint) :: bool)|]
+
+releaseLock :: Hasql.Statement Int64 Bool
+releaseLock =
+  [singletonStatement|SELECT (pg_advisory_unlock($1 :: bigint) :: bool)|]
+
+-- | Advisory-lock key derived from both 'lockScope' and 'lockKey', so equal
+-- 'lockKey's of different scopes map to different locks. Uses SHA-256 (via
+-- 'stableHash64') rather than 'hash', so the key is the same on all pods
+-- regardless of the @hashable@ version they were built with.
+scopedLockKey :: forall x. (MigrationLockable x) => x -> Int64
+scopedLockKey x =
+  stableHash64 $
+    lockScope @x
+      <> "\0"
+      <> LBS.toStrict (Builder.toLazyByteString (Builder.int64BE (lockKey x)))
+
+-- | First 64 bits of the SHA-256 digest, as a (big-endian) 'Int64'.
+stableHash64 :: ByteString -> Int64
+stableHash64 bytes =
+  let digest :: ByteString
+      digest = BA.convert (hashWith SHA256 bytes)
+   in foldl' (\acc w -> (acc `shiftL` 8) .|. fromIntegral w) 0 (BS.unpack (BS.take 8 digest))
 
 --------------------------------------------------------------------------------
 -- Combines team id and feature name into one lock key to keep per-feature locks distinct within a team
