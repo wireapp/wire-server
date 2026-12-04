@@ -596,8 +596,6 @@ runBrigToIO e (AppT ma) = do
               . connectionsStoreInterpreter
               . interpretSFT e.httpManager
               . propertyStoreInterpreter
-              . interpretInvitationStoreToCassandra e.casClient
-              . interpretPropertyStoreCassandra e.casClient
               . (mapError postgresUsageErrorToHttpError . interpretInvitationStore e.casClient . raiseUnder)
               . interpretActivationCodeStoreToCassandra e.casClient
               . interpretVerificationCodeStoreCassandra e.casClient
