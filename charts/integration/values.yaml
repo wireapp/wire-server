@@ -126,6 +126,12 @@ tls:
   # federator.
   # caNamespace: wire-federation-v0
 
+# Federation API versions of the static legacy backends (fed-v<N>) that
+# integration tests run against. v0-v2 are skipped: their backends are old and
+# carry bugs which cannot be fixed without defeating the purpose of testing
+# against old backends. Add them back to re-enable.
+enabledLegacyFederationVersions: [3]
+
 ingress:
   class: nginx
 
