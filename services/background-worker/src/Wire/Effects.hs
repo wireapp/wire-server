@@ -396,8 +396,8 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
       if teamStoreOnPostgres
         then interpretLegalHoldStoreWithPostgresTeamMembers env.conversationSubsystemConfig.legalholdDefaults
         else interpretLegalHoldStoreToCassandra env.conversationSubsystemConfig.legalholdDefaults
-    -- Background-worker shares brig's PostgreSQL 'clients' table for the user
-    -- client index; 'MigrationToPostgresql' is rejected at startup in 'mkEnv'.
+    -- Background-worker and Galley share the PostgreSQL user_client_index
+    -- table. 'mkEnv' rejects 'MigrationToPostgresql' at startup.
     userClientIndexStoreInterpreter = case env.postgresMigration.clients of
       CassandraStorage -> interpretUserClientIndexStoreToCassandra env.cassandraGalley
       PostgresqlStorage -> interpretUserClientIndexStoreToPostgres

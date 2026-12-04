@@ -488,8 +488,8 @@ evalGalley e =
         if teamStoreOnPostgres
           then interpretTeamListToPostgres
           else interpretTeamListToCassandra
-      -- Galley shares brig's PostgreSQL 'clients' table; 'MigrationToPostgresql'
-      -- is rejected at startup by 'validateOptions'.
+      -- Galley and background-worker share the PostgreSQL user_client_index
+      -- table. 'validateOptions' rejects 'MigrationToPostgresql' at startup.
       userClientIndexStoreInterpreter =
         case (e ^. options . postgresMigration).clients of
           CassandraStorage -> interpretUserClientIndexStoreToCassandra (e ^. cstate)
