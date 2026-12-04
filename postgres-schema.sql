@@ -1838,6 +1838,19 @@ CREATE TABLE public.team_member (
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
 
+
+--
+-- Name: team_search_visibility; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.team_search_visibility (
+    team uuid NOT NULL,
+    search_visibility_inbound integer NOT NULL
+);
+
+
+ALTER TABLE public.team_search_visibility OWNER TO "wire-server";
+
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
 --
@@ -1936,7 +1949,8 @@ CREATE TABLE public.wire_user (
     text_status text,
     rich_info jsonb,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    name_normalized text
 );
 
 
@@ -2358,6 +2372,14 @@ ALTER TABLE ONLY public.team_member
 
 ALTER TABLE ONLY public.team
     ADD CONSTRAINT team_pkey PRIMARY KEY (team);
+
+
+--
+-- Name: team_search_visibility team_search_visibility_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.team_search_visibility
+    ADD CONSTRAINT team_search_visibility_pkey PRIMARY KEY (team);
 
 
 --
@@ -2929,6 +2951,20 @@ CREATE INDEX user_group_member_user_id_idx ON public.user_group_member USING btr
 
 
 --
+-- Name: wire_user_lower_handle_pattern_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX wire_user_lower_handle_pattern_idx ON public.wire_user USING btree (lower(handle) text_pattern_ops);
+
+
+--
+-- Name: wire_user_name_normalized_pattern_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX wire_user_name_normalized_pattern_idx ON public.wire_user USING btree (name_normalized text_pattern_ops);
+
+
+--
 -- Name: wire_user_pending_scim_users_idx; Type: INDEX; Schema: public; Owner: wire-server
 --
 
@@ -2947,6 +2983,13 @@ CREATE INDEX wire_user_scim_users_idx ON public.wire_user USING btree (team, id)
 --
 
 CREATE INDEX wire_user_service_idx ON public.wire_user USING btree (provider, service);
+
+
+--
+-- Name: wire_user_team_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX wire_user_team_idx ON public.wire_user USING btree (team);
 
 
 --
