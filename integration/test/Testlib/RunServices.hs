@@ -137,7 +137,10 @@ backendA =
                 [ fromString "ed25519" .= "test/resources/backendA/ed25519.pem",
                   fromString "ecdsa_secp256r1_sha256" .= "test/resources/backendA/ecdsa_secp256r1_sha256.pem",
                   fromString "ecdsa_secp384r1_sha384" .= "test/resources/backendA/ecdsa_secp384r1_sha384.pem",
-                  fromString "ecdsa_secp521r1_sha512" .= "test/resources/backendA/ecdsa_secp521r1_sha512.pem"
+                  fromString "ecdsa_secp521r1_sha512" .= "test/resources/backendA/ecdsa_secp521r1_sha512.pem",
+                  fromString "mldsa44" .= "test/resources/backendA/mldsa44.pem",
+                  fromString "mldsa65" .= "test/resources/backendA/mldsa65.pem",
+                  fromString "mldsa87" .= "test/resources/backendA/mldsa87.pem"
                 ]
           ]
     }
@@ -180,7 +183,10 @@ backendB =
                 [ fromString "ed25519" .= "test/resources/backendB/ed25519.pem",
                   fromString "ecdsa_secp256r1_sha256" .= "test/resources/backendB/ecdsa_secp256r1_sha256.pem",
                   fromString "ecdsa_secp384r1_sha384" .= "test/resources/backendB/ecdsa_secp384r1_sha384.pem",
-                  fromString "ecdsa_secp521r1_sha512" .= "test/resources/backendB/ecdsa_secp521r1_sha512.pem"
+                  fromString "ecdsa_secp521r1_sha512" .= "test/resources/backendB/ecdsa_secp521r1_sha512.pem",
+                  fromString "mldsa44" .= "test/resources/backendB/mldsa44.pem",
+                  fromString "mldsa65" .= "test/resources/backendB/mldsa65.pem",
+                  fromString "mldsa87" .= "test/resources/backendB/mldsa87.pem"
                 ]
           ]
     }

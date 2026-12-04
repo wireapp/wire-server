@@ -45,6 +45,21 @@ config:
             IEkT5xOnq8obn7p4je9Ui95ojEA/n49gsTKsuO1qv2n79PnStLfn2yT5lAtcTcva
             6Q==
             -----END PRIVATE KEY-----
+          mldsa44: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMRBCKAICpyWGE3416vqHNJUVAjZyqYM8RYeerVqr1T
+            jHXa6cfN
+            -----END PRIVATE KEY-----
+          mldsa65: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMSBCKAIP0dvFAPBXMmQF9h20b7wGfv1PBS3GFbw9NG
+            rD3/RAc5
+            -----END PRIVATE KEY-----
+          mldsa87: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMTBCKAIMfNxCHSZW2hRzYjGj7+UADTVrGF8SzeGpG0
+            qx9GWWpx
+            -----END PRIVATE KEY-----
     dynamic-backend-2:
       federatorExternalHostPrefix: dynamic-backend-2
       federatorExternalPort: 11098
@@ -76,6 +91,21 @@ config:
             ZNlnHSWx15yg8gF0dpt2eVn1LBLB0JvRcauYVMfKNox1IU8DY0ZiuO4DJNXRDVEI
             7w==
             -----END PRIVATE KEY-----
+          mldsa44: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMRBCKAIEMj60af9eWKBGZV1q2jw7KjX+/SN2a5zamc
+            yEyeteHH
+            -----END PRIVATE KEY-----
+          mldsa65: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMSBCKAIBKbpg8qo6guP5jHZdi9Mm4B+7HMyO6khboZ
+            h1iOxKpm
+            -----END PRIVATE KEY-----
+          mldsa87: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMTBCKAICFOW4aWivJBMw4vceBy2pXp9jjK5KzsVF5N
+            nfwBt6vT
+            -----END PRIVATE KEY-----
     dynamic-backend-3:
       federatorExternalHostPrefix: dynamic-backend-3
       federatorExternalPort: 12098
@@ -106,6 +136,21 @@ config:
             vLIb01f8dX9UVFKMxw77ZMMcfF+uW5Enxa8kadDcmwHIiIh/6jW0oGlFxkmwmecr
             MwfpR6lZMbtQMD4rm8AwQAsFCBCRyPyK8bWanzMYusbnCdS/nBB5YB8x0ejjYFlU
             RQ==
+            -----END PRIVATE KEY-----
+          mldsa44: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMRBCKAIO450y02nTAtPvHx2mWCzYiKDAT1KqIcJNOn
+            FCJKeamr
+            -----END PRIVATE KEY-----
+          mldsa65: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMSBCKAIMDVN+uyfmyqluhixLAmO2ZpAWxayVUO7pH0
+            ZZkDsv2Q
+            -----END PRIVATE KEY-----
+          mldsa87: |
+            -----BEGIN PRIVATE KEY-----
+            MDQCAQAwCwYJYIZIAWUDBAMTBCKAIPB1t9obMi+ML1bFrvt97WeuW4yk9tBpTUcC
+            ZSX6Lloj
             -----END PRIVATE KEY-----
   cassandra:
     host: cassandra-ephemeral

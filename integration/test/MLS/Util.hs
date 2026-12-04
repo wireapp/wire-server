@@ -374,23 +374,23 @@ resetOne2OneGroupGeneric cs cid conv keys = do
 
 resetClientGroup :: (HasCallStack, MakesValue keys) => Ciphersuite -> ClientIdentity -> String -> ConvId -> keys -> App ()
 resetClientGroup cs cid gid convId keys = do
-  -- the backend has no ML-DSA removal key yet, so groups using an ML-DSA
-  -- ciphersuite are created without an external sender
-  let scheme = csSignatureScheme cs
-  mRemovalKey <-
-    if "mldsa" `isPrefixOf` scheme
-      then lookupField keys ("removal." <> scheme) >>= traverse asByteString
-      else Just <$> asByteString (keys %. ("removal." <> scheme))
+  removalKey <- asByteString $ keys %. ("removal." <> csSignatureScheme cs)
   void $
     mlscli
       (Just convId)
       cs
       cid
-      ( ["group", "create"]
-          <> foldMap (const ["--removal-key", "-"]) mRemovalKey
-          <> ["--group-out", "<group-out>", "--ciphersuite", cs.code, gid]
-      )
-      mRemovalKey
+      [ "group",
+        "create",
+        "--removal-key",
+        "-",
+        "--group-out",
+        "<group-out>",
+        "--ciphersuite",
+        cs.code,
+        gid
+      ]
+      (Just removalKey)
 
 keyPackageFile :: (HasCallStack) => String -> String -> App FilePath
 keyPackageFile name ref = do

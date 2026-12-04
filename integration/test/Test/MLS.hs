@@ -961,8 +961,8 @@ testUnsupportedCiphersuite = do
     resp.status `shouldMatchInt` 400
     resp.json %. "label" `shouldMatch` "mls-protocol-error"
 
-testBackendRemoveProposal :: (HasCallStack) => Ciphersuite -> Domain -> App ()
-testBackendRemoveProposal suite domain = do
+testBackendRemoveProposal :: (HasCallStack) => AnyCiphersuite -> Domain -> App ()
+testBackendRemoveProposal (AnyCiphersuite suite) domain = do
   [alice, bob] <- createAndConnectUsers [OwnDomain, domain]
   (alice1 : bobClients) <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob, bob]
   traverse_ (uploadNewKeyPackage suite) bobClients
