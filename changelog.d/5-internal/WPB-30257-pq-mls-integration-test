@@ -1,1 +1,1 @@
-Add an integration test that creates and uses an MLS conversation for every supported cipher suite, including the post-quantum ones, and bump mls-test-cli to 0.16.0 for post-quantum support.
+Add an integration test that creates and uses an MLS conversation for every supported cipher suite, including the post-quantum ones, and bump mls-test-cli to 0.16.0 for post-quantum support. (#5775)
