@@ -27,6 +27,7 @@ library
     Wire.ExpirationsCleanupWorker
     Wire.MeetingsCleanupWorker
     Wire.PostgresMigrations
+    Wire.UsageErrorRedaction
 
   hs-source-dirs:     src
   default-language:   GHC2021
@@ -200,6 +201,7 @@ test-suite background-worker-test
     Main
     Test.Wire.BackendNotificationPusherSpec
     Test.Wire.ExpirationsCleanupWorkerSpec
+    Test.Wire.UsageErrorRedactionSpec
     Test.Wire.Util
 
   build-depends:
@@ -219,6 +221,7 @@ test-suite background-worker-test
     , http-media
     , http-types
     , imports
+    , polysemy
     , prometheus-client
     , QuickCheck
     , servant

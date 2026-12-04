@@ -19,11 +19,15 @@ module Test.Wire.ExpirationsCleanupWorkerSpec (spec) where
 
 import Control.Monad.Trans.State.Strict (State, runState, state)
 import Data.Text qualified as T
+import Data.Text.IO qualified as T
 import Hasql.Errors qualified as HasqlErrors
 import Hasql.Pool qualified as Pool
 import Imports
+import System.Logger qualified as Log
 import Test.Hspec
 import Test.QuickCheck
+import UnliftIO.Exception (tryAny)
+import UnliftIO.Temporary (withSystemTempDirectory)
 import Wire.API.Jobs (ExpirationsJobPayload)
 import Wire.ExpirationsCleanupWorker
 
@@ -36,30 +40,17 @@ deleteFromTable n = state $ \(left, calls) ->
       !calls' = calls + 1
    in (deleted, (left', calls'))
 
--- | Synthetic libpq-style connection failure text carrying the details that
--- must never reach logs or Arbiter's stored error.
-connectionDetails :: [Text]
-connectionDetails = ["db.internal.example", "10.1.2.3", "5432", "wire-user", "wire-db"]
-
--- | Every kind of pool usage error, each embedding the given text wherever
--- the underlying error carries free-form text.
-usageErrorsWith :: Text -> [Pool.UsageError]
-usageErrorsWith details =
-  [ Pool.AcquisitionTimeoutUsageError,
-    Pool.ConnectionError (HasqlErrors.NetworkingConnectionError details),
-    Pool.ConnectionError (HasqlErrors.AuthenticationConnectionError details),
-    Pool.ConnectionError (HasqlErrors.CompatibilityConnectionError details),
-    Pool.ConnectionError (HasqlErrors.OtherConnectionError details),
-    Pool.SessionError (HasqlErrors.ConnectionSessionError details),
-    Pool.SessionError (HasqlErrors.DriverSessionError details),
-    Pool.SessionError (HasqlErrors.ScriptSessionError details (serverError "57P01" details)),
-    Pool.SessionError (statementError (HasqlErrors.ServerStatementError (serverError "23505" details))),
-    Pool.SessionError (statementError (HasqlErrors.ServerStatementError (serverError details details))),
-    Pool.SessionError (statementError (HasqlErrors.UnexpectedResultStatementError details))
-  ]
-  where
-    serverError code msg = HasqlErrors.ServerError code msg (Just msg) (Just msg) Nothing
-    statementError = HasqlErrors.StatementSessionError 1 0 details [details] True
+-- | Run 'runCleanupWith' with a logger writing to a temporary file and return
+-- what it logged and the exception it threw, if any.
+runCleanupLogged :: IO (Either Pool.UsageError Int64) -> IO (Text, Either SomeException ())
+runCleanupLogged deleteExpired =
+  withSystemTempDirectory "expirations-cleanup" $ \dir -> do
+    let logFile = dir <> "/log"
+    logger <- Log.new (Log.setOutput (Log.Path logFile) Log.defSettings)
+    result <- tryAny $ runCleanupWith logger (minBound :: ExpirationsJobPayload) deleteExpired
+    Log.close logger
+    logged <- T.readFile logFile
+    pure (logged, result)
 
 spec :: Spec
 spec = describe "ExpirationsCleanupWorker" $ do
@@ -78,43 +69,28 @@ spec = describe "ExpirationsCleanupWorker" $ do
         forAll ((,) <$> chooseInt64 (0, 100_000) <*> (fromIntegral <$> chooseInt (0, 1_000))) $ \(expired, batch :: Int32) ->
           runState (deleteInBatches (negate batch) deleteFromTable) (expired, 0)
             === (0, (expired, 0))
-  describe "database errors" $ do
-    let connectionError =
-          "connection to server at \"db.internal.example\" (10.1.2.3), port 5432 failed: "
-            <> "FATAL: password authentication failed for user \"wire-user\" (database \"wire-db\")"
-        message = cleanupFailedMessage . usageErrorFailure
-    it "renders connection errors without connection details"
-      $ for_
-        [ Pool.ConnectionError (HasqlErrors.NetworkingConnectionError connectionError),
-          Pool.ConnectionError (HasqlErrors.AuthenticationConnectionError connectionError),
-          Pool.SessionError (HasqlErrors.ConnectionSessionError connectionError)
-        ]
-      $ \err -> do
-        message err `shouldBe` "expirations cleanup failed: connection error"
-        filter (`T.isInfixOf` message err) connectionDetails `shouldBe` []
-    it "keeps only a well-formed SQLSTATE of server errors" $ do
-      map (renderCleanupFailure . usageErrorFailure) (usageErrorsWith "x")
-        `shouldBe` [ "connection pool acquisition timeout",
-                     "connection error",
-                     "connection error",
-                     "connection error",
-                     "connection error",
-                     "connection error",
-                     "session error",
-                     "session error (SQLSTATE 57P01)",
-                     "session error (SQLSTATE 23505)",
-                     "session error",
-                     "session error"
-                   ]
-    it "never renders the text of the underlying error" $
-      property $
-        forAll (T.pack <$> resize 32 (listOf (elements (['a' .. 'z'] <> ['0' .. '9'] <> " =@:/\"")))) $ \noise ->
-          let details = "SECRET" <> noise
-           in conjoin
-                [ counterexample (T.unpack rendered) $ not ("SECRET" `T.isInfixOf` rendered)
-                | err <- usageErrorsWith details,
-                  let rendered = message err
-                ]
+  describe "runCleanupWith" $ do
+    it "logs and throws only the category of a failed delete" $ do
+      let connectionError =
+            "connection to server at \"db.internal.example\" (10.1.2.3), port 5432 failed: "
+              <> "FATAL: password authentication failed for user \"wire-user\" (database \"wire-db\")"
+      (logged, result) <-
+        runCleanupLogged . pure . Left $
+          Pool.ConnectionError (HasqlErrors.AuthenticationConnectionError connectionError)
+      -- GHC appends the (here empty) exception context after a newline.
+      either (Just . T.strip . T.pack . displayException) (const Nothing) result
+        `shouldBe` Just "expirations cleanup failed: connection error"
+      either (Just . ("Retryable" `isPrefixOf`) . show) (const Nothing) result
+        `shouldBe` Just True
+      logged `shouldSatisfy` T.isInfixOf "Failed to delete expired rows"
+      logged `shouldSatisfy` T.isInfixOf "connection error"
+      filter (`T.isInfixOf` logged) ["db.internal.example", "10.1.2.3", "5432", "wire-user", "wire-db"]
+        `shouldBe` []
+    it "logs the number of deleted rows of a successful run" $ do
+      (logged, result) <- runCleanupLogged (pure (Right 42))
+      either (Just . displayException) (const Nothing) result `shouldBe` Nothing
+      logged `shouldSatisfy` T.isInfixOf "Deleted expired rows"
+      logged `shouldSatisfy` T.isInfixOf "42"
   describe "cron jobs" $ do
     it "have unique names" $
       let names = map expirationsJobName [minBound .. maxBound :: ExpirationsJobPayload]
