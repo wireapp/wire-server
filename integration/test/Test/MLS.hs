@@ -535,6 +535,33 @@ testAddUserSimple suite ctype = do
       "Users added to an MLS group should find it when listing conversations"
       (qcnv `elem` convIds)
 
+-- | Create an MLS conversation, add a member and exchange application messages
+-- in both directions, for every supported ciphersuite (post-quantum included).
+testCreateAndUseMLSConversation :: (HasCallStack) => AnyCiphersuite -> App ()
+testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
+  (suiteCode, _) <- assertOne $ T.hexadecimal (T.pack suite.code)
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
+  void $ uploadNewKeyPackage suite bob1
+
+  convId <- withWebSocket alice $ \ws -> do
+    convId <- createNewGroup suite alice1
+    n <- awaitMatch isConvCreateNotif ws
+    n %. "payload.0.data.epoch" `shouldMatchInt` 0
+    pure convId
+
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  void $ createApplicationMessage convId alice1 "hello from alice" >>= sendAndConsumeMessage
+  void $ createApplicationMessage convId bob1 "hello from bob" >>= sendAndConsumeMessage
+
+  for_ [alice, bob] $ \user ->
+    bindResponse (getConversation user (convIdToQidObject convId)) $ \resp -> do
+      resp.status `shouldMatchInt` 200
+      resp.json %. "protocol" `shouldMatch` "mls"
+      resp.json %. "epoch" `shouldMatchInt` 1
+      resp.json %. "cipher_suite" `shouldMatchInt` suiteCode
+
 testRemoteAddUser :: (HasCallStack) => App ()
 testRemoteAddUser = do
   [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, OtherDomain, OwnDomain]
