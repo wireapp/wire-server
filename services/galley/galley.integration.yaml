@@ -70,6 +70,9 @@ settings:
       ecdsa_secp256r1_sha256: test/resources/backendA/ecdsa_secp256r1_sha256.pem
       ecdsa_secp384r1_sha384: test/resources/backendA/ecdsa_secp384r1_sha384.pem
       ecdsa_secp521r1_sha512: test/resources/backendA/ecdsa_secp521r1_sha512.pem
+      mldsa44: test/resources/backendA/mldsa44.pem
+      mldsa65: test/resources/backendA/mldsa65.pem
+      mldsa87: test/resources/backendA/mldsa87.pem
   guestLinkTTLSeconds: 604800
   passwordHashingOptions: # in testing, we want these settings to be faster, not secure against attacks.
     algorithm: argon2id

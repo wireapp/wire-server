@@ -328,6 +328,12 @@ type instance PrivateKey Ecdsa_secp384r1_sha384 = ECDSA.PrivateKey Curve_P384R1
 
 type instance PrivateKey Ecdsa_secp521r1_sha512 = ECDSA.PrivateKey Curve_P521R1
 
+type instance PrivateKey Mldsa44 = MLDSA.SigningKey MLDSA.MLDSA44
+
+type instance PrivateKey Mldsa65 = MLDSA.SigningKey MLDSA.MLDSA65
+
+type instance PrivateKey Mldsa87 = MLDSA.SigningKey MLDSA.MLDSA87
+
 type family PublicKey (ss :: SignatureSchemeTag)
 
 type instance PublicKey Ed25519 = Ed25519.PublicKey
@@ -337,6 +343,12 @@ type instance PublicKey Ecdsa_secp256r1_sha256 = ECDSA.PublicKey Curve_P256R1
 type instance PublicKey Ecdsa_secp384r1_sha384 = ECDSA.PublicKey Curve_P384R1
 
 type instance PublicKey Ecdsa_secp521r1_sha512 = ECDSA.PublicKey Curve_P521R1
+
+type instance PublicKey Mldsa44 = MLDSA.VerificationKey MLDSA.MLDSA44
+
+type instance PublicKey Mldsa65 = MLDSA.VerificationKey MLDSA.MLDSA65
+
+type instance PublicKey Mldsa87 = MLDSA.VerificationKey MLDSA.MLDSA87
 
 type KeyPair (ss :: SignatureSchemeTag) = (PrivateKey ss, PublicKey ss)
 
@@ -378,6 +390,15 @@ instance IsSignatureScheme 'Ecdsa_secp521r1_sha512 where
   sign (priv, _) =
     fmap (ECDSA.encodeSignature (Proxy @Curve_P521R1))
       . ECDSA.sign (Proxy @Curve_P521R1) priv SHA512
+
+instance IsSignatureScheme 'Mldsa44 where
+  sign (priv, _) = MLDSA.sign priv
+
+instance IsSignatureScheme 'Mldsa65 where
+  sign (priv, _) = MLDSA.sign priv
+
+instance IsSignatureScheme 'Mldsa87 where
+  sign (priv, _) = MLDSA.sign priv
 
 type family SignatureSchemeCurve (ss :: SignatureSchemeTag)
 

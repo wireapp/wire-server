@@ -19,6 +19,7 @@
 module Wire.Options.Keys
   ( MLSPrivateKeyPaths,
     loadAllMLSKeys,
+    decodeMLDSAKeyPair,
   )
 where
 
@@ -28,6 +29,8 @@ import Crypto.ECC hiding (KeyPair)
 import Crypto.Error
 import Crypto.PubKey.ECDSA qualified as ECDSA
 import Crypto.PubKey.Ed25519 qualified as Ed25519
+import Crypto.PubKey.MLDSA (MLDSA)
+import Crypto.PubKey.MLDSA qualified as MLDSA
 import Data.ASN1.BinaryEncoding
 import Data.ASN1.BitArray
 import Data.ASN1.Encoding
@@ -63,6 +66,9 @@ loadMLSKeys paths =
     <*> loadKeyPair @Ecdsa_secp256r1_sha256 paths.ecdsa_secp256r1_sha256
     <*> loadKeyPair @Ecdsa_secp384r1_sha384 paths.ecdsa_secp384r1_sha384
     <*> loadKeyPair @Ecdsa_secp521r1_sha512 paths.ecdsa_secp521r1_sha512
+    <*> traverse (loadKeyPair @Mldsa44) paths.mldsa44
+    <*> traverse (loadKeyPair @Mldsa65) paths.mldsa65
+    <*> traverse (loadKeyPair @Mldsa87) paths.mldsa87
 
 class LoadKeyPair (ss :: SignatureSchemeTag) where
   loadKeyPair :: FilePath -> IO (KeyPair ss)
@@ -78,6 +84,15 @@ instance LoadKeyPair Ecdsa_secp384r1_sha384 where
 
 instance LoadKeyPair Ecdsa_secp521r1_sha512 where
   loadKeyPair = loadECDSAKeyPair @Curve_P521R1
+
+instance LoadKeyPair Mldsa44 where
+  loadKeyPair = loadMLDSAKeyPair @MLDSA.MLDSA44
+
+instance LoadKeyPair Mldsa65 where
+  loadKeyPair = loadMLDSAKeyPair @MLDSA.MLDSA65
+
+instance LoadKeyPair Mldsa87 where
+  loadKeyPair = loadMLDSAKeyPair @MLDSA.MLDSA87
 
 class CurveOID c where
   curveOID :: [Integer]
@@ -176,6 +191,78 @@ decodeEd25519PrivateKey bytes = do
     expectEmpty :: [a] -> Either String ()
     expectEmpty [] = pure ()
     expectEmpty _ = Left "extraneous ASN.1 data"
+
+-- | Object identifiers of the ML-DSA parameter sets (RFC 9881).
+class MLDSAOID p where
+  mldsaOID :: [Integer]
+
+instance MLDSAOID MLDSA.MLDSA44 where
+  mldsaOID = [2, 16, 840, 1, 101, 3, 4, 3, 17]
+
+instance MLDSAOID MLDSA.MLDSA65 where
+  mldsaOID = [2, 16, 840, 1, 101, 3, 4, 3, 18]
+
+instance MLDSAOID MLDSA.MLDSA87 where
+  mldsaOID = [2, 16, 840, 1, 101, 3, 4, 3, 19]
+
+loadMLDSAKeyPair ::
+  forall p.
+  (MLDSA p, MLDSAOID p) =>
+  FilePath ->
+  IO (MLDSA.SigningKey p, MLDSA.VerificationKey p)
+loadMLDSAKeyPair path = do
+  bytes <- LBS.readFile path
+  either (throwIO . MLSPrivateKeyException path) pure $
+    decodeMLDSAKeyPair @p bytes
+
+-- | Decode a PEM-encoded PKCS#8 ML-DSA private key, in any of the three
+-- private key formats of RFC 9881 (seed, expanded key, or both), as written by
+-- e.g. @openssl genpkey -algorithm ML-DSA-65@.
+decodeMLDSAKeyPair ::
+  forall p.
+  (MLDSA p, MLDSAOID p) =>
+  LByteString ->
+  Either String (MLDSA.SigningKey p, MLDSA.VerificationKey p)
+decodeMLDSAKeyPair bytes = do
+  pems <- pemParseLBS bytes
+  pem <- expectOne "private key" pems
+  asn1 <- first displayExceptionNoBacktrace (decodeASN1' BER (pemContent pem))
+  (oid, inner) <- case asn1 of
+    [ Start Sequence,
+      IntVal _version,
+      Start Sequence,
+      OID oid,
+      End Sequence,
+      OctetString inner,
+      End Sequence
+      ] -> pure (oid, inner)
+    _ -> Left "invalid ML-DSA key format: expected pkcs8"
+  note
+    ( "private key parameter set mismatch, expected "
+        <> show (mldsaOID @p)
+        <> ", found "
+        <> show oid
+    )
+    $ guard (oid == mldsaOID @p)
+  innerASN1 <- first displayExceptionNoBacktrace (decodeASN1' DER inner)
+  case innerASN1 of
+    [Other Context 0 seed] -> fromSeed seed
+    [OctetString expanded] -> fromExpanded expanded
+    [Start Sequence, OctetString seed, OctetString expanded, End Sequence] -> do
+      keyPair <- fromSeed seed
+      (expandedKey, _) <- fromExpanded expanded
+      note "ML-DSA seed and expanded key do not match" $
+        guard (fst keyPair == expandedKey)
+      pure keyPair
+    _ -> Left "invalid ML-DSA private key: expected seed, expandedKey or both"
+  where
+    fromSeed seed = do
+      (pub, priv) <- cryptoResult (MLDSA.keyPairFromSeed (Proxy @p) seed)
+      pure (priv, pub)
+    fromExpanded expanded = do
+      priv <- cryptoResult (MLDSA.signingKey @p expanded)
+      pure (priv, MLDSA.toPublic priv)
+    cryptoResult = first displayExceptionNoBacktrace . eitherCryptoError
 
 expectOne :: String -> [a] -> Either String a
 expectOne label [] = Left $ "no " <> label <> " found"

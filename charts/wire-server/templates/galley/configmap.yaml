@@ -104,6 +104,15 @@ data:
           ecdsa_secp256r1_sha256: "/etc/wire/galley/secrets/removal_ecdsa_secp256r1_sha256.pem"
           ecdsa_secp384r1_sha384: "/etc/wire/galley/secrets/removal_ecdsa_secp384r1_sha384.pem"
           ecdsa_secp521r1_sha512: "/etc/wire/galley/secrets/removal_ecdsa_secp521r1_sha512.pem"
+          {{- if $.Values.galley.secrets.mlsPrivateKeys.removal.mldsa44 }}
+          mldsa44: "/etc/wire/galley/secrets/removal_mldsa44.pem"
+          {{- end }}
+          {{- if $.Values.galley.secrets.mlsPrivateKeys.removal.mldsa65 }}
+          mldsa65: "/etc/wire/galley/secrets/removal_mldsa65.pem"
+          {{- end }}
+          {{- if $.Values.galley.secrets.mlsPrivateKeys.removal.mldsa87 }}
+          mldsa87: "/etc/wire/galley/secrets/removal_mldsa87.pem"
+          {{- end }}
       {{- end }}
       disabledAPIVersions: {{ toJson .settings.disabledAPIVersions }}
       disabledFederationAPIVersions: {{ toJson $.Values.apiVersions.disabledFederationAPIVersions }}

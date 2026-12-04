@@ -47,11 +47,16 @@ instance (Typeable a, ToSchema a) => ToSchema (MLSKeysByPurpose a) where
       MLSKeysByPurpose
         <$> (.removal) .= field "removal" schema
 
+-- | One value per signature scheme. The ML-DSA entries are optional, so that
+-- deployments and federated backends without ML-DSA keys keep working.
 data MLSKeys a = MLSKeys
   { ed25519 :: a,
     ecdsa_secp256r1_sha256 :: a,
     ecdsa_secp384r1_sha384 :: a,
-    ecdsa_secp521r1_sha512 :: a
+    ecdsa_secp521r1_sha512 :: a,
+    mldsa44 :: Maybe a,
+    mldsa65 :: Maybe a,
+    mldsa87 :: Maybe a
   }
   deriving (Eq, Show, Functor, Foldable, Traversable)
   deriving (FromJSON, ToJSON, S.ToSchema) via Schema (MLSKeys a)
@@ -64,12 +69,18 @@ instance (Typeable a, ToSchema a) => ToSchema (MLSKeys a) where
         <*> ecdsa_secp256r1_sha256 .= field "ecdsa_secp256r1_sha256" schema
         <*> ecdsa_secp384r1_sha384 .= field "ecdsa_secp384r1_sha384" schema
         <*> ecdsa_secp521r1_sha512 .= field "ecdsa_secp521r1_sha512" schema
+        <*> mldsa44 .= maybe_ (optField "mldsa44" schema)
+        <*> mldsa65 .= maybe_ (optField "mldsa65" schema)
+        <*> mldsa87 .= maybe_ (optField "mldsa87" schema)
 
 data MLSPrivateKeys = MLSPrivateKeys
   { mlsKeyPair_ed25519 :: KeyPair Ed25519,
     mlsKeyPair_ecdsa_secp256r1_sha256 :: KeyPair Ecdsa_secp256r1_sha256,
     mlsKeyPair_ecdsa_secp384r1_sha384 :: KeyPair Ecdsa_secp384r1_sha384,
-    mlsKeyPair_ecdsa_secp521r1_sha512 :: KeyPair Ecdsa_secp521r1_sha512
+    mlsKeyPair_ecdsa_secp521r1_sha512 :: KeyPair Ecdsa_secp521r1_sha512,
+    mlsKeyPair_mldsa44 :: Maybe (KeyPair Mldsa44),
+    mlsKeyPair_mldsa65 :: Maybe (KeyPair Mldsa65),
+    mlsKeyPair_mldsa87 :: Maybe (KeyPair Mldsa87)
   }
 
 instance ToSchema MLSPrivateKeys where
@@ -80,6 +91,9 @@ instance ToSchema MLSPrivateKeys where
         <*> (.mlsKeyPair_ecdsa_secp256r1_sha256) .= field @NamedSwaggerDoc "ecdsa_secp256r1_sha256" (opaqueSchema "KeyPair Ecdsa_secp256r1_sha256")
         <*> (.mlsKeyPair_ecdsa_secp384r1_sha384) .= field @NamedSwaggerDoc "ecdsa_secp384r1_sha384" (opaqueSchema "KeyPair Ecdsa_secp384r1_sha384")
         <*> (.mlsKeyPair_ecdsa_secp521r1_sha512) .= field @NamedSwaggerDoc "ecdsa_secp521r1_sha512" (opaqueSchema "KeyPair Ecdsa_secp521r1_sha512")
+        <*> (.mlsKeyPair_mldsa44) .= maybe_ (optField @SwaggerDoc @NamedSwaggerDoc "mldsa44" (opaqueSchema "KeyPair Mldsa44"))
+        <*> (.mlsKeyPair_mldsa65) .= maybe_ (optField @SwaggerDoc @NamedSwaggerDoc "mldsa65" (opaqueSchema "KeyPair Mldsa65"))
+        <*> (.mlsKeyPair_mldsa87) .= maybe_ (optField @SwaggerDoc @NamedSwaggerDoc "mldsa87" (opaqueSchema "KeyPair Mldsa87"))
 
 opaqueSchema :: Text -> ValueSchema NamedSwaggerDoc a
 opaqueSchema name = mkSchema (pure $ OpenApi.NamedSchema (Just name) (OpenApi.binarySchema & OpenApi.format ?~ "password")) (error "not implemented") (const Nothing)
@@ -94,12 +108,15 @@ instance ToSchema MLSPublicKey where
   schema = named "MLSPublicKey" $ MLSPublicKey <$> unwrapMLSPublicKey .= base64Schema
 
 mlsKeysToPublic :: MLSPrivateKeys -> MLSPublicKeys
-mlsKeysToPublic (MLSPrivateKeys (_, ed) (_, ec256) (_, ec384) (_, ec521)) =
+mlsKeysToPublic keys =
   MLSKeys
-    { ed25519 = MLSPublicKey $ BA.convert ed,
-      ecdsa_secp256r1_sha256 = MLSPublicKey $ ECDSA.encodePublic (Proxy @Curve_P256R1) ec256,
-      ecdsa_secp384r1_sha384 = MLSPublicKey $ ECDSA.encodePublic (Proxy @Curve_P384R1) ec384,
-      ecdsa_secp521r1_sha512 = MLSPublicKey $ ECDSA.encodePublic (Proxy @Curve_P521R1) ec521
+    { ed25519 = MLSPublicKey . BA.convert $ snd keys.mlsKeyPair_ed25519,
+      ecdsa_secp256r1_sha256 = MLSPublicKey . ECDSA.encodePublic (Proxy @Curve_P256R1) $ snd keys.mlsKeyPair_ecdsa_secp256r1_sha256,
+      ecdsa_secp384r1_sha384 = MLSPublicKey . ECDSA.encodePublic (Proxy @Curve_P384R1) $ snd keys.mlsKeyPair_ecdsa_secp384r1_sha384,
+      ecdsa_secp521r1_sha512 = MLSPublicKey . ECDSA.encodePublic (Proxy @Curve_P521R1) $ snd keys.mlsKeyPair_ecdsa_secp521r1_sha512,
+      mldsa44 = MLSPublicKey . BA.convert . snd <$> keys.mlsKeyPair_mldsa44,
+      mldsa65 = MLSPublicKey . BA.convert . snd <$> keys.mlsKeyPair_mldsa65,
+      mldsa87 = MLSPublicKey . BA.convert . snd <$> keys.mlsKeyPair_mldsa87
     }
 
 data MLSPublicKeyFormat = MLSPublicKeyFormatRaw | MLSPublicKeyFormatJWK
@@ -147,7 +164,7 @@ instance ToSchema JWK where
 type MLSPublicKeysJWK = MLSKeys JWK
 
 mlsPublicKeysToJWK :: MLSPublicKeys -> Maybe MLSPublicKeysJWK
-mlsPublicKeysToJWK (MLSKeys (MLSPublicKey ed) (MLSPublicKey ec256) (MLSPublicKey ec384) (MLSPublicKey ec521)) =
+mlsPublicKeysToJWK keys =
   -- The kty parameter for ECDSA is "EC", for Ed25519 it's "OKP" (octet key
   -- pair).
   -- https://www.rfc-editor.org/rfc/rfc7518.html#section-6.1
@@ -158,11 +175,17 @@ mlsPublicKeysToJWK (MLSKeys (MLSPublicKey ed) (MLSPublicKey ec256) (MLSPublicKey
   -- The x parameter is mandatory for all keys, the y parameter is mandatory for
   -- all ECDSA keys.
   -- https://www.rfc-editor.org/rfc/rfc7518.html#section-6.2.1
+
+  -- FUTUREWORK: ML-DSA keys are left out, because their JWK representation
+  -- (kty "AKP", draft-ietf-cose-dilithium) is not final yet.
   MLSKeys
-    (JWK "OKP" "Ed25519" (BA.convert ed) Nothing)
-    <$> (uncurry (JWK "EC" "P-256") . second Just <$> splitXY ec256)
-    <*> (uncurry (JWK "EC" "P-384") . second Just <$> splitXY ec384)
-    <*> (uncurry (JWK "EC" "P-521") . second Just <$> splitXY ec521)
+    (JWK "OKP" "Ed25519" (BA.convert keys.ed25519.unwrapMLSPublicKey) Nothing)
+    <$> (uncurry (JWK "EC" "P-256") . second Just <$> splitXY keys.ecdsa_secp256r1_sha256.unwrapMLSPublicKey)
+    <*> (uncurry (JWK "EC" "P-384") . second Just <$> splitXY keys.ecdsa_secp384r1_sha384.unwrapMLSPublicKey)
+    <*> (uncurry (JWK "EC" "P-521") . second Just <$> splitXY keys.ecdsa_secp521r1_sha512.unwrapMLSPublicKey)
+    <*> pure Nothing
+    <*> pure Nothing
+    <*> pure Nothing
   where
     -- Obtaining X and Y from an encoded curve point follows the logic of
     -- Crypto.ECC's encodeECPoint and decodeECPoint (the module is not

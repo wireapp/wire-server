@@ -20,6 +20,7 @@ module Wire.ConversationSubsystem.MLS.KeysSpec (spec) where
 import Crypto.ECC (Curve_P256R1, Curve_P384R1, Curve_P521R1, curveGenerateScalar)
 import Crypto.PubKey.ECDSA qualified as ECDSA
 import Crypto.PubKey.Ed25519 qualified as Ed25519
+import Crypto.PubKey.MLDSA qualified as MLDSA
 import Data.Default (def)
 import Data.Proxy
 import Imports
@@ -34,29 +35,29 @@ import Wire.ConversationSubsystem.MLS.Keys
 
 spec :: Spec
 spec = describe "Wire.ConversationSubsystem.MLS.Keys.getMLSRemovalKey" $ do
-  -- Missing configuration takes precedence over an unsupported scheme.
+  -- Missing configuration takes precedence over a missing optional key.
   it "reports missing configuration for every cipher suite" $
     for_ allSuites $ \cs ->
       case getRemovalKey Nothing cs of
         Left RemovalKeyNotConfigured -> pure ()
         other -> expectationFailure (show cs <> ": " <> describeResult other)
 
-  it "reports the signature schemes without a removal key as unsupported" $ do
-    keys <- generateKeys
+  it "reports the optional ML-DSA keys as missing when they are not configured" $ do
+    keys <- generateKeys False
     let suites = [cs | cs <- allSuites, isNothing (publicKeyFor (csSignatureScheme cs) (mlsKeysToPublic keys))]
     suites `shouldNotBe` []
     for_ suites $ \cs ->
       case getRemovalKey (Just keys) cs of
-        Left (RemovalKeyUnsupported scheme) -> scheme `shouldBe` csSignatureScheme cs
+        Left (RemovalKeyMissing scheme) -> scheme `shouldBe` csSignatureScheme cs
         other -> expectationFailure (show cs <> ": " <> describeResult other)
 
-  it "returns the configured key pair for every other cipher suite" $ do
-    keys <- generateKeys
+  it "returns the configured key pair for every cipher suite" $ do
+    keys <- generateKeys True
     let label = "KeysSpec"
         message = RawMLS "removal key test message" ()
         otherMessage = RawMLS "another message" ()
         suites = [(cs, pub) | cs <- allSuites, Just pub <- [publicKeyFor (csSignatureScheme cs) (mlsKeysToPublic keys)]]
-    suites `shouldNotBe` []
+    map fst suites `shouldBe` allSuites
     for_ suites $ \(cs, pub) ->
       case getRemovalKey (Just keys) cs of
         Right (SomeKeyPair (_ :: Proxy ss) kp) -> do
@@ -99,24 +100,39 @@ publicKeyFor scheme public = unwrapMLSPublicKey <$> key
       Ecdsa_secp256r1_sha256 -> Just public.ecdsa_secp256r1_sha256
       Ecdsa_secp384r1_sha384 -> Just public.ecdsa_secp384r1_sha384
       Ecdsa_secp521r1_sha512 -> Just public.ecdsa_secp521r1_sha512
-      Mldsa44 -> Nothing
-      Mldsa65 -> Nothing
-      Mldsa87 -> Nothing
+      Mldsa44 -> public.mldsa44
+      Mldsa65 -> public.mldsa65
+      Mldsa87 -> public.mldsa87
 
-generateKeys :: IO MLSPrivateKeys
-generateKeys = do
+-- | Generate removal keys, with or without the optional ML-DSA ones.
+generateKeys :: Bool -> IO MLSPrivateKeys
+generateKeys withMLDSA = do
   ed <- Ed25519.generateSecretKey
   p256 <- ecdsaKeyPair (Proxy @Curve_P256R1)
   p384 <- ecdsaKeyPair (Proxy @Curve_P384R1)
   p521 <- ecdsaKeyPair (Proxy @Curve_P521R1)
+  ml44 <- mldsaKeyPair (Proxy @MLDSA.MLDSA44)
+  ml65 <- mldsaKeyPair (Proxy @MLDSA.MLDSA65)
+  ml87 <- mldsaKeyPair (Proxy @MLDSA.MLDSA87)
   pure
     MLSPrivateKeys
       { mlsKeyPair_ed25519 = (ed, Ed25519.toPublic ed),
         mlsKeyPair_ecdsa_secp256r1_sha256 = p256,
         mlsKeyPair_ecdsa_secp384r1_sha384 = p384,
-        mlsKeyPair_ecdsa_secp521r1_sha512 = p521
+        mlsKeyPair_ecdsa_secp521r1_sha512 = p521,
+        mlsKeyPair_mldsa44 = ml44,
+        mlsKeyPair_mldsa65 = ml65,
+        mlsKeyPair_mldsa87 = ml87
       }
   where
+    mldsaKeyPair ::
+      (MLDSA.MLDSA p) =>
+      Proxy p ->
+      IO (Maybe (MLDSA.SigningKey p, MLDSA.VerificationKey p))
+    mldsaKeyPair p
+      | withMLDSA = Just . swap <$> MLDSA.generateKeyPair p
+      | otherwise = pure Nothing
+
     ecdsaKeyPair ::
       (ECDSA.EllipticCurveECDSA curve) =>
       Proxy curve ->
