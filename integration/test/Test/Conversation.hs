@@ -26,19 +26,56 @@ import API.GalleyInternal hiding (getConversation)
 import qualified API.GalleyInternal as I
 import Control.Applicative
 import Control.Concurrent (threadDelay)
+import Control.Lens ((.~), (^?!))
 import Control.Monad.Codensity
 import Control.Monad.Reader
 import qualified Data.Aeson as Aeson
+import qualified Data.ProtoLens as Proto
+import Data.ProtoLens.Labels ()
 import qualified Data.Text as T
 import GHC.Stack
 import MLS.Util
 import Notifications
+import Numeric.Lens (hex)
+import qualified Proto.Otr as Proto
+import qualified Proto.Otr_Fields as Proto
 import SetupHelpers hiding (deleteUser)
 import Test.MLS.History (channelsConfig)
 import Testlib.One2One (generateRemoteAndConvIdWithDomain)
 import Testlib.Prelude
 import Testlib.ResourcePool
 import Testlib.VersionedFed
+
+testProteusBulkClientLookupOnPostgres :: (HasCallStack) => App ()
+testProteusBulkClientLookupOnPostgres = withModifiedBackend overrides $ \domain -> do
+  (alice, teamId, [bob, carol, userWithoutClients]) <- createTeam domain 4
+  aliceClient <- addClient alice def >>= getJSON 201 >>= objId
+  bobClient <- addClient bob def >>= getJSON 201 >>= objId
+  carolClient <- addClient carol def >>= getJSON 201 >>= objId
+  bobId <- objId bob
+  carolId <- objId carol
+  conv <-
+    postConversation alice defProteus {team = Just teamId, qualifiedUsers = [bob, carol, userWithoutClients]}
+      >>= getJSON 201
+
+  let message =
+        Proto.defMessage @Proto.QualifiedNewOtrMessage
+          & #sender . Proto.client .~ (aliceClient ^?! hex)
+          & #reportAll .~ Proto.defMessage
+  -- With no ciphertexts, Galley reports every recipient client it found.
+  status <- postProteusMessage alice conv message >>= getJSON 412
+  status
+    %. "missing"
+    `shouldMatch` Aeson.object
+      [fromString domain .= Aeson.object [fromString bobId .= [bobClient], fromString carolId .= [carolClient]]]
+  where
+    postgresClients = setField "postgresMigration.clients" ("postgresql" :: String)
+    overrides =
+      def
+        { brigCfg = postgresClients,
+          galleyCfg = postgresClients >=> setField "settings.intraListing" False,
+          backgroundWorkerCfg = postgresClients
+        }
 
 -- FUTUREWORK: what about federation?
 testConversationWithAppOwnTeamConvTypeProteus :: (HasCallStack) => App ()
