@@ -152,7 +152,7 @@ updateToMixedConv =
   "insert into conversation (conv, protocol, group_id, epoch) values (?, ?, ?, ?)"
 
 updateToMLSConv :: PrepQuery W (ConvId, ProtocolTag) ()
-updateToMLSConv = "insert into conversation (conv, protocol, receipt_mode) values (?, ?, 0)"
+updateToMLSConv = "insert into conversation (conv, protocol) values (?, ?)"
 
 updateConvAccess :: PrepQuery W (C.Set Access, C.Set AccessRole, ConvId) ()
 updateConvAccess = {- `IF EXISTS`, but that requires benchmarking -} "update conversation set access = ?, access_roles_v2 = ? where conv = ?"

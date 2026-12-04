@@ -173,7 +173,7 @@ upsertConversationImpl lcnv nc = do
                              VALUES
                              ($1 :: uuid, $2 :: integer, $3 :: uuid?, $4 :: integer[], $5 :: integer[],
                               $6 :: text?, $7 :: uuid?, $8 :: bigint?, $9 :: integer?, $10 :: integer,
-                              $11 :: bytea?, $12 ::integer?, $13 :: integer?, $14 :: integer, 
+                              $11 :: bytea?, $12 ::integer?, $13 :: integer?, $14 :: integer,
                               $15 :: uuid?, $16 :: bigint?)
                              ON CONFLICT (id)
                              DO UPDATE
@@ -583,7 +583,7 @@ updateToMLSProtocolImpl convId =
     update =
       lmapPG
         [resultlessStatement|UPDATE conversation
-                             SET protocol = ($2 :: integer), receipt_mode = 0
+                             SET protocol = ($2 :: integer)
                              WHERE id = ($1 :: uuid)|]
 
 -- This doesn't check whether the conv belongs to the team because the cassandra
