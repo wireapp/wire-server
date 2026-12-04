@@ -25,6 +25,7 @@ library
     Wire.DeadUserNotificationWatcher
     Wire.Effects
     Wire.MeetingsCleanupWorker
+    Wire.TeamNotificationsCleanupWorker
     Wire.PostgresMigrations
 
   hs-source-dirs:     src
@@ -197,6 +198,7 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
+    Test.Wire.TeamNotificationsCleanupWorkerSpec
     Test.Wire.Util
 
   build-depends:
