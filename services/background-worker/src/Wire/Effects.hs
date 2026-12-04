@@ -139,6 +139,7 @@ import Wire.TeamStore.Cassandra (interpretTeamStoreToCassandra)
 import Wire.TeamStore.Postgres (interpretTeamStoreToPostgres)
 import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem.Interpreter (TeamSubsystemConfig (..), interpretTeamSubsystem)
+import Wire.UsageErrorRedaction (redactUsageError)
 import Wire.UserClientIndexStore (UserClientIndexStore)
 import Wire.UserClientIndexStore.Cassandra
 import Wire.UserGroupStore (UserGroupStore)
@@ -298,7 +299,7 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . mapError @RpcException (T.pack . displayException)
     . mapError @ClientError (T.pack . displayException)
     . mapError @FederationError (T.pack . displayException)
-    . mapError @UsageError (T.pack . show)
+    . mapError @UsageError redactUsageError
     . mapError @ParseException (T.pack . displayException)
     . mapError @MigrationError (T.pack . show)
     . mapError @InternalError (TL.toStrict . internalErrorDescription)
