@@ -71,6 +71,20 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: ../ci/.github/scripts/dev-build-inputs.sh
 
+      - name: Check the release manager URLs
+        env:
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$RM_STAGING_URL" ]] || missing+=(RM_STAGING_URL)
+          [[ -n "$RM_PROD_URL" ]] || missing+=(RM_PROD_URL)
+          if ((${#missing[@]})); then
+            echo "::error::secrets not set in the quay-publication environment: ${missing[*]}. The dev build would not be declared to the release managers; nothing was published."
+            exit 1
+          fi
+
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
           version: v3.19.0
