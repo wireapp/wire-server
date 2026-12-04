@@ -420,7 +420,8 @@ runBrigToIO e (AppT ma) = do
       clientSubsystemConfig =
         ClientSubsystemConfig
           { userMaxPermClients = fromMaybe Opt.defUserMaxPermClients e.settings.userMaxPermClients,
-            consumableNotificationsEnabled = e.settings.consumableNotifications
+            consumableNotificationsEnabled = e.settings.consumableNotifications,
+            keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime
           }
       backendNotificationQueueEnv =
         BackendNotificationQueueAccess.Env

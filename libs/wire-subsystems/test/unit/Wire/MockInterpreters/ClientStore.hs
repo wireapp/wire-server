@@ -129,10 +129,17 @@ handleClientStore = \case
           modifyStoredClient uid cid \stored' -> stored' {prekeys = rest}
           pure (Just (ClientPrekey cid prekey))
   AddMLSPublicKeys uid cid keys -> do
+    -- Like Cassandra, keys are inserted one by one with `IF NOT EXISTS`,
+    -- stopping at the first scheme which already has a key.
+    existing <-
+      gets $
+        foldMap (.client.clientMLSPublicKeys)
+          . (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
+    let (added, rest) = break ((`Map.member` existing) . fst) keys
     modifyStoredClient uid cid \stored ->
-      let merged = Map.union stored.client.clientMLSPublicKeys (Map.fromList keys)
+      let merged = Map.union stored.client.clientMLSPublicKeys (Map.fromList added)
        in stored {client = stored.client {clientMLSPublicKeys = merged}}
-    pure Nothing
+    pure $ DuplicateMLSPublicKey <$ listToMaybe rest
   LookupMLSPublicKey uid cid scheme ->
     gets $
       fmap (LBS.fromStrict)
@@ -141,6 +148,17 @@ handleClientStore = \case
             )
               <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
           )
+  ReplaceMLSPublicKey uid cid scheme expected new -> do
+    current <-
+      gets $
+        (Map.lookup scheme . (.client.clientMLSPublicKeys))
+          <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
+    if current == Just expected
+      then do
+        modifyStoredClient uid cid \stored ->
+          stored {client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys}}
+        pure (Right ())
+      else pure (Left current)
 
 modifyStoredClient ::
   (Member (State ClientStoreState) r) =>

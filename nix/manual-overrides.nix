@@ -174,6 +174,7 @@ hself: hsuper: {
   text-icu-translit = hlib.addPkgconfigDepend hsuper.text-icu-translit icu;
   types-common-journal = hlib.addBuildTool hsuper.types-common-journal protobuf;
   wire-api = hlib.addBuildTool hsuper.wire-api mls-test-cli;
+  wire-subsystems = hlib.addBuildTool hsuper.wire-subsystems mls-test-cli;
   wire-message-proto-lens = hlib.addBuildTool hsuper.wire-message-proto-lens protobuf;
   postgresql-libpq = hlib.overrideCabal
     (hlib.enableCabalFlag hsuper.postgresql-libpq "use-pkg-config")

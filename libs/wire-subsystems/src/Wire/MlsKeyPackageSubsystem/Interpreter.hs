@@ -15,10 +15,14 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Wire.MlsKeyPackageSubsystem.Interpreter (interpretMlsKeyPackageSubsystem) where
+module Wire.MlsKeyPackageSubsystem.Interpreter
+  ( interpretMlsKeyPackageSubsystem,
+    deleteMlsKeyPackagesNotSignedBy,
+  )
+where
 
 import Control.Concurrent qualified as C
-import Control.Error (atMay)
+import Control.Error (atMay, hush)
 import Control.Monad.Random (randomRIO)
 import Data.Id
 import Data.Map qualified as Map
@@ -45,6 +49,7 @@ interpretMlsKeyPackageSubsystem configuredLifetime lock = interpret $ \case
   CountMlsKeyPackages u c s -> countMlsKeyPackages configuredLifetime u c s
   DeleteMlsKeyPackages u c s rs -> deleteMlsKeyPackages u c s rs
   DeleteAllMlsKeyPackages u c ss -> deleteAllMlsKeyPackages u c ss
+  DeleteMlsKeyPackagesNotSignedBy u c scheme key -> deleteMlsKeyPackagesNotSignedBy u c scheme key
 
 insertMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
 insertMlsKeyPackages u c ps = Store.insertKeyPackages u c ps
@@ -53,13 +58,8 @@ hasMlsKeyPackages :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) =>
 hasMlsKeyPackages maxLifetime u c s = do
   rows <- Store.lookupKeyPackages u c s
   now <- embed getPOSIXTime
-  pure . any (isUsable now maxLifetime) $ mapMaybe decode rows
+  pure . any (isUsable now maxLifetime) $ mapMaybe (decodeKeyPackage . snd) rows
   where
-    decode :: (KeyPackageRef, KeyPackageData) -> Maybe KeyPackage
-    decode (_, packageData) = do
-      package <- either (const Nothing) Just (decodeMLS' (kpData packageData) :: Either Text (RawMLS KeyPackage))
-      pure package.value
-
     isUsable now configuredLifetime package =
       case package.leafNode.source of
         LeafNodeSourceKeyPackage lifetime -> isRight (validateKeyPackageLifetime now configuredLifetime lifetime)
@@ -69,13 +69,8 @@ hasMlsKeyPackagesBulk :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r
 hasMlsKeyPackagesBulk maxLifetime requests = do
   rows <- Store.lookupKeyPackagesBulk requests
   now <- embed getPOSIXTime
-  pure . Set.fromList . map fst . filter (any (isUsable now maxLifetime) . mapMaybe decode . snd) $ Map.toList rows
+  pure . Set.fromList . map fst . filter (any (isUsable now maxLifetime) . mapMaybe (decodeKeyPackage . snd) . snd) $ Map.toList rows
   where
-    decode :: (KeyPackageRef, KeyPackageData) -> Maybe KeyPackage
-    decode (_, packageData) = do
-      package <- either (const Nothing) Just (decodeMLS' (kpData packageData) :: Either Text (RawMLS KeyPackage))
-      pure package.value
-
     isUsable now configuredLifetime package =
       case package.leafNode.source of
         LeafNodeSourceKeyPackage lifetime -> isRight (validateKeyPackageLifetime now configuredLifetime lifetime)
@@ -131,21 +126,29 @@ deleteMlsKeyPackages u c s rs = Store.deleteKeyPackages u c s rs
 deleteAllMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [CipherSuiteTag] -> Sem r ()
 deleteAllMlsKeyPackages u c ss = Store.deleteAllKeyPackages u c ss
 
+deleteMlsKeyPackagesNotSignedBy :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> SignatureSchemeTag -> ByteString -> Sem r ()
+deleteMlsKeyPackagesNotSignedBy u c scheme key =
+  for_ (filter ((== scheme) . csSignatureScheme) [minBound .. maxBound]) $ \suite -> do
+    rows <- Store.lookupKeyPackages u c suite
+    -- key packages which cannot be decoded are deleted too
+    let refs = [ref | (ref, packageData) <- rows, ((.leafNode.signatureKey) <$> decodeKeyPackage packageData) /= Just key]
+    unless (null refs) $
+      Store.deleteKeyPackages u c suite refs
+
 -- | Fetch all unclaimed non-expired key packages for a given client and delete
 -- from the database those that have expired.
 getNonClaimedKeyPackages :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Maybe NominalDiffTime -> UserId -> ClientId -> CipherSuiteTag -> Sem r [(KeyPackageRef, KeyPackageData)]
 getNonClaimedKeyPackages maxLifetime u c s = do
   rows <- Store.lookupKeyPackages u c s
   now <- embed getPOSIXTime
-  let decoded = mapMaybe decode rows
+  let decoded = mapMaybe (\row -> (,row) <$> decodeKeyPackage (snd row)) rows
       (expired, usable) = partition (isExpired now maxLifetime) decoded
   Store.deleteKeyPackages u c s (map (fst . snd) expired)
   pure (map snd usable)
   where
-    decode :: (KeyPackageRef, KeyPackageData) -> Maybe (KeyPackage, (KeyPackageRef, KeyPackageData))
-    decode row@(_, packageData) = do
-      package <- either (const Nothing) Just (decodeMLS' (kpData packageData) :: Either Text (RawMLS KeyPackage))
-      pure (package.value, row)
     isExpired now configuredLifetime (package, _) = case package.leafNode.source of
       LeafNodeSourceKeyPackage lifetime -> isLeft (validateKeyPackageLifetime now configuredLifetime lifetime)
       _ -> True
+
+decodeKeyPackage :: KeyPackageData -> Maybe KeyPackage
+decodeKeyPackage = fmap (.value) . hush . decodeMLS' @(RawMLS KeyPackage) . (.kpData)

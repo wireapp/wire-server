@@ -1,0 +1,1 @@
+`PUT /clients/{client}` now accepts an optional `mls_key_rotations` field to rotate registered MLS signature keys for x509 clients (storing the provided key package and removing older ones for that signature scheme), and treats re-submitting an already-registered key in `mls_public_keys` as idempotent instead of failing with `mls-duplicate-public-key`.

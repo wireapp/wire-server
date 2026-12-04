@@ -87,6 +87,7 @@ interpretClientStoreCassandra env =
       -- MLS
       AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
+      ReplaceMLSPublicKey uid cid scheme expected new -> runCasClient $ replaceMLSPublicKeyImpl uid cid scheme expected new
 
 runCasClient :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => C.Client a -> Sem r a
 runCasClient action = do
@@ -301,6 +302,35 @@ addMLSPublicKey u c ss pk = do
           throw DuplicateMLSPublicKey
     _ -> pure ()
 
+-- | A lightweight transaction, so that concurrent rotations cannot both
+-- succeed. When its outcome is unknown (e.g. on a timeout), the request fails,
+-- and a retry finds either the expected or the new key.
+replaceMLSPublicKeyImpl ::
+  (MonadClient m) =>
+  UserId ->
+  ClientId ->
+  SignatureSchemeTag ->
+  ByteString ->
+  ByteString ->
+  m (Either (Maybe ByteString) ())
+replaceMLSPublicKeyImpl u c ss expected new = do
+  rows <-
+    trans
+      replaceMLSPublicKeyQuery
+      ( params
+          LocalQuorum
+          (Blob (LBS.fromStrict new), u, c, ss, Blob (LBS.fromStrict expected))
+      )
+        { serialConsistency = Just LocalSerialConsistency
+        }
+  -- A conditional update which is not applied returns the current key. Any
+  -- other outcome is reported as not applied, without a registered key.
+  pure $ case rows of
+    [row]
+      | C.fromRow 0 row == Right (Just True) -> Right ()
+      | otherwise -> Left . either (const Nothing) (fmap (LBS.toStrict . fromBlob)) $ C.fromRow 1 row
+    _ -> Left Nothing
+
 -------------------------------------------------------------------------------
 -- Queries
 
@@ -365,6 +395,11 @@ insertMLSPublicKeys :: PrepQuery W (UserId, ClientId, SignatureSchemeTag, Blob) 
 insertMLSPublicKeys =
   "INSERT INTO mls_public_keys (user, client, sig_scheme, key) \
   \VALUES (?, ?, ?, ?) IF NOT EXISTS"
+
+replaceMLSPublicKeyQuery :: PrepQuery W (Blob, UserId, ClientId, SignatureSchemeTag, Blob) Row
+replaceMLSPublicKeyQuery =
+  "UPDATE mls_public_keys SET key = ? \
+  \WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?"
 
 -------------------------------------------------------------------------------
 -- Conversions

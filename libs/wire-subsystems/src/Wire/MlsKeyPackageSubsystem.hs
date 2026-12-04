@@ -36,6 +36,9 @@ data MlsKeyPackageSubsystem m a where
   CountMlsKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> MlsKeyPackageSubsystem m Int64
   DeleteMlsKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageSubsystem m ()
   DeleteAllMlsKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageSubsystem m ()
+  -- | Delete the key packages of all the cipher suites of a signature scheme
+  -- which are not signed with the given key.
+  DeleteMlsKeyPackagesNotSignedBy :: UserId -> ClientId -> SignatureSchemeTag -> ByteString -> MlsKeyPackageSubsystem m ()
 
 makeSem ''MlsKeyPackageSubsystem
 
