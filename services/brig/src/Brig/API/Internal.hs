@@ -91,6 +91,7 @@ import Wire.API.UserGroup.Pagination
 import Wire.API.UserMap
 import Wire.ActivationCodeStore (ActivationCodeStore)
 import Wire.ActivationCodeStore qualified as ActivationCode
+import Wire.ActivationCodeVerificationStore (ActivationCodeVerificationStore)
 import Wire.AppStore (AppStore)
 import Wire.AppStore qualified as AppStore
 import Wire.AppSubsystem (AppSubsystem)
@@ -177,7 +178,7 @@ servantSitemap ::
     Member IndexedUserStore r,
     Member (Polysemy.Error UserSubsystemError) r,
     Member HashPassword r,
-    Member (Embed IO) r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
     Member (Input UserSubsystemConfig) r,
     Member (Polysemy.Error EnterpriseLoginSubsystemError) r,
@@ -256,7 +257,7 @@ accountAPI ::
     Member PasswordResetCodeStore r,
     Member HashPassword r,
     Member InvitationStore r,
-    Member (Embed IO) r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
     Member (Polysemy.Error UserSubsystemError) r,
     Member (Input UserSubsystemConfig) r,
@@ -267,7 +268,8 @@ accountAPI ::
     Member (Concurrency Unsafe) r,
     Member ClientStore r,
     Member ClientSubsystem r,
-    Member (ConnectionStore InternalPaging) r
+    Member (ConnectionStore InternalPaging) r,
+    Member Random r
   ) =>
   ServerT BrigIRoutes.AccountAPI (Handler r)
 accountAPI =
@@ -607,8 +609,10 @@ createUserNoVerify ::
     Member (Input (Local ())) r,
     Member HashPassword r,
     Member PasswordResetCodeStore r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
-    Member RateLimit r
+    Member RateLimit r,
+    Member Random r
   ) =>
   NewUser PlainTextPassword8 ->
   (Handler r) (Either RegisterError SelfProfile)
@@ -630,7 +634,8 @@ createUserNoVerifySpar ::
     Member Events r,
     Member PasswordResetCodeStore r,
     Member UserStore r,
-    Member UserKeyStore r
+    Member UserKeyStore r,
+    Member ActivationCodeVerificationStore r
   ) =>
   NewUserSpar ->
   (Handler r) (Either CreateUserSparError SelfProfile)
@@ -676,6 +681,7 @@ changeSelfEmailMaybeSendH ::
     Member UserKeyStore r,
     Member EmailSubsystem r,
     Member UserSubsystem r,
+    Member ActivationCodeVerificationStore r,
     Member UserStore r,
     Member ActivationCodeStore r,
     Member (Polysemy.Error UserSubsystemError) r,
@@ -686,7 +692,8 @@ changeSelfEmailMaybeSendH ::
     Member EnterpriseLoginSubsystem r,
     Member Events r,
     Member GalleyAPIAccess r,
-    Member PasswordResetCodeStore r
+    Member PasswordResetCodeStore r,
+    Member Random r
   ) =>
   UserId ->
   NoTotpCode EmailUpdate ->
@@ -723,6 +730,7 @@ changeSelfEmailMaybeSend ::
     Member EmailSubsystem r,
     Member UserSubsystem r,
     Member UserStore r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
     Member (Polysemy.Error UserSubsystemError) r,
     Member (Input UserSubsystemConfig) r,
@@ -731,7 +739,8 @@ changeSelfEmailMaybeSend ::
     Member SparAPIAccess r,
     Member GalleyAPIAccess r,
     Member Events r,
-    Member PasswordResetCodeStore r
+    Member PasswordResetCodeStore r,
+    Member Random r
   ) =>
   UserId ->
   EmailActivation ->
@@ -762,7 +771,8 @@ resendTeamMemberVerificationEmailH ::
     Member (Input UserSubsystemConfig) r,
     Member TinyLog r,
     Member DomainRegistrationStore r,
-    Member SparAPIAccess r
+    Member SparAPIAccess r,
+    Member Random r
   ) =>
   TeamId ->
   UserId ->
@@ -816,9 +826,7 @@ listActivatedAccountsH
       pure $ filter (\u -> u.userStatus /= Deleted) $ others <> byEmails
 
 getActivationCode ::
-  ( Member ActivationCodeStore r,
-    Member (Embed IO) r
-  ) =>
+  (Member ActivationCodeStore r) =>
   EmailAddress ->
   Handler r GetActivationCodeResp
 getActivationCode email = do

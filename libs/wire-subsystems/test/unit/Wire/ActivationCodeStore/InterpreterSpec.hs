@@ -19,22 +19,29 @@ module Wire.ActivationCodeStore.InterpreterSpec (spec) where
 
 import Data.Default
 import Data.Map qualified as Map
+import Data.Text qualified as Text
+import Data.Text.Ascii qualified as Ascii
 import Imports
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
+import Text.Printf (printf)
 import Wire.API.User.Activation
+import Wire.API.User.EmailAddress
 import Wire.ActivationCodeStore
+import Wire.ActivationCodeVerificationStore
 import Wire.MiniBackend
 import Wire.MockInterpreters.ActivationCodeStore
+import Wire.UserKeyStore
 
 spec :: Spec
 spec = do
   describe "ActivationCodeStore effect" $ do
     prop "a code can be looked up" $ \emailKey config ->
-      let c = emailKeyToCode emailKey
+      let key = mkActivationKey emailKey
+          c = emailKeyToCode emailKey
           localBackend =
-            def {activationCodes = Map.singleton emailKey (Nothing, c)}
+            def {activationCodes = Map.singleton (fromActivationKey key) (fromEmail (emailKeyOrig emailKey), Nothing, c, maxAttempts)}
           result =
             runNoFederationStack localBackend mempty config $
               lookupActivationCode emailKey
@@ -46,12 +53,56 @@ spec = do
               lookupActivationCode emailKey
        in result === Nothing
     prop "newly added code can be looked up" $ \emailKey mUid config ->
-      let c = emailKeyToCode emailKey
-          localBackend = def
-          (actCode, lookupRes) =
-            runNoFederationStack localBackend mempty config $ do
-              ac <-
-                (.activationCode)
-                  <$> newActivationCode emailKey undefined mUid
-              (ac,) <$> lookupActivationCode emailKey
-       in actCode === c .&&. lookupRes === Just (mUid, c)
+      let (act, lookupRes) =
+            runNoFederationStack def mempty config $ do
+              ac <- newActivationCode emailKey undefined mUid
+              lookupActivationCode emailKey <&> \r -> (ac,) r
+       in (act.activationKey === mkActivationKey emailKey)
+            .&&. (lookupRes === Just (mUid, act.activationCode))
+    prop "a correct code verifies" $ \email config ->
+      let key = mkEmailKey email
+          result =
+            runNoFederationStack def mempty config $
+              interpretActivationCodeVerificationStore $ do
+                a <- newActivationCode key undefined Nothing
+                verifyActivationCode (a.activationKey) (a.activationCode)
+       in result === Just (key, Nothing)
+    prop "a wrong code fails to verify" $ \email config ->
+      let key = mkEmailKey email
+          result =
+            runNoFederationStack def mempty config $
+              interpretActivationCodeVerificationStore $ do
+                a <- newActivationCode key undefined Nothing
+                verifyActivationCode (a.activationKey) (bumpCode (a.activationCode))
+       in result === Nothing
+    prop "the correct code verifies after maxAttempts wrong codes" $ \email config ->
+      let key = mkEmailKey email
+          (wrongResults, result, stored) =
+            runNoFederationStack def mempty config $
+              interpretActivationCodeVerificationStore $ do
+                a <- newActivationCode key undefined Nothing
+                ws <-
+                  replicateM (fromIntegral maxAttempts) $
+                    verifyActivationCode a.activationKey (bumpCode a.activationCode)
+                r <- verifyActivationCode a.activationKey a.activationCode
+                (ws,r,) <$> lookupActivationCode key
+       in wrongResults === replicate (fromIntegral maxAttempts) Nothing
+            .&&. result === Just (key, Nothing)
+            .&&. isJust stored === True
+    prop "one more wrong code than maxAttempts deletes the key" $ \email config ->
+      let key = mkEmailKey email
+          (result, stored) =
+            runNoFederationStack def mempty config $
+              interpretActivationCodeVerificationStore $ do
+                a <- newActivationCode key undefined Nothing
+                replicateM_ (fromIntegral maxAttempts + 1) $
+                  verifyActivationCode a.activationKey (bumpCode a.activationCode)
+                r <- verifyActivationCode a.activationKey a.activationCode
+                (r,) <$> lookupActivationCode key
+       in result === Nothing .&&. stored === Nothing
+  where
+    -- a code that is different from the given one
+    bumpCode :: ActivationCode -> ActivationCode
+    bumpCode c =
+      ActivationCode . Ascii.unsafeFromText . Text.pack . printf "%06d" $
+        (read @Int (Text.unpack (Ascii.toText (fromActivationCode c))) + 1) `mod` 1000000
