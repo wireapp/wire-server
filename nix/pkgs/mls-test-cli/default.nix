@@ -7,7 +7,7 @@ rustPlatform.buildRustPackage rec {
   src = fetchFromGitHub {
     owner = "wireapp";
     repo = "mls-test-cli";
-    rev = "27dd003c3e2d650137161ba60f4edf5906aa981b";
+    rev = "6f1f5d31e7e67a998846fc24afa739843d4e2801";
     sha256 = "sha256-C/qZE6J1XZ8Nbf5c2onH69BStvfNVFPuRL/PHxaO6aQ=";
   };
   pname = "mls-test-cli";
