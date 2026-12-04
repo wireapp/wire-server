@@ -41,6 +41,8 @@ import Hasql.Pool.Extended qualified as HasqlPoolExt
 import Hasql.Session (statement)
 import Hasql.Statement qualified as Hasql
 import Hasql.TH
+import Hasql.Transaction qualified as Transaction
+import Hasql.Transaction.Sessions (IsolationLevel (ReadCommitted), Mode (Write))
 import Imports
 import Polysemy
 import Polysemy.TinyLog
@@ -119,9 +121,11 @@ upsertImpl uid cid now c = do
   addMLSPublicKeysImpl uid cid (Map.assocs (newClientMLSPublicKeys c))
 
 deleteImpl :: (PGConstraints r) => UserId -> ClientId -> Sem r ()
-deleteImpl uid cid = do
-  runStatement (uid, cid) deleteClientStatement
-  runStatement (uid, cid) deletePrekeysStatement
+deleteImpl uid cid =
+  runTransactionWithRetry ReadCommitted Write $ do
+    Transaction.statement (uid, cid) deleteClientStatement
+    Transaction.statement (uid, cid) deletePrekeysStatement
+    Transaction.statement (uid, cid) deleteMLSPublicKeysStatement
 
 clientCapsToVector :: ClientCapabilityList -> Vector Int32
 clientCapsToVector =
@@ -432,6 +436,13 @@ deletePrekeysStatement :: Hasql.Statement (UserId, ClientId) ()
 deletePrekeysStatement =
   lmapPG
     [resultlessStatement|DELETE FROM prekeys
+                         WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                        |]
+
+deleteMLSPublicKeysStatement :: Hasql.Statement (UserId, ClientId) ()
+deleteMLSPublicKeysStatement =
+  lmapPG
+    [resultlessStatement|DELETE FROM mls_public_keys
                          WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
                         |]
 
