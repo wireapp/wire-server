@@ -2353,7 +2353,8 @@ server, verification can be turned off by settings `insecureSkipVerifyTls` to
 
 ## Configure PostgreSQL
 
-`brig`, `galley`, `gundeck`, `spar`, and `background-worker` require a PostgreSQL database. The configured user needs to
+`brig`, `galley`, `gundeck`, and `background-worker` require a PostgreSQL database;
+for `spar` it is optional (see below). The configured user needs to
 be able to write data and change the schema (e.g. create and alter tables.)
 
 The internal configuration YAML file format and the Helm charts for `brig` and
@@ -2458,6 +2459,12 @@ background-worker:
 same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
 external ids) are added to it by their respective migration tasks; until then the
 block mirrors the shared defaults and stays on Cassandra.
+
+PostgreSQL is optional for `spar` until one of its stores moves there: when
+`spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
+runs schema migrations. When it is set, `spar.config.postgresqlPool` is
+required as well. `spar.config.postgresMigration` is optional too, but must be
+complete when set. The chart ships no default for these settings.
 
 #### Migration for existing installations
 
