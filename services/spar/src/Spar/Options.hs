@@ -73,13 +73,14 @@ data Opts = Opts
     -- (on create/update and on AuthnResponse) must be listed or the request
     -- is rejected with 'SparIdPCertNotAllowed' (HTTP 403).
     idpCertFingerprintAllowlist :: !(Maybe CertFingerprintAllowlist),
-    -- | Postgres connection parameters (libpq key/value map).
-    postgresql :: !(Map Text Text),
-    -- | Postgres connection-pool sizing.
-    postgresqlPool :: !PoolConfig,
-    -- | Per-store Cassandra/Postgres storage-location flags (shared type;
-    --   Spar-relevant stores are added by their migration tasks).
-    postgresMigration :: !PostgresMigrationOpts,
+    -- | Optional Postgres connection parameters (libpq key/value map). When
+    --   absent, spar neither connects to Postgres nor runs migrations.
+    postgresql :: !(Maybe (Map Text Text)),
+    -- | Postgres connection-pool sizing; required when 'postgresql' is set.
+    postgresqlPool :: !(Maybe PoolConfig),
+    -- | Optional per-store Cassandra/Postgres storage-location flags (shared
+    --   type; Spar-relevant stores are added by their migration tasks).
+    postgresMigration :: !(Maybe PostgresMigrationOpts),
     -- | Optional path to a Postgres password secrets file (prod only).
     postgresqlPassword :: !(Maybe FilePathSecrets)
   }
