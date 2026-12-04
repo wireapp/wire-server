@@ -120,9 +120,9 @@ data CipherSuiteTag
   | MLS_128_DHKEMP256_AES128GCM_SHA256_P256
   | MLS_256_DHKEMP384_AES256GCM_SHA384_P384
   | MLS_256_DHKEMP521_AES256GCM_SHA512_P521
-  | -- Post-quantum suites from draft-ietf-mls-pq-ciphersuites. The draft has no
-    -- IANA codepoints yet, so these use Wire's private-use codepoints, which
-    -- must match the ones in core-crypto.
+  | -- Post-quantum suites, with the codepoints from table 2 of
+    -- https://www.ietf.org/archive/id/draft-ietf-mls-pq-ciphersuites-07.html
+    -- (the same ones core-crypto and openmls use).
     MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519
   | MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519
   | MLS_128_MLKEM768P256_AES128GCM_SHA256_P256
@@ -198,17 +198,17 @@ tagCipherSuite MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0x1
 tagCipherSuite MLS_128_DHKEMP256_AES128GCM_SHA256_P256 = CipherSuite 0x2
 tagCipherSuite MLS_256_DHKEMP384_AES256GCM_SHA384_P384 = CipherSuite 0x7
 tagCipherSuite MLS_256_DHKEMP521_AES256GCM_SHA512_P521 = CipherSuite 0x5
-tagCipherSuite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0xF001
-tagCipherSuite MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519 = CipherSuite 0xF002
-tagCipherSuite MLS_128_MLKEM768P256_AES128GCM_SHA256_P256 = CipherSuite 0xF003
-tagCipherSuite MLS_128_MLKEM768P256_AES256GCM_SHA384_P256 = CipherSuite 0xF004
-tagCipherSuite MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384 = CipherSuite 0xF005
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519 = CipherSuite 0xF006
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_P256 = CipherSuite 0xF007
-tagCipherSuite MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = CipherSuite 0xF008
-tagCipherSuite MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = CipherSuite 0xF009
-tagCipherSuite MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = CipherSuite 0xF00A
-tagCipherSuite MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = CipherSuite 0xF00B
+tagCipherSuite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0x0010
+tagCipherSuite MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519 = CipherSuite 0x0011
+tagCipherSuite MLS_128_MLKEM768P256_AES128GCM_SHA256_P256 = CipherSuite 0x0012
+tagCipherSuite MLS_128_MLKEM768P256_AES256GCM_SHA384_P256 = CipherSuite 0x0013
+tagCipherSuite MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384 = CipherSuite 0x0014
+tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519 = CipherSuite 0x0015
+tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_P256 = CipherSuite 0x0016
+tagCipherSuite MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = CipherSuite 0x0017
+tagCipherSuite MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = CipherSuite 0x0020
+tagCipherSuite MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = CipherSuite 0x0021
+tagCipherSuite MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = CipherSuite 0x0022
 
 data SomeHashAlgorithm where
   SomeHashAlgorithm :: (HashAlgorithm a) => a -> SomeHashAlgorithm
