@@ -2506,7 +2506,7 @@ therefore never alters a table that already exists in PostgreSQL. Operators
 whose PostgreSQL database still carries these tables from an older
 brig-on-PostgreSQL era must reconcile them before enabling the migration:
 if an existing table's columns do not match the schema the migration expects
-(see `libs/wire-subsystems/postgres-migrations/20261130101500-client-store.sql`,
+(see `libs/wire-subsystems/postgres-migrations/20261204121500-client-store.sql`,
 notably `client_id` as `text`), the migration leaves the divergent table in
 place and the store fails at runtime. In that case drop or rename the stale
 tables (after backing up any still-needed rows) so the migration can create

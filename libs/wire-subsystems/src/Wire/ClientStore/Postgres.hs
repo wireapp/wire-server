@@ -89,6 +89,8 @@ interpretClientStoreToPostgres = interpret $ \case
   AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
   LookupMLSPublicKey uid cid scheme ->
     fmap LBS.fromStrict <$> runStatement (uid, cid, scheme) selectMLSPublicKeyStatement
+  ReplaceMLSPublicKey uid cid scheme expected new ->
+    replaceMLSPublicKeyImpl uid cid scheme expected new
 
 --------------------------------------------------------------------------------
 -- Lifecycle
@@ -196,6 +198,28 @@ addMLSPublicKeysImpl uid cid keys = go keys
       if V.null rows
         then pure $ Just DuplicateMLSPublicKey
         else go rest
+
+-- | Mirrors the Cassandra 'replaceMLSPublicKeyImpl': the registered key is
+-- locked, and replaced only if it is still the expected one. Otherwise the
+-- registered key is returned.
+replaceMLSPublicKeyImpl ::
+  (PGConstraints r) =>
+  UserId ->
+  ClientId ->
+  SignatureSchemeTag ->
+  ByteString ->
+  ByteString ->
+  Sem r (Either (Maybe ByteString) ())
+replaceMLSPublicKeyImpl uid cid scheme expected new =
+  runTransactionWithRetry ReadCommitted Write $ do
+    mKey <- Transaction.statement (uid, cid, scheme) selectMLSPublicKeyForUpdateStatement
+    case mKey of
+      Just current
+        | current == expected -> do
+            Transaction.statement (uid, cid, scheme, new) updateMLSPublicKeyStatement
+            pure (Right ())
+      Just current -> pure (Left (Just current))
+      Nothing -> pure (Left Nothing)
 
 --------------------------------------------------------------------------------
 -- Lookups
@@ -484,6 +508,25 @@ insertMLSPublicKeyStatement =
                      ON CONFLICT (user_id, client_id, sig_scheme) DO NOTHING
                      RETURNING true :: boolean
                     |]
+
+selectMLSPublicKeyForUpdateStatement ::
+  Hasql.Statement (UserId, ClientId, SignatureSchemeTag) (Maybe ByteString)
+selectMLSPublicKeyForUpdateStatement =
+  lmapPG
+    [maybeStatement|SELECT key :: bytea
+                    FROM mls_public_keys
+                    WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text) AND sig_scheme = ($3 :: text)
+                    FOR UPDATE
+                   |]
+
+updateMLSPublicKeyStatement ::
+  Hasql.Statement (UserId, ClientId, SignatureSchemeTag, ByteString) ()
+updateMLSPublicKeyStatement =
+  lmapPG
+    [resultlessStatement|UPDATE mls_public_keys
+                         SET key = ($4 :: bytea)
+                         WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text) AND sig_scheme = ($3 :: text)
+                        |]
 
 selectMLSPublicKeyStatement ::
   Hasql.Statement (UserId, ClientId, SignatureSchemeTag) (Maybe ByteString)
