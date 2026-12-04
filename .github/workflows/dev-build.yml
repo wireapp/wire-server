@@ -38,6 +38,8 @@ jobs:
   dev-build:
     name: Dev build
     if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: quay-publication
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -86,14 +88,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: wireapp/wire-rm-actions
-          ref: 9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+          ref: 1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
           path: rm-actions
           sparse-checkout: scripts
           persist-credentials: false
 
       - name: Login to quay.io with the OIDC token of the job
         id: quay
-        uses: wireapp/wire-rm-actions/quay-login@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/quay-login@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           robot: wire+gha_wire-server
 
@@ -114,9 +116,9 @@ jobs:
       - name: Declare the dev build to the release managers, one record per component
         working-directory: src
         env:
-          RM_STAGING_URL: ${{ vars.RM_STAGING_URL }}
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
           RM_STAGING_AUDIENCE: wire-release-manager-staging
-          RM_PROD_URL: ${{ vars.RM_PROD_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
           RM_PROD_AUDIENCE: wire-release-manager-prod
           VERSION: ${{ steps.inputs.outputs.version }}
           COMMIT: ${{ steps.inputs.outputs.commit }}

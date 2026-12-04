@@ -45,12 +45,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - if: steps.touched.outputs.touched == 'true'
-        uses: wireapp/wire-rm-actions/compatibility@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/compatibility@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           file: publication/compatibility.yaml
 
       - if: steps.touched.outputs.touched == 'true'
-        uses: wireapp/wire-rm-actions/release-declaration@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/release-declaration@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           file: publication/declaration.json
           component: wire-server
