@@ -771,20 +771,22 @@ gundeck:
       #   name: <secret-name>
       #   key: <ca-attribute>
 
-    # Postgres connection settings
+    # Postgres connection settings (optional)
     #
+    # When `postgresql` is not set, gundeck does not connect to PostgreSQL.
+    # When it is set, `postgresqlPool` is required too.
     # Values are described in https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
     # To set the password via a gundeck secret see `secrets.pgPassword`.
-
-    postgresql:
-      host: postgresql # DNS name without protocol
-      port: "5432"
-      user: wire-server
-      dbname: wire-server
-    postgresqlPool:
-      size: 100
-      acquisitionTimeout: 10s
-      idlenessTimeout: 10m
+    #
+    # postgresql:
+    #   host: postgresql # DNS name without protocol
+    #   port: "5432"
+    #   user: wire-server
+    #   dbname: wire-server
+    # postgresqlPool:
+    #   size: 100
+    #   acquisitionTimeout: 10s
+    #   idlenessTimeout: 10m
     redis:
       host: redis-ephemeral
       port: 6379

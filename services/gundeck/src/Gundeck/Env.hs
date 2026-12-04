@@ -57,7 +57,7 @@ data Env = Env
     _applog :: !Logger.Logger,
     _manager :: !Manager,
     _cstate :: !ClientState,
-    _hasqlPool :: !HasqlPoolExt.Pool,
+    _hasqlPool :: !(Maybe HasqlPoolExt.Pool),
     _rstate :: !Redis.RobustConnection,
     _rstateAdditionalWrite :: !(Maybe Redis.RobustConnection),
     _awsEnv :: !Aws.Env,
@@ -70,6 +70,7 @@ makeLenses ''Env
 
 createEnv :: Opts -> IO ([Async ()], Env)
 createEnv o = do
+  pgSettings <- either fail pure (postgresSettings o)
   l <- Logger.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat)
   n <-
     newManager
@@ -99,7 +100,11 @@ createEnv o = do
       Nothing
       l
 
-  hspool <- initPostgresPool (o ^. postgresqlPool) (o ^. postgresql) (o ^. postgresqlPassword)
+  hspool <- case pgSettings of
+    Nothing -> do
+      Log.info l $ Log.msg (Log.val "PostgreSQL is not configured, skipping connection pool setup")
+      pure Nothing
+    Just (pgConfig, poolConfig) -> Just <$> initPostgresPool poolConfig pgConfig (o ^. postgresqlPassword)
   a <- Aws.mkEnv l o n
   io <-
     mkAutoUpdate
