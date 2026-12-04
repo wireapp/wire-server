@@ -70,7 +70,7 @@ import Wire.API.Routes.Version
 import Wire.API.Routes.Version.Wai
 import Wire.API.User (AccountStatus (PendingInvitation))
 import Wire.DeleteQueue
-import Wire.InvitationStore (InvitationStore, cleanupScimInvitationClaims)
+import Wire.InvitationStore (InvitationStore, cleanupInvitationEmailClaims)
 import Wire.OpenTelemetry (withTracer)
 import Wire.PostgresMigrations
 import Wire.Sem.Paging qualified as P
@@ -102,11 +102,11 @@ run opts = withTracer \tracer -> do
   turnDiscovery <- Calling.startTurnDiscovery e.appLogger e.fsWatcher e.turnEnv
   authMetrics <- Async.async (runBrigToIO e collectAuthMetrics)
   pendingActivationCleanupAsync <- startPeriodicCleanup e "pendingActivationCleanup" pendingActivationCleanup
-  scimInvitationClaimCleanupAsync <- startPeriodicCleanup e "scimInvitationClaimCleanup" scimInvitationClaimCleanup
+  invitationEmailClaimCleanupAsync <- startPeriodicCleanup e "invitationEmailClaimCleanup" invitationEmailClaimCleanup
 
   inSpan tracer "brig" defaultSpanArguments {kind = Otel.Server} (runSettingsWithCleanup (flush e.appLogger) s app Nothing) `finally` do
     Async.cancelMany $
-      [internalEventListener, pendingActivationCleanupAsync, scimInvitationClaimCleanupAsync, authMetrics]
+      [internalEventListener, pendingActivationCleanupAsync, invitationEmailClaimCleanupAsync, authMetrics]
         <> catMaybes [emailListener, sftDiscovery]
         <> turnDiscovery
     closeEnv e
@@ -249,10 +249,10 @@ pendingActivationCleanup = do
           when (P.pageHasMore p) $ do
             go =<< liftSem (UsersPendingActivationStore.list $ Just $ P.pageState p)
 
-scimInvitationClaimCleanup :: (Member InvitationStore r) => AppT r ()
-scimInvitationClaimCleanup = do
+invitationEmailClaimCleanup :: (Member InvitationStore r) => AppT r ()
+invitationEmailClaimCleanup = do
   now <- liftIO =<< asks (.currentTime)
-  liftSem $ cleanupScimInvitationClaims now
+  liftSem $ cleanupInvitationEmailClaims now
 
 -- | Interpret each pass separately so effect errors (e.g. PostgreSQL being
 -- unavailable during a restore) are caught without terminating the worker.

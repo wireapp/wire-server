@@ -220,7 +220,7 @@ createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> 
         lift $
           liftSem $
             internalCreateInvitation tid invId account handle inviteeRole localNothing fromEmail invreq
-  lift . liftSem $ Store.completeScimInvitation tid email invId
+  lift . liftSem $ Store.completeInvitationEmailClaim tid email invId
   pure user
 
 logInvitationRequest :: (Member TinyLog r) => (Msg -> Msg) -> (Handler r) (Invitation, InvitationCode) -> Handler r (Invitation, InvitationCode)

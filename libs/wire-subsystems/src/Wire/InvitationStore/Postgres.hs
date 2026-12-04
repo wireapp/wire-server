@@ -35,17 +35,19 @@ import Wire.InvitationStore.Cassandra
 import Wire.Postgres (PGConstraints, runStatement)
 import Wire.UserKeyStore (emailKeyUniq, mkEmailKey)
 
--- | Invitation records are still in Cassandra; new SCIM address claims are in Postgres.
+-- | Invitation records are still in Cassandra; manual and SCIM address claims are in Postgres.
+-- Keep the physical table name @scim_invitation_claim@ so old and new Brig
+-- versions can use the same claims during a rollout.
 interpretInvitationStore :: forall r. (PGConstraints r) => ClientState -> InterpreterFor InvitationStore r
 interpretInvitationStore casClient = interpret $ \case
   InsertInvitation newInv timeout -> runCas $ insertInvitationImpl newInv timeout
   LookupInvitation tid iid -> runCas $ lookupInvitationImpl tid iid
   UpdateInvitationRole tid iid role -> runCas $ updateInvitationRoleImpl tid iid role
   LookupInvitationsByEmail email -> runCas $ lookupInvitationsByEmailImpl email
-  ReserveScimInvitation tid email iid expiresAt -> reserveScimInvitationImpl casClient tid email iid expiresAt
-  CleanupScimInvitationClaims now -> cleanupScimInvitationClaimsImpl casClient now
-  CompleteScimInvitation tid email iid -> completeScimInvitationImpl tid email iid
-  CancelScimInvitation tid email iid -> cancelScimInvitationImpl tid email iid
+  ReserveInvitationEmail tid email iid expiresAt -> reserveInvitationEmailImpl casClient tid email iid expiresAt
+  CleanupInvitationEmailClaims now -> cleanupInvitationEmailClaimsImpl casClient now
+  CompleteInvitationEmailClaim tid email iid -> completeInvitationEmailClaimImpl tid email iid
+  CancelInvitationEmailClaim tid email iid -> cancelInvitationEmailClaimImpl tid email iid
   InsertPendingScimUser tid email uid -> runCas $ insertPendingScimUserImpl tid email uid
   LookupPendingScimUsers tid email -> runCas $ lookupPendingScimUsersImpl tid email
   DeletePendingScimUser tid email uid -> runCas $ deletePendingScimUserImpl tid email uid
@@ -58,8 +60,8 @@ interpretInvitationStore casClient = interpret $ \case
     runCas :: Client a -> Sem r a
     runCas = embed . runClient casClient
 
-reserveScimInvitationImpl :: (PGConstraints r) => ClientState -> TeamId -> EmailAddress -> InvitationId -> UTCTime -> Sem r Bool
-reserveScimInvitationImpl casClient tid email iid expiresAt = do
+reserveInvitationEmailImpl :: (PGConstraints r) => ClientState -> TeamId -> EmailAddress -> InvitationId -> UTCTime -> Sem r Bool
+reserveInvitationEmailImpl casClient tid email iid expiresAt = do
   let team = toUUID tid
       key = emailKeyUniq (mkEmailKey email)
       invitation = toUUID iid
@@ -100,8 +102,8 @@ reserveScimInvitationImpl casClient tid email iid expiresAt = do
 
 -- | Page by the last checked row, including when it was retained, so old
 -- live invitations or failed lookups do not starve the rest of the sweep.
-cleanupScimInvitationClaimsImpl :: (PGConstraints r) => ClientState -> UTCTime -> Sem r ()
-cleanupScimInvitationClaimsImpl casClient now = do
+cleanupInvitationEmailClaimsImpl :: (PGConstraints r) => ClientState -> UTCTime -> Sem r ()
+cleanupInvitationEmailClaimsImpl casClient now = do
   firstPage <-
     runStatement now $
       [vectorStatement|
@@ -138,8 +140,8 @@ cleanupScimInvitationClaimsImpl casClient now = do
             |]
         go nextPage
 
-cancelScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
-cancelScimInvitationImpl tid email iid =
+cancelInvitationEmailClaimImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
+cancelInvitationEmailClaimImpl tid email iid =
   runStatement (toUUID tid, emailKeyUniq (mkEmailKey email), toUUID iid) $
     [resultlessStatement|
       DELETE FROM scim_invitation_claim
@@ -147,8 +149,8 @@ cancelScimInvitationImpl tid email iid =
         AND invitation = $3 :: uuid AND claim_status = 0
     |]
 
-completeScimInvitationImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
-completeScimInvitationImpl tid email iid =
+completeInvitationEmailClaimImpl :: (PGConstraints r) => TeamId -> EmailAddress -> InvitationId -> Sem r ()
+completeInvitationEmailClaimImpl tid email iid =
   runStatement (toUUID tid, emailKeyUniq (mkEmailKey email), toUUID iid) $
     [resultlessStatement|
       UPDATE scim_invitation_claim SET claim_status = 1

@@ -38,7 +38,6 @@ where
 
 import Bilge
 import qualified Cassandra as Cas
-import Control.Exception (assert)
 import Control.Lens hiding ((.=))
 import Control.Monad.Trans.Maybe (MaybeT (..), runMaybeT)
 import Data.Aeson as Aeson (encode, object, (.=))
@@ -205,7 +204,9 @@ createSamlUserWithId teamid buid suid role = do
     either (throwSparSem . SparBadUserName . LText.pack) pure $
       Intra.mkUserName Nothing (That suid)
   buid' <- BrigAPIAccess.createSAML suid buid teamid uname ManagedByWire Nothing Nothing Nothing role
-  assert (buid == buid') $ pure ()
+  unless (either (const False) (== buid) buid') $
+    throwSparSem $
+      SparInternalError "Brig did not create the expected SAML user"
   SAMLUserStore.insert suid buid
 
 -- | If the team has no scim token, call 'createSamlUser'.  Otherwise, raise "invalid

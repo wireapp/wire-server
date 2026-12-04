@@ -81,7 +81,6 @@ import Data.ByteString.Conversion
 import Data.Code
 import Data.Coerce (coerce)
 import Data.Currency qualified as Currency
-import Data.Handle (Handle (fromHandle))
 import Data.Id as Id
 import Data.Json.Util
 import Data.LegalHold (UserLegalHoldStatus (..), defUserLegalHoldStatus)
@@ -240,11 +239,16 @@ createUserSpar new = do
   account <- lift $ newStoredUser new' Nothing (Just tid)
   domain <- viewFederationDomain
   let u = newStoredUserToUser (Qualified account domain) handle'
+  case handle' of
+    Nothing -> lift . liftSem $ UserStore.createUser account Nothing
+    Just h -> do
+      when (isBlacklistedHandle h) $
+        throwE (CreateUserSparHandleError ChangeHandleInvalid)
+      created <- lift . liftSem $ UserStore.createUserWithHandle account h
+      unless created $ throwE (CreateUserSparHandleError ChangeHandleExists)
+
   lift . liftSem $ do
     let uid = account.id
-
-    -- FUTUREWORK: make this transactional if possible
-    UserStore.createUser account Nothing
     for_ new.newUserSparRichInfo $
       UserStore.updateRichInfo uid . unRichInfo
     GalleyAPIAccess.createSelfConv uid
@@ -258,16 +262,8 @@ createUserSpar new = do
   luid <- lift $ ensureLocal (userQualifiedId u)
   lift $ initAccountFeatureConfig (tUnqualified luid)
 
-  -- Set handle
-  lift $ updateHandle' luid handle'
-
   pure $! CreateUserResult u Nothing (Just userTeam)
   where
-    updateHandle' :: Local UserId -> Maybe Handle -> AppT r ()
-    updateHandle' _ Nothing = pure ()
-    updateHandle' luid (Just h) =
-      liftSem $ User.updateHandle luid Nothing UpdateOriginScim (fromHandle h)
-
     addUserToTeamSSO :: User -> TeamId -> UserIdentity -> Role -> ExceptT RegisterError (AppT r) CreateUserTeam
     addUserToTeamSSO account tid ident role = do
       let uid = userId account
