@@ -71,6 +71,7 @@ postgresMigration:
   properties: postgresql
   teamStore: postgresql
   notifications: postgresql
+  userKey: cassandra
 
 settings:
   httpPoolSize: 1024
