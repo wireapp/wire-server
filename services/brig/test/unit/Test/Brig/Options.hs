@@ -81,6 +81,17 @@ tests =
             validatePropertiesStorage CassandraStorage @?= Right (),
           testCase "accepts postgresql" $
             validatePropertiesStorage PostgresqlStorage @?= Right ()
+        ],
+      testGroup
+        "invitation storage validation"
+        [ testCase "rejects migration-to-postgresql" $
+            case validateInvitationStorage MigrationToPostgresql of
+              Left err -> assertBool "error names the setting" ("postgresMigration.invitations" `isPrefixOf` err)
+              Right () -> assertFailure "expected migration-to-postgresql to be rejected",
+          testCase "accepts cassandra" $
+            validateInvitationStorage CassandraStorage @?= Right (),
+          testCase "accepts postgresql" $
+            validateInvitationStorage PostgresqlStorage @?= Right ()
         ]
     ]
   where
