@@ -476,6 +476,7 @@ spec = describe "UserSubsystem.Interpreter" do
                   .&&. userAfterUpdate.userDisplayName === fromMaybe userBeforeUpdate.userDisplayName update.name
                   .&&. userAfterUpdate.userPict === fromMaybe userBeforeUpdate.userPict update.pict
                   .&&. userAfterUpdate.userAssets === fromMaybe userBeforeUpdate.userAssets update.assets
+                  .&&. userAfterUpdate.userVirtualBackground === fromMaybe userBeforeUpdate.userVirtualBackground update.virtualBackground
                   .&&. userAfterUpdate.userAccentId === fromMaybe userBeforeUpdate.userAccentId update.accentId
                   .&&. userAfterUpdate.userLocale === fromMaybe userBeforeUpdate.userLocale update.locale
               Left UserSubsystemMlsRemovalNotAllowed -> mlsRemoval === True
@@ -492,25 +493,37 @@ spec = describe "UserSubsystem.Interpreter" do
                 if BaseProtocolMLSTag `member` (fromMaybe mempty alice.supportedProtocols)
                   then BaseProtocolMLSTag `insert` protocols
                   else protocols
+            profileUpdate =
+              (emptyUserUpdatedData alice.id)
+                { eupName = update.name,
+                  eupTextStatus = update.textStatus,
+                  eupPict = update.pict,
+                  eupAccentId = update.accentId,
+                  eupAssets = update.assets,
+                  eupLocale = update.locale,
+                  eupSupportedProtocols = mProtocolUpdates
+                }
+            -- no (empty) contacts event when only the virtual background changes
+            onlyVirtualBackground =
+              isJust update.virtualBackground && profileUpdate == emptyUserUpdatedData alice.id
             events = runNoFederationStack localBackend mempty config do
               updateUserProfile lusr connId UpdateOriginScim update {supportedProtocols = mProtocolUpdates}
               get @[MiniEvent]
          in events
+              -- Events are stored newest first. The virtual background is never
+              -- part of the event sent to contacts; it gets its own (self-only)
+              -- event, emitted after the main one.
               === [ MkMiniEvent
                       alice.id
                       connId
                       ( UserEvent . UserUpdated $
-                          (emptyUserUpdatedData alice.id)
-                            { eupName = update.name,
-                              eupTextStatus = update.textStatus,
-                              eupPict = update.pict,
-                              eupAccentId = update.accentId,
-                              eupAssets = update.assets,
-                              eupLocale = update.locale,
-                              eupSupportedProtocols = mProtocolUpdates
-                            }
+                          (emptyUserUpdatedData alice.id) {eupVirtualBackground = Just vb}
                       )
+                  | vb <- maybeToList update.virtualBackground
                   ]
+                <> [ MkMiniEvent alice.id connId (UserEvent (UserUpdated profileUpdate))
+                   | not onlyVirtualBackground
+                   ]
 
     describe "getAccountsBy" do
       prop "GetBy userId when pending fails if not explicitly allowed" $

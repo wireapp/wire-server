@@ -21,6 +21,7 @@ module Test.User where
 
 import API.Brig
 import API.BrigInternal as I
+import API.Cargohold
 import API.Common
 import API.GalleyInternal
 import qualified API.Spar as Spar
@@ -29,6 +30,7 @@ import Control.Monad.Reader
 import qualified Data.Aeson as Aeson
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as UUID
+import Notifications
 import SetupHelpers
 import Testlib.Prelude
 import Testlib.ResourcePool
@@ -201,6 +203,58 @@ testUpdateSelf (MkTagged mode) = do
         getSelf mem1 `bindResponse` \resp -> do
           resp.status `shouldMatchInt` 200
           resp.json %. "locale" `shouldMatch` newLocale
+
+testVirtualBackground :: (HasCallStack) => App ()
+testVirtualBackground = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  (_, avatarKey, _) <- uploadProfilePicture alice
+  let uploadBackground = do
+        payload <- ("background=" <>) <$> randomId
+        asset <- bindResponse (uploadAsset alice payload) (getJSON 201)
+        key <- asset %. "key" & asString
+        pure $ object ["key" .= key, "size" .= "complete", "type" .= "image"]
+      checkSelfBackground expected = bindResponse (getSelf alice) $ \resp -> do
+        resp.status `shouldMatchInt` 200
+        case expected of
+          Nothing -> resp.json `assertFieldMissing` "virtual_background"
+          Just background -> resp.json %. "virtual_background" `shouldMatch` background
+        -- the avatar is left untouched
+        (resp.json %. "assets" & asList) >>= mapM (%. "key") >>= (`shouldMatch` [avatarKey])
+
+      isVirtualBackgroundNotif n =
+        isUserUpdatedNotif n &&~ (isJust <$> lookupField n "payload.0.user.virtual_background")
+
+  checkSelfBackground Nothing
+
+  -- set: only alice's own clients are notified, contacts are not
+  background1 <- uploadBackground
+  withWebSockets [alice, bob] $ \[wsAlice, wsBob] -> do
+    putSelfVirtualBackground alice (Just background1) >>= assertSuccess
+    notif <- awaitMatch isVirtualBackgroundNotif wsAlice
+    notif %. "payload.0.user.virtual_background" `shouldMatch` background1
+    assertNoEvent 2 wsBob
+  checkSelfBackground (Just background1)
+
+  -- the background is private: other users never see it
+  bindResponse (getUser bob alice) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `assertFieldMissing` "virtual_background"
+
+  -- replace
+  background2 <- uploadBackground
+  putSelfVirtualBackground alice (Just background2) >>= assertSuccess
+  checkSelfBackground (Just background2)
+
+  -- updating other fields leaves the background unchanged
+  putSelf alice def {name = Just "Alice"} >>= assertSuccess
+  checkSelfBackground (Just background2)
+
+  -- remove
+  withWebSocket alice $ \wsAlice -> do
+    putSelfVirtualBackground alice Nothing >>= assertSuccess
+    notif <- awaitMatch isVirtualBackgroundNotif wsAlice
+    notif %. "payload.0.user.virtual_background" `shouldMatch` Null
+  checkSelfBackground Nothing
 
 data TestUpdateSelfMode
   = TestUpdateDisplayName

@@ -1163,6 +1163,7 @@ updateUser uid conn uu = do
             pict = uu.uupPict,
             textStatus = uu.uupTextStatus,
             assets = uu.uupAssets,
+            virtualBackground = uu.uupVirtualBackground,
             accentId = uu.uupAccentId
           }
   lift . liftSem $

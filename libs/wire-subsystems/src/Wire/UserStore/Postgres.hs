@@ -23,6 +23,7 @@ module Wire.UserStore.Postgres
     deleteAssetsStatement,
     insertAssetsStatement,
     mkAssetRows,
+    updateVirtualBackgroundStatement,
   )
 where
 
@@ -31,6 +32,7 @@ import Data.Handle
 import Data.Id
 import Data.Json.Util
 import Data.Map qualified as Map
+import Data.Profunctor (lmap)
 import Data.Qualified (Qualified (qUnqualified))
 import Data.Time
 import Data.Tuple.Extra (fst3)
@@ -115,7 +117,7 @@ type
     Maybe UserSSOId, ColourId, Bool, Maybe AccountStatus,
     Maybe UTCTimeMillis, Maybe Language, Maybe Country, Maybe ProviderId, Maybe ServiceId,
     Maybe Handle, Maybe TeamId, Maybe ManagedBy, Maybe (Set BaseProtocolTag), Maybe Bool,
-    UserType
+    UserType, Maybe AssetKey, Maybe AssetSize
   )
 
 storedUserFromRow :: SelectUserRow -> StoredUser
@@ -123,9 +125,10 @@ storedUserFromRow (id_, name, textStatus, pict, email, emailUnvalidated,
                    ssoId, accentId, activated, status,
                    expires, language, country, providerId, serviceId,
                    handle, teamId, managedBy, supportedProtocols, searchable,
-                   userTypeInDB)
+                   userTypeInDB, virtualBackgroundKey, virtualBackgroundSize)
                    = StoredUser{ id = id_,
                                  assets = Nothing,
+                                 virtualBackground = (`ImageAsset` virtualBackgroundSize) <$> virtualBackgroundKey,
                                  userType = Just userTypeInDB,
                                  ..
                                }
@@ -265,6 +268,19 @@ deleteAssetsStatement =
   lmapPG
     [resultlessStatement|DELETE FROM asset where user_id = $1 :: uuid|]
 
+-- | Dedicated statement (rather than COALESCE in 'updateUserImpl') so that the
+-- virtual background can be removed by setting it to NULL.
+updateVirtualBackgroundStatement :: Hasql.Statement (UserId, Maybe Asset) ()
+updateVirtualBackgroundStatement =
+  lmap (\(uid, vb) -> (uid, (.assetKey) <$> vb, (.assetSize) =<< vb)) $
+    lmapPG
+      [resultlessStatement|
+      UPDATE wire_user
+      SET virtual_background_key = $2 :: text?,
+          virtual_background_size = $3 :: integer?
+      WHERE id = ($1 :: uuid)
+    |]
+
 getUsersImpl :: (PGConstraints r, Member TinyLog r) => [UserId] -> Sem r [StoredUser]
 getUsersImpl uids = do
   (userRows, deletedUserIds, assetRows) <-
@@ -292,6 +308,7 @@ getUsersImpl uids = do
             emailUnvalidated = Nothing,
             ssoId = Nothing,
             assets = Nothing,
+            virtualBackground = Nothing,
             activated = False,
             expires = Nothing,
             language = Nothing,
@@ -335,7 +352,7 @@ getUsersImpl uids = do
           sso_id :: jsonb?, accent_id :: integer, activated :: boolean, account_status :: integer?,
           expires :: timestamptz?, language :: text?, country :: text?, provider :: uuid?, service :: uuid?,
           handle :: text?, team :: uuid?, managed_by :: integer?, supported_protocols :: integer?, searchable :: boolean?,
-          user_type :: integer
+          user_type :: integer, virtual_background_key :: text?, virtual_background_size :: integer?
           FROM wire_user
           WHERE id = ANY($1 :: uuid[])
         |]
@@ -564,7 +581,7 @@ getScimUsersPaginatedImpl tid excludedIds maxResults mOffset =
           sso_id :: jsonb?, accent_id :: integer, activated :: boolean, account_status :: integer?,
           expires :: timestamptz?, language :: text?, country :: text?, provider :: uuid?, service :: uuid?,
           handle :: text?, team :: uuid?, managed_by :: integer?, supported_protocols :: integer?, searchable :: boolean?,
-          user_type :: integer
+          user_type :: integer, virtual_background_key :: text?, virtual_background_size :: integer?
           FROM wire_user
           WHERE team = $1 :: uuid
           AND managed_by = 1
@@ -586,6 +603,8 @@ updateUserImpl uid MkStoredUserUpdate {..} = do
     for_ assets $ \newAssets -> do
       Transaction.statement uid deleteAssetsStatement
       Transaction.statement (mkAssetRows uid newAssets) insertAssetsStatement
+    for_ virtualBackground $ \newVirtualBackground ->
+      Transaction.statement (uid, newVirtualBackground) updateVirtualBackgroundStatement
   where
     updateUserFields :: Hasql.Statement (UserId, Maybe Name, Maybe TextStatus, Maybe Pict, Maybe ColourId, Maybe (Set BaseProtocolTag)) ()
     updateUserFields =

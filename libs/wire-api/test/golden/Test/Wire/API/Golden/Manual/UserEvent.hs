@@ -35,6 +35,8 @@ module Test.Wire.API.Golden.Manual.UserEvent
     testObject_UserEvent_17,
     testObject_UserEvent_18,
     testObject_UserEvent_19,
+    testObject_UserEvent_20,
+    testObject_UserEvent_21,
   )
 where
 
@@ -47,6 +49,7 @@ import Data.LanguageCodes as L
 import Data.Qualified
 import Data.UUID qualified as UUID (fromString)
 import Imports
+import Wire.API.Asset
 import Wire.API.Connection
 import Wire.API.Properties
 import Wire.API.User
@@ -95,6 +98,7 @@ testObject_UserEvent_6 =
             (Just alice.userPict)
             (Just alice.userAccentId)
             (Just alice.userAssets)
+            Nothing
             alice.userHandle
             (Just alice.userLocale)
             (Just alice.userManagedBy)
@@ -203,6 +207,7 @@ testObject_UserEvent_18 =
             (Just alice.userPict)
             (Just alice.userAccentId)
             (Just alice.userAssets)
+            Nothing
             alice.userHandle
             (Just alice.userLocale)
             (Just alice.userManagedBy)
@@ -215,6 +220,31 @@ testObject_UserEvent_18 =
 
 testObject_UserEvent_19 :: Event
 testObject_UserEvent_19 = UserEvent UserSessionRefreshSuggested
+
+testObject_UserEvent_20 :: Event
+testObject_UserEvent_20 =
+  UserEvent
+    ( UserUpdated
+        (emptyUserUpdatedData (userId alice))
+          { eupVirtualBackground =
+              Just
+                ( Just
+                    ( ImageAsset
+                        (AssetKeyV3 (Id (fromJust (UUID.fromString "5cd81cc4-c643-4e9c-849c-c596a88c27fd"))) AssetEternal)
+                        (Just AssetComplete)
+                    )
+                )
+          }
+    )
+
+testObject_UserEvent_21 :: Event
+testObject_UserEvent_21 =
+  UserEvent
+    ( UserUpdated
+        (emptyUserUpdatedData (userId alice))
+          { eupVirtualBackground = Just Nothing
+          }
+    )
 
 --------------------------------------------------------------------------------
 
@@ -233,6 +263,7 @@ alice =
       userTextStatus = rightToMaybe $ mkTextStatus "text status",
       userPict = Pict {fromPict = []},
       userAssets = [],
+      userVirtualBackground = Nothing,
       userAccentId = ColourId {fromColourId = 1},
       userStatus = Deleted,
       userLocale =
@@ -264,6 +295,7 @@ bob =
       userTextStatus = rightToMaybe $ mkTextStatus "text status",
       userPict = Pict {fromPict = []},
       userAssets = [],
+      userVirtualBackground = Nothing,
       userAccentId = ColourId {fromColourId = 2},
       userStatus = Active,
       userLocale =

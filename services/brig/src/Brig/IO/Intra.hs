@@ -250,6 +250,9 @@ dispatchNotifications orig conn e = case e of
   UserUpdated UserUpdatedData {..}
     -- This relies on the fact that we never change the locale AND something else.
     | isJust eupLocale -> notifySelf event orig V2.RouteDirect conn
+    -- The virtual background is private: it is always sent in its own event
+    -- (see 'Wire.UserSubsystem.Interpreter.mkVirtualBackgroundUpdateEvent').
+    | isJust eupVirtualBackground -> notifySelf event orig V2.RouteDirect conn
     | otherwise -> notifyContacts event orig V2.RouteDirect conn
   UserActivated {} -> notifySelf event orig V2.RouteAny conn
   UserIdentityUpdated {} -> notifySelf event orig V2.RouteDirect conn

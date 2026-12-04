@@ -45,6 +45,8 @@ data StoredUserUpdate = MkStoredUserUpdate
     textStatus :: Maybe TextStatus,
     pict :: Maybe Pict,
     assets :: Maybe [Asset],
+    -- | 'Just Nothing' removes the virtual background.
+    virtualBackground :: Maybe (Maybe Asset),
     accentId :: Maybe ColourId,
     locale :: Maybe Locale,
     supportedProtocols :: Maybe (Set BaseProtocolTag)
@@ -53,7 +55,17 @@ data StoredUserUpdate = MkStoredUserUpdate
   deriving (Arbitrary) via GenericUniform StoredUserUpdate
 
 instance Default StoredUserUpdate where
-  def = MkStoredUserUpdate Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+  def =
+    MkStoredUserUpdate
+      { name = Nothing,
+        textStatus = Nothing,
+        pict = Nothing,
+        assets = Nothing,
+        virtualBackground = Nothing,
+        accentId = Nothing,
+        locale = Nothing,
+        supportedProtocols = Nothing
+      }
 
 -- | Update user handle (this involves several http requests for locking the required handle).
 -- The old/previous handle (for deciding idempotency).
