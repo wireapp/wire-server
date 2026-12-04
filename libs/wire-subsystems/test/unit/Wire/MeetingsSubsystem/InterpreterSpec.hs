@@ -50,7 +50,8 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (NonNegative, arbitrary, counterexample, generate, getNonNegative, ioProperty, (.&&.), (===), (==>))
 import URI.ByteString (parseURI, strictURIParserOptions)
-import Wire.API.Conversation (Access (CodeAccess, InviteAccess), AccessRole (GuestAccessRole), Conversation (metadata, qualifiedId), ConversationMetadata (cnvmAccess, cnvmAccessRoles, cnvmTeam), defRole)
+import Wire.API.Conversation (Access (CodeAccess, InviteAccess), AccessRole (GuestAccessRole), Conversation (metadata, qualifiedId), ConversationMetadata (cnvmAccess, cnvmAccessRoles, cnvmCellsState, cnvmTeam), defRole)
+import Wire.API.Conversation.CellsState (CellsState (CellsDisabled))
 import Wire.API.Conversation.Role (pattern DeleteConversation)
 import Wire.API.Error (ErrorS)
 import Wire.API.Error.Galley (GalleyError (TeamMemberNotFound, TeamNotFound), InvalidTimesReason (..), MeetingError (..), pattern ActionDenied)
@@ -724,7 +725,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         map (.id) listedAfter `shouldBe` []
         (.id) <$> fetchedAfter `shouldBe` Nothing
 
-  it "creates meeting conversation with invite and code access" $ do
+  it "creates meeting conversation with invite and code access and cells disabled" $ do
     let now = UTCTime (fromGregorian 2026 1 1) 0
         gen = mkStdGen 42
         uid = Id $ read "00000000-0000-0000-0000-000000000001"
@@ -746,13 +747,18 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
 
     result <- runTestStack now gen Map.empty def $ do
       meeting <- createMeeting zUser (Just (ConnId "test-conn")) Nothing newMeeting
-      pure (meeting.conversation.metadata.cnvmAccess, meeting.conversation.metadata.cnvmAccessRoles)
+      stored <- internalGetConversation (qUnqualified meeting.conversation.qualifiedId)
+      let md = meeting.conversation.metadata
+      pure (md.cnvmAccess, md.cnvmAccessRoles, md.cnvmCellsState, (.metadata.cnvmCellsState) <$> stored)
 
     case result of
       Left err -> fail $ "Error: " <> show err
-      Right (access, roles) -> do
+      Right (access, roles, cells, storedCells) -> do
         access `shouldBe` [InviteAccess, CodeAccess]
         roles `shouldBe` Set.insert GuestAccessRole defRole
+        -- Meeting conversations never get Cells (Wire Drive).
+        cells `shouldBe` CellsDisabled
+        storedCells `shouldBe` Just CellsDisabled
 
   it "fails to create a meeting if end_time is not after start_time" $ do
     let now = UTCTime (fromGregorian 2026 1 1) 0

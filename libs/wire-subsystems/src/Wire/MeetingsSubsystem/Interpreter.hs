@@ -407,7 +407,8 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
             newConvUsersRole = roleNameWireAdmin,
             newConvProtocol = BaseProtocolMLSTag,
             newConvGroupConvType = MeetingConversation,
-            newConvCells = True,
+            -- Meeting conversations never get Cells (Wire Drive), see WPB-30640.
+            newConvCells = False,
             newConvChannelAddPermission = Nothing,
             newConvSkipCreator = False,
             newConvParent = Nothing,
