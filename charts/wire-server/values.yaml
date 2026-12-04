@@ -903,37 +903,43 @@ spar:
       #   name: <secret-name>
       #   key: <ca-attribute>
 
-    # Postgres connection (libpq key/value map). See:
-    # https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
-    postgresql:
-      host: postgresql
-      port: "5432"
-      user: wire-server
-      dbname: wire-server
-    postgresqlPool:
-      size: 100
-      acquisitionTimeout: 10s
-      idlenessTimeout: 10m
-    # Per-store storage-location flags (shared type). Spar-relevant stores are
-    # added by their migration tasks; defaults stay on Cassandra. Every key
-    # is mandatory (strict FromJSON).
-    postgresMigration:
-      conversation: cassandra
-      conversationCodes: cassandra
-      teamFeatures: cassandra
-      domainRegistration: cassandra
-      user: cassandra
-      blockList: cassandra
-      passwordReset: cassandra
-      customBackend: cassandra
-      budget: cassandra
-      nonce: cassandra
-      connections: cassandra
-      sessions: cassandra
-      oauthAuthCode: cassandra
-      properties: cassandra
-      teamStore: cassandra
-      notifications: cassandra
+    # Postgres connection settings (optional).
+    #
+    # When `postgresql` is not set, spar does not connect to PostgreSQL.
+    # When it is set, `postgresqlPool` is required too.
+    # Values are described in https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
+    # To set the password via a spar secret see `secrets.pgPassword`.
+    #
+    # `postgresMigration` holds the per-store storage-location flags (shared
+    # type). It is optional, but every key is mandatory when it is set.
+    # Spar-relevant stores are added by their migration tasks.
+    #
+    # postgresql:
+    #   host: postgresql
+    #   port: "5432"
+    #   user: wire-server
+    #   dbname: wire-server
+    # postgresqlPool:
+    #   size: 100
+    #   acquisitionTimeout: 10s
+    #   idlenessTimeout: 10m
+    # postgresMigration:
+    #   conversation: cassandra
+    #   conversationCodes: cassandra
+    #   teamFeatures: cassandra
+    #   domainRegistration: cassandra
+    #   user: cassandra
+    #   blockList: cassandra
+    #   passwordReset: cassandra
+    #   customBackend: cassandra
+    #   budget: cassandra
+    #   nonce: cassandra
+    #   connections: cassandra
+    #   sessions: cassandra
+    #   oauthAuthCode: cassandra
+    #   properties: cassandra
+    #   teamStore: cassandra
+    #   notifications: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
