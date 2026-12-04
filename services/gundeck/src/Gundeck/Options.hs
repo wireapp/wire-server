@@ -133,23 +133,25 @@ makeLenses ''RedisEndpoint
 data PresenceStore = PresenceRedis | PresencePostgresql
   deriving (Eq, Show, Generic)
 
+-- | Parse a presence store name: "redis" or "postgresql" -- what the chart
+-- emits, used by both the config file and @GUNDECK_PRESENCE_STORE@.
+parsePresenceStore :: Text -> Either String PresenceStore
+parsePresenceStore = \case
+  "redis" -> Right PresenceRedis
+  "postgresql" -> Right PresencePostgresql
+  other -> Left ("expected \"redis\" or \"postgresql\", got: " <> filter isPrint (take 64 (Text.unpack other)))
+
 -- | Hand-written (not derived): the JSON encoding must be "redis" /
--- "postgresql" -- what the chart emits and 'presenceStoreFromEnv' accepts.
+-- "postgresql", see 'parsePresenceStore'.
 instance FromJSON PresenceStore where
-  parseJSON = Aeson.withText "PresenceStore" $ \case
-    "redis" -> pure PresenceRedis
-    "postgresql" -> pure PresencePostgresql
-    other -> fail ("unknown presenceStore, expected \"redis\" or \"postgresql\": " <> Text.unpack other)
+  parseJSON = Aeson.withText "PresenceStore" $ either (fail . ("unknown presenceStore, " <>)) pure . parsePresenceStore
 
 -- | Resolve the presence store from the @GUNDECK_PRESENCE_STORE@ environment
 -- variable ("redis" or "postgresql").  Absent variable means "use the config".
 presenceStoreFromEnv :: IO (Maybe PresenceStore)
 presenceStoreFromEnv =
-  lookupEnv "GUNDECK_PRESENCE_STORE" >>= \case
-    Nothing -> pure Nothing
-    Just "redis" -> pure (Just PresenceRedis)
-    Just "postgresql" -> pure (Just PresencePostgresql)
-    Just other -> error $ "GUNDECK_PRESENCE_STORE must be \"redis\" or \"postgresql\", got: " <> filter isPrint (take 64 other)
+  lookupEnv "GUNDECK_PRESENCE_STORE"
+    >>= traverse (either (fail . ("GUNDECK_PRESENCE_STORE: " <>)) pure . parsePresenceStore . Text.pack)
 
 makeLenses ''Settings
 

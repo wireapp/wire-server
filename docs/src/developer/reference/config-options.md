@@ -2361,9 +2361,12 @@ Like with Redis, all presences of a user expire 7 days after the user's most
 recent presence registration.  Expired presences are ignored on read and
 deleted by gundeck when their user registers a new presence.  Expired
 presences of users that never come back are deleted hourly by the
-background-worker job `presence-expire` (an Arbiter cron job in the
-`conversations` queue).  This job uses the background-worker's PostgreSQL
-settings, so gundeck must store presences in the same database.
+background-worker job `presence-expire`, an Arbiter cron job in the shared
+`expirations` queue that deletes expired rows in batches of 10000 until none
+are left.  This job uses the background-worker's PostgreSQL settings, so
+gundeck must store presences in the same database.  During a rolling upgrade,
+background-worker replicas of a version without the `expirations` queue do not
+run this job; the replicas of the new version do.
 
 ## Configure RabbitMQ
 

@@ -24,9 +24,10 @@ library
     Wire.BackgroundWorker.Workers
     Wire.DeadUserNotificationWatcher
     Wire.Effects
+    Wire.ExpirationsCleanupWorker
     Wire.MeetingsCleanupWorker
-    Wire.PresenceCleanupWorker
     Wire.PostgresMigrations
+    Wire.UsageErrorRedaction
 
   hs-source-dirs:     src
   default-language:   GHC2021
@@ -52,6 +53,7 @@ library
     , extended
     , extra
     , galley-types
+    , hasql
     , hasql-resource-pool
     , HsOpenSSL
     , http-client
@@ -198,7 +200,8 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
-    Test.Wire.PresenceCleanupWorkerSpec
+    Test.Wire.ExpirationsCleanupWorkerSpec
+    Test.Wire.UsageErrorRedactionSpec
     Test.Wire.Util
 
   build-depends:
@@ -211,11 +214,14 @@ test-suite background-worker-test
     , data-default
     , extended
     , federator
+    , hasql
+    , hasql-resource-pool
     , hspec
     , http-client
     , http-media
     , http-types
     , imports
+    , polysemy
     , prometheus-client
     , QuickCheck
     , servant

@@ -29,15 +29,23 @@ import Imports
 import Polysemy
 import Wire.Postgres
 
--- | Delete every expired presence in one statement and return the number of
+-- | Delete at most @batchSize@ expired presences and return the number of
 -- deleted rows. Gundeck ignores expired rows on read and deletes a user's
 -- expired rows on that user's next registration; this removes the rows of
--- users who never come back.
-deleteExpiredPresences :: (PGConstraints r) => Sem r Int64
-deleteExpiredPresences = runStatement () deleteExpiredPresencesStatement
-
-deleteExpiredPresencesStatement :: Hasql.Statement () Int64
-deleteExpiredPresencesStatement =
-  [rowsAffectedStatement|
-      DELETE FROM presence WHERE expires_at < now()
-    |]
+-- users who never come back. Used by the background-worker expirations
+-- cleanup job; the @LIMIT@ keeps each transaction short and the @expires_at@
+-- index makes the lookup cheap when nothing has expired.
+deleteExpiredPresences :: (PGConstraints r) => Int32 -> Sem r Int64
+deleteExpiredPresences batchSize = runStatement batchSize deleteExpired
+  where
+    deleteExpired :: Hasql.Statement Int32 Int64
+    deleteExpired =
+      [rowsAffectedStatement|
+        DELETE FROM presence
+        WHERE ctid IN (
+          SELECT ctid FROM presence
+          WHERE expires_at < now()
+          LIMIT ($1 :: int4)
+        )
+        AND expires_at < now()
+      |]

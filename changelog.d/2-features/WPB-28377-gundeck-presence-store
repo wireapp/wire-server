@@ -7,5 +7,6 @@ selected, presences are stored through gundeck's PostgreSQL connection
 certificates are then unnecessary.
 As with Redis, all presences of a user expire 7 days after the user's
 latest presence registration; expired rows are deleted on the user's next
-registration and hourly by the background-worker job `presence-expire`
-(gundeck must use the same database as the background-worker).
+registration and hourly, in batches, by the background-worker job
+`presence-expire` in the `expirations` queue (gundeck must use the same
+database as the background-worker).
