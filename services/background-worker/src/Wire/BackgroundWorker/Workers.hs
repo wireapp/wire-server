@@ -41,6 +41,7 @@ import Wire.AdminlessJobsWorker (runAdminlessDeletionJob, runAdminlessReminderJo
 import Wire.BackgroundWorker.Env (AppT, Env (..), runAppT)
 import Wire.BackgroundWorker.Options (JobConfig (..), JobJitter (..), MeetingsCleanupConfig (..))
 import Wire.BackgroundWorker.Util
+import Wire.ExpirationsCleanupWorker
 import Wire.ExternalAccess.External
 import Wire.JobSubsystem (arbiterSchemaName)
 import Wire.JobSubsystem.ArbiterAdapter
@@ -122,7 +123,8 @@ toJobJitter = \case
 --
 -- Each domain queue has its own Arbiter table and worker pool. The meetings
 -- pool owns the recurring cleanup cron job, while the conversations pool owns
--- the adminless one-off jobs. Both pools are supervised by Arbiter's
+-- the adminless one-off jobs and the expirations pool owns the recurring
+-- deletion of expired rows. All pools are supervised by Arbiter's
 -- multi-pool runner, so they share the process lifecycle without sharing a
 -- payload type or queue.
 runJobRunner ::
@@ -134,7 +136,7 @@ runJobRunner ::
 runJobRunner env extEnv runnerConfig cleanupConfig = do
   Log.info runnerConfig.jobRunnerLogger $
     Log.msg (Log.val "Starting job worker")
-      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName])
+      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName, expirationsQueueName])
       . Log.field "schedule" (show runnerConfig.jobRunnerSchedule)
 
   let arbiterEnv = mkNewWireArbiterEnv runnerConfig.jobRunnerSchemaName env.hasqlPool
@@ -156,6 +158,13 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           AdminlessDeletion payload -> runAppT env $ runAdminlessDeletionJob extEnv (mapJobPayload (const payload) job)
           AdminlessReminder payload -> runAppT env $ runAdminlessReminderJob extEnv (mapJobPayload (const payload) job)
 
+      expirationsWorkerHandler _conn job = liftIO $ do
+        Log.info runnerConfig.jobRunnerLogger $
+          Log.msg (Log.val "Running job")
+            . Log.field "queue_name" expirationsQueueName
+            . Log.field "payload_type" (expirationsJobName job.payload)
+        runAppT env $ runExpirationsCleanup job.payload
+
   cronJob <- case ArbiterWorkerCron.cronJob
     "meetings-cleanup"
     (serializeCronSchedule runnerConfig.jobRunnerSchedule)
@@ -167,6 +176,19 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
     ) of
     Left err -> throwIO . userError $ "Invalid cron schedule for meetings-cleanup: " <> err
     Right job -> pure job
+
+  expirationsCronJobs <- for [minBound .. maxBound] $ \payload ->
+    case ArbiterWorkerCron.cronJob
+      (expirationsJobName payload)
+      (expirationsJobSchedule payload)
+      ArbiterWorkerCron.SkipOverlap
+      ( \_ scheduledFor ->
+          ArbiterCore.defaultGroupedJob (expirationsJobName payload) payload
+            & ArbiterCore.setNotVisibleUntil (Just scheduledFor)
+            & ArbiterCore.setMaxAttempts (Just 3)
+      ) of
+      Left err -> throwIO . userError $ "Invalid cron schedule for " <> T.unpack (expirationsJobName payload) <> ": " <> err
+      Right job -> pure job
 
   meetingsWorkerConfig <-
     ( ArbiterWorker.transactionalWorkerConfig
@@ -190,6 +212,17 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           )
     )
 
+  expirationsWorkerConfig <-
+    ( ArbiterWorker.transactionalWorkerConfig
+        runnerConfig.jobRunnerSettings.jobWorkerThreads
+        expirationsWorkerHandler ::
+        IO
+          ( ArbiterWorker.WorkerConfig
+              (WireArbiter JobRegistry)
+              ExpirationsJobPayload
+          )
+    )
+
   let meetingsWorkerConfig' =
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
@@ -200,9 +233,16 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
           conversationsWorkerConfig
+      expirationsWorkerConfig' =
+        applyExplicitDefaults
+          runnerConfig.jobRunnerSettings
+          expirationsWorkerConfig
+            { ArbiterWorkerConfig.cronJobs = expirationsCronJobs
+            }
       workerPools =
         [ ArbiterWorker.namedWorkerPool meetingsWorkerConfig',
-          ArbiterWorker.namedWorkerPool conversationsWorkerConfig'
+          ArbiterWorker.namedWorkerPool conversationsWorkerConfig',
+          ArbiterWorker.namedWorkerPool expirationsWorkerConfig'
         ]
 
   workerAsync <-

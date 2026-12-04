@@ -281,3 +281,4 @@ postgresMigration:
   sessions: postgresql
   oauthAuthCode: postgresql
   notifications: postgresql
+  verificationCodes: postgresql
