@@ -28,6 +28,16 @@ import qualified Data.Vector as Vector
 import GHC.Stack
 import Testlib.Prelude
 
+getIndexedClients :: (HasCallStack, MakesValue user) => user -> App Response
+getIndexedClients user = do
+  req <- baseRequest user Galley Unversioned "/i/test/clients"
+  submit "GET" req
+
+removeIndexedClient :: (HasCallStack, MakesValue user) => user -> String -> App Response
+removeIndexedClient user clientId = do
+  req <- baseRequest user Galley Unversioned $ joinHttpPath ["i", "clients", clientId]
+  submit "DELETE" req
+
 putTeamMember :: (HasCallStack, MakesValue user, MakesValue team) => user -> team -> Int -> App Response
 putTeamMember user team perms = do
   uid <- objId user

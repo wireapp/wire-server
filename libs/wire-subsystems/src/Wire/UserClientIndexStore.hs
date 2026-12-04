@@ -30,10 +30,8 @@ data UserClientIndexStore m a where
   DeleteClient :: UserId -> ClientId -> UserClientIndexStore m ()
   DeleteClients :: UserId -> UserClientIndexStore m ()
   -- | Whether 'Wire.ConversationSubsystem.Clients.rmClient' should remove the
-  -- client from conversations. On Cassandra this checks galley's separate
-  -- @clients@ index for early-exit on duplicate deletions; on PostgreSQL the
-  -- shared @clients@ table is already updated by brig before async cleanup
-  -- runs, so this returns 'True'.
+  -- client from conversations. Galley keeps the client in its index until
+  -- conversation cleanup completes, including when Brig has deleted its row.
   ShouldRemoveClient :: UserId -> ClientId -> UserClientIndexStore m Bool
 
 makeSem ''UserClientIndexStore

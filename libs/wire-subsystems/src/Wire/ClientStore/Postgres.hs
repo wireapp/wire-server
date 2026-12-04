@@ -22,7 +22,6 @@
 module Wire.ClientStore.Postgres
   ( interpretClientStoreToPostgres,
     deletePrekeysRaw,
-    lookupClientIdsBulkPostgres,
     groupClientIdsByUser,
     groupMLSPublicKeysByUsers,
   )
