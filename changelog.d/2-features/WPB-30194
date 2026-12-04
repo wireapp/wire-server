@@ -1,0 +1,8 @@
+Teams can now control how visible they are to users from other teams through the `searchVisibilityInbound` feature. When enabled, an optional `config.visibility` setting determines how much of the team is exposed:
+
+- `handle-and-name` (default): Preserves the historic enabled behavior. The team can be discovered by name and by exact handle from other teams.
+- `handle-only`: Behaves like the historic disabled behavior. The team can only be discovered by its exact handle, not by name.
+- `none`: Completely hides the team from other teams. It cannot be discovered by name or resolved through cross-team handle lookups, including `GET /users/by-handle`, `POST /list-users`, the exact-handle branch of `GET /search/contacts`, and federated handle lookups. Handle availability checks (`HEAD /handles/{h}` and `POST /handles`) also report hidden handles as available, preventing their existence from being exposed.
+
+
+When `searchVisibilityInbound` is disabled, `config` is ignored and the historic behavior is preserved, ensuring existing teams remain unaffected.

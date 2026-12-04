@@ -44,6 +44,8 @@ import Wire.API.User qualified as Public
 import Wire.API.User.Search
 import Wire.API.User.Search qualified as Public
 import Wire.FederationAPIAccess
+import Wire.GalleyAPIAccess (GalleyAPIAccess)
+import Wire.HandleVisibility (crossTeamHandleBlocked, teamBlocksHandles)
 import Wire.UserStore (UserStore)
 import Wire.UserStore qualified as UserStore
 import Wire.UserSubsystem
@@ -52,6 +54,7 @@ getHandleInfo ::
   forall r m.
   ( Member UserSubsystem r,
     Member UserStore r,
+    Member GalleyAPIAccess r,
     HasBrigFederationAccess m r,
     Member (Error FederationError) r
   ) =>
@@ -82,7 +85,10 @@ getRemoteHandleInfo handle = do
       (fmap V.unVersioned <$> fedClient @'Brig @"get-user-by-handle" (tUnqualified handle))
 
 getLocalHandleInfo ::
-  (Member UserSubsystem r, Member UserStore r) =>
+  ( Member UserSubsystem r,
+    Member UserStore r,
+    Member GalleyAPIAccess r
+  ) =>
   Local UserId ->
   Handle ->
   Handler r (Maybe Public.UserProfile)
@@ -97,7 +103,23 @@ getLocalHandleInfo self handle = do
         (lift . liftSem $ getUserProfile self (Qualified ownerId domain))
           !>> fedError
       owner <- filterHandleResults self (maybeToList ownerProfile)
-      pure $ listToMaybe owner
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The handle resolves only within the same team, or if
+      -- neither team blocks handles.
+      owner' <- case owner of
+        [] -> pure []
+        p : _ -> do
+          searcherTeam <- lift . liftSem $ UserStore.getUserTeam (tUnqualified self)
+          let ownerTeam = Public.profileTeam p
+          blocked <-
+            if searcherTeam == ownerTeam
+              then pure False
+              else
+                crossTeamHandleBlocked searcherTeam ownerTeam
+                  <$> lift (liftSem (teamBlocksHandles searcherTeam))
+                  <*> lift (liftSem (teamBlocksHandles ownerTeam))
+          pure [p | not blocked]
+      pure $ listToMaybe owner'
 
 -- | Checks search permissions and filters accordingly
 filterHandleResults :: (Member UserStore r) => Local UserId -> [Public.UserProfile] -> Handler r [Public.UserProfile]

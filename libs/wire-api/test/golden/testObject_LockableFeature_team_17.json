@@ -1,4 +1,7 @@
 {
+    "config": {
+        "visibility": "handle-and-name"
+    },
     "lockStatus": "unlocked",
     "status": "enabled",
     "ttl": "unlimited"

@@ -62,7 +62,7 @@ import Wire.API.Routes.Named
 import Wire.API.Routes.Version qualified as V
 import Wire.API.Routes.Versioned qualified as V
 import Wire.API.Team.LegalHold (LegalholdProtectee (LegalholdPlusFederationNotImplemented))
-import Wire.API.User (UserProfile, profileSearchable)
+import Wire.API.User (UserProfile, profileSearchable, profileTeam)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.User.Search hiding (searchPolicy)
@@ -77,6 +77,7 @@ import Wire.Error
 import Wire.FederationConfigStore (FederationConfigStore)
 import Wire.FederationConfigStore qualified as E
 import Wire.GalleyAPIAccess (GalleyAPIAccess)
+import Wire.HandleVisibility (teamBlocksHandles)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
@@ -164,7 +165,8 @@ sendConnectionAction originDomain NewConnectionRequest {..} = do
 getUserByHandle ::
   ( Member FederationConfigStore r,
     Member UserSubsystem r,
-    Member UserStore r
+    Member UserStore r,
+    Member GalleyAPIAccess r
   ) =>
   Domain ->
   Handle ->
@@ -187,7 +189,18 @@ getUserByHandle domain handle = do
         Just ownerId -> do
           localOwnerId <- qualifyLocal ownerId
           mProfile <- liftSem $ UserSubsystem.getLocalUserProfile localOwnerId
-          pure $ fmap (V.Versioned @V.V18) $ mProfile >>= \profile -> if profileSearchable profile then Just profile else Nothing
+          case mProfile of
+            Nothing -> pure Nothing
+            Just profile -> do
+              -- searchVisibilityInbound (federated, inbound-only): only the
+              -- effective visibility of the target's team applies.  If it is
+              -- none, the handle does not resolve, not even by exact handle.
+              -- (A teamless target is never protected.)
+              targetBlocks <- liftSem $ teamBlocksHandles (profileTeam profile)
+              pure . fmap (V.Versioned @V.V18) $
+                if profileSearchable profile && not targetBlocks
+                  then Just profile
+                  else Nothing
 
 getUsersByIds ::
   (Member UserSubsystem r) =>
@@ -250,7 +263,8 @@ searchUsers ::
   forall r.
   ( Member FederationConfigStore r,
     Member UserSubsystem r,
-    Member UserStore r
+    Member UserStore r,
+    Member GalleyAPIAccess r
   ) =>
   Domain ->
   SearchRequest ->
@@ -295,7 +309,11 @@ searchUsers domain (SearchRequest searchTerm mTeam mOnlyInTeams mbUserTypeFilter
               if isTeamAllowed mOnlyInTeams mFoundUserTeamId
                 then do
                   mFoundUser <- lift . liftSem $ UserSubsystem.getLocalUserProfile localFoundUser
-                  fmap contactFromProfile <$> filterHandleResults localFoundUser (maybeToList mFoundUser)
+                  filtered <- fmap contactFromProfile <$> filterHandleResults localFoundUser (maybeToList mFoundUser)
+                  -- searchVisibilityInbound (federated, inbound-only): only
+                  -- the effective visibility of the target's team applies.
+                  targetBlocks <- lift . liftSem $ teamBlocksHandles mFoundUserTeamId
+                  pure $ if targetBlocks then [] else filtered
                 else pure []
           let filterTypes = case mbUserTypeFilter of
                 Just [] -> id
