@@ -3717,6 +3717,13 @@ CREATE INDEX team_invitation_expires_at_idx ON public.team_invitation USING btre
 
 
 --
+-- Name: team_invitation_team_email_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX team_invitation_team_email_idx ON public.team_invitation USING btree (team, email);
+
+
+--
 -- Name: team_member_user_idx; Type: INDEX; Schema: public; Owner: wire-server
 --
 
