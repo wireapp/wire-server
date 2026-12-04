@@ -20,6 +20,12 @@ on:
       S3_HELM_CHARTS_AWS_SECRET_ACCESS_KEY:
         description: 'AWS secret key of the S3 Helm repositories, for a release from develop'
         required: false
+      RM_STAGING_URL:
+        description: 'URL of the staging release manager'
+        required: false
+      RM_PROD_URL:
+        description: 'URL of the production release manager'
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -51,14 +57,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: wireapp/wire-rm-actions
-          ref: 9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+          ref: 1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
           path: rm-actions
           sparse-checkout: scripts
           persist-credentials: false
 
       - name: Resolve the draft release and download the candidate
         id: draft
-        uses: wireapp/wire-rm-actions/draft-release@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/draft-release@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           mode: resolve
           version: ${{ inputs.version }}
@@ -95,6 +101,20 @@ jobs:
             exit 1
           fi
 
+      - name: Check the release manager URLs
+        env:
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$RM_STAGING_URL" ]] || missing+=(RM_STAGING_URL)
+          [[ -n "$RM_PROD_URL" ]] || missing+=(RM_PROD_URL)
+          if ((${#missing[@]})); then
+            echo "::error::secrets not set in the release-publication environment: ${missing[*]}. The release would not be declared to the release managers; nothing was published."
+            exit 1
+          fi
+
       - name: Check the S3 Helm repository credentials
         if: steps.verify.outputs.legacy == 'true'
         env:
@@ -109,7 +129,7 @@ jobs:
 
       - name: Login to quay.io with the OIDC token of the job
         id: quay
-        uses: wireapp/wire-rm-actions/quay-login@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/quay-login@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           robot: wire+gha_wire-server
 
@@ -186,7 +206,7 @@ jobs:
 
       - name: Publish the GitHub Release
         id: publish_release
-        uses: wireapp/wire-rm-actions/draft-release@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/draft-release@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           mode: publish
           version: ${{ steps.verify.outputs.version }}
@@ -204,9 +224,9 @@ jobs:
       - name: Register the release with the release managers, one record per component
         if: ${{ !cancelled() && steps.publish_release.outcome == 'success' }}
         env:
-          RM_STAGING_URL: ${{ vars.RM_STAGING_URL }}
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
           RM_STAGING_AUDIENCE: wire-release-manager-staging
-          RM_PROD_URL: ${{ vars.RM_PROD_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
           RM_PROD_AUDIENCE: wire-release-manager-prod
           VERSION: ${{ steps.verify.outputs.version }}
           KIND: ${{ steps.verify.outputs.kind }}
