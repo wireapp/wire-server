@@ -1,0 +1,1 @@
+Integration tests no longer run against the static federation API v0-v2 backends by default. Re-enable via the integration Helm chart value `enabledLegacyFederationVersions` or locally via `ENABLE_FEDERATION_V0..2=1`.
