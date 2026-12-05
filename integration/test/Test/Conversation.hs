@@ -20,25 +20,85 @@
 module Test.Conversation where
 
 import API.Brig
+import API.BrigCommon (AddClient (clabel))
 import qualified API.BrigInternal as BrigI
 import API.Galley
 import API.GalleyInternal hiding (getConversation)
 import qualified API.GalleyInternal as I
 import Control.Applicative
 import Control.Concurrent (threadDelay)
+import Control.Lens ((.~), (^?!))
 import Control.Monad.Codensity
 import Control.Monad.Reader
 import qualified Data.Aeson as Aeson
+import qualified Data.ProtoLens as Proto
+import Data.ProtoLens.Labels ()
 import qualified Data.Text as T
 import GHC.Stack
 import MLS.Util
 import Notifications
+import Numeric.Lens (hex)
+import qualified Proto.Otr as Proto
+import qualified Proto.Otr_Fields as Proto
 import SetupHelpers hiding (deleteUser)
 import Test.MLS.History (channelsConfig)
 import Testlib.One2One (generateRemoteAndConvIdWithDomain)
+import qualified Testlib.PG as PG
 import Testlib.Prelude
 import Testlib.ResourcePool
 import Testlib.VersionedFed
+
+testProteusBulkClientLookupOnPostgres :: (HasCallStack) => App ()
+testProteusBulkClientLookupOnPostgres = withModifiedBackend postgresClientIndexOverrides $ \domain -> do
+  (alice, teamId, [bob, carol, userWithoutClients]) <- createTeam domain 4
+  aliceClient <- addClient alice def >>= getJSON 201 >>= objId
+  bobClient <- addClient bob def >>= getJSON 201 >>= objId
+  carolClient <- addClient carol def >>= getJSON 201 >>= objId
+  bobId <- objId bob
+  carolId <- objId carol
+  conv <-
+    postConversation alice defProteus {team = Just teamId, qualifiedUsers = [bob, carol, userWithoutClients]}
+      >>= getJSON 201
+
+  let message =
+        Proto.defMessage @Proto.QualifiedNewOtrMessage
+          & #sender . Proto.client .~ (aliceClient ^?! hex)
+          & #reportAll .~ Proto.defMessage
+  -- With no ciphertexts, Galley reports every recipient client it found.
+  status <- postProteusMessage alice conv message >>= getJSON 412
+  status
+    %. "missing"
+    `shouldMatch` Aeson.object
+      [fromString domain .= Aeson.object [fromString bobId .= [bobClient], fromString carolId .= [carolClient]]]
+
+testPostgresClientIndexSurvivesBrigDeletion :: (HasCallStack) => App ()
+testPostgresClientIndexSurvivesBrigDeletion =
+  startDynamicBackendsReturnResources [postgresClientIndexOverrides] $ \[backend] -> do
+    user <- randomUser backend.berDomain def
+    clientId <- addClient user def {clabel = "pending Galley removal"} >>= getJSON 201 >>= objId
+    let assertIndex expected = do
+          clients <- I.getIndexedClients user >>= getJSON 200
+          clients `shouldMatch` (expected :: [String])
+    assertIndex [clientId]
+
+    -- Simulate Brig having deleted the client before Galley consumes the event.
+    PG.execSql backend (T.pack "DELETE FROM clients WHERE label = 'pending Galley removal'")
+    bindResponse (getClient user clientId) $ \response -> response.status `shouldMatchInt` 404
+    assertIndex [clientId]
+
+    replicateM_ 2 $ do
+      I.removeIndexedClient user clientId >>= assertSuccess
+      assertIndex []
+
+postgresClientIndexOverrides :: ServiceOverrides
+postgresClientIndexOverrides =
+  def
+    { brigCfg = postgresClients,
+      galleyCfg = postgresClients >=> setField "settings.intraListing" False,
+      backgroundWorkerCfg = postgresClients
+    }
+  where
+    postgresClients = setField "postgresMigration.clients" ("postgresql" :: String)
 
 -- FUTUREWORK: what about federation?
 testConversationWithAppOwnTeamConvTypeProteus :: (HasCallStack) => App ()

@@ -2418,7 +2418,7 @@ used as `password` field.
 #### New Installations
 
 For new installations, configure `galley.config.postgresMigration` to use
-PostgreSQL for migrated Cassandra-backed data. In the Helm charts, this is the single source
+PostgreSQL for stores that support it. In the Helm charts, this is the single source
 of truth and is consumed by `galley`, `brig`, `background-worker`, and `gundeck`:
 
 ```yaml
@@ -2454,6 +2454,23 @@ background-worker:
     migrateNonce: false
     migrateConnections: false
 ```
+
+#### PostgreSQL stores without a Cassandra data migration
+
+Some stores can read and write data in PostgreSQL before a migration for their
+existing Cassandra data is available. The `postgresql` setting selects
+PostgreSQL for reads and writes. Changing the setting alone leaves existing data
+in Cassandra.
+
+- **New installations.** Set `galley.config.postgresMigration.clients` to
+  `postgresql` from the start. New client records are stored in PostgreSQL.
+  Galley populates its PostgreSQL client index as clients register and removes
+  entries after conversation cleanup completes.
+- **Existing Cassandra installations.** Keep
+  `galley.config.postgresMigration.clients` set to `cassandra` while migrating
+  other stores. Keep that setting until a client data migration is released,
+  then follow its cutover instructions. In this release, Brig, Galley, and
+  background-worker reject `migration-to-postgresql` for `clients` at startup.
 
 #### Migration for existing installations
 
@@ -2491,7 +2508,7 @@ The current settings and their background-worker flags are:
 - `connections` -> `migrateConnections`
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
-- `clients` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over clients already stored in Cassandra, so use `postgresql` only for fresh deployments.
+- `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Gundeck itself now
@@ -2500,7 +2517,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
 
 **Reconciling pre-existing client-store tables**
 
-The client-store migration (`clients` -> brig) creates the `clients`,
+The PostgreSQL schema migration for Brig's client store creates the `clients`,
 `prekeys`, and `mls_public_keys` tables with `CREATE TABLE IF NOT EXISTS`. It
 therefore never alters a table that already exists in PostgreSQL. Operators
 whose PostgreSQL database still carries these tables from an older
@@ -2625,7 +2642,7 @@ them with the expected schema.
          oauthAuthCode: postgresql
          properties: postgresql
          notifications: postgresql
-         clients: postgresql
+         clients: cassandra
    background-worker:
      config:
        migrateConversations: false

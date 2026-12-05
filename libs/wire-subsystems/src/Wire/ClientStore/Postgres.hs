@@ -22,6 +22,7 @@
 module Wire.ClientStore.Postgres
   ( interpretClientStoreToPostgres,
     deletePrekeysRaw,
+    groupClientIdsByUser,
     groupMLSPublicKeysByUsers,
   )
 where
@@ -74,7 +75,7 @@ interpretClientStoreToPostgres = interpret $ \case
   LookupClients uid -> lookupClientsImpl uid
   LookupClientIds uid ->
     V.toList <$> runStatement uid selectClientIdsStatement
-  LookupClientIdsBulk uids -> lookupClientIdsBulkImpl uids
+  LookupClientIdsBulk uids -> lookupClientIdsBulkPostgres uids
   LookupClientsBulk uids -> lookupClientsBulkImpl uids
   LookupPubClientsBulk uids -> lookupPubClientsBulkImpl uids
   LookupPrekeyIds uid cid ->
@@ -260,10 +261,14 @@ lookupMLSPublicKeysForUser uid = do
   rows <- V.toList <$> runStatement uid selectMLSPublicKeysByUserStatement
   pure $ Map.fromListWith (<>) [(cid, [(ss, bs)]) | (cid, ss, bs) <- rows]
 
-lookupClientIdsBulkImpl :: (PGConstraints r) => [UserId] -> Sem r UserClients
-lookupClientIdsBulkImpl uids = do
-  rows <- V.toList <$> runStatement uids selectClientIdsBulkStatement
-  pure . UserClients $
+lookupClientIdsBulkPostgres :: (PGConstraints r) => [UserId] -> Sem r UserClients
+lookupClientIdsBulkPostgres [] = pure mempty
+lookupClientIdsBulkPostgres uids =
+  groupClientIdsByUser uids . V.toList <$> runStatement uids selectClientIdsBulkStatement
+
+groupClientIdsByUser :: [UserId] -> [(UserId, ClientId)] -> UserClients
+groupClientIdsByUser uids rows =
+  UserClients $
     Map.fromListWith
       Set.union
       ([(u, Set.empty) | u <- uids] <> [(u, Set.singleton c) | (u, c) <- rows])
