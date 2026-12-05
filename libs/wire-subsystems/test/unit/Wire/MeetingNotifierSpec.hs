@@ -17,7 +17,6 @@
 
 module Wire.MeetingNotifierSpec (spec) where
 
-import Control.Concurrent.Async qualified as A
 import Data.Aeson (Result (..), Value (Object), fromJSON)
 import Data.Domain (Domain (..))
 import Data.Id
@@ -27,15 +26,23 @@ import Data.Time.Calendar (Day (ModifiedJulianDay))
 import Data.Time.Clock (UTCTime (..), addUTCTime)
 import Imports
 import Polysemy
+import Polysemy.Async (Async, asyncToIOFinal)
 import Polysemy.State
 import Polysemy.TinyLog (TinyLog)
 import Test.Hspec
 import Wire.API.Event.Meeting qualified as MeetingEvent
 import Wire.API.Meeting qualified as API
 import Wire.API.Push.V2 qualified as PushV2
+import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CodeStore (CodeStore)
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
+import Wire.Licensing.Effect (Licensing)
+import Wire.Licensing.License (fullLicense)
+import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MeetingNotifier
 import Wire.MeetingNotifier.Interpreter
 import Wire.MeetingsStore qualified as Store
+import Wire.MockInterpreters.NotificationSubsystem (inMemoryNotificationSubsystemInterpreter)
 import Wire.MockInterpreters.Now (interpretNowConst)
 import Wire.NotificationSubsystem
 import Wire.Sem.Logger.TinyLog (discardTinyLogs)
@@ -175,27 +182,44 @@ runMeetingNotifier ::
        NotificationSubsystem,
        Now,
        TinyLog,
+       CodeStore,
+       BrigAPIAccess,
+       Licensing,
+       FeaturesConfigSubsystem,
+       Async,
        State [Push],
-       Embed IO
+       Embed IO,
+       Final IO
      ]
     () ->
   IO [Push]
 runMeetingNotifier now meetings =
-  runM
+  runFinal @IO
+    . embedToFinal @IO
     . execState ([] :: [Push])
+    . asyncToIOFinal
+    . errorFeaturesConfigSubsystem
+    . runLicenseMocked fullLicense
+    . errorBrigAPIAccess
+    . errorCodeStore
     . discardTinyLogs
     . interpretNowConst now
-    . captureNotifications
+    . inMemoryNotificationSubsystemInterpreter
     . interpretMeetingsStore meetings
-    . interpretMeetingNotifier
+    . interpretMeetingNotifier False
 
-captureNotifications ::
-  (Member (State [Push]) r, Member (Embed IO) r) =>
-  InterpreterFor NotificationSubsystem r
-captureNotifications = interpret $ \case
-  PushNotificationAsync push ->
-    modify (<> [push]) >> embed (A.async (pure (Just ())))
-  _ -> error "unexpected notification operation"
+-- | Brig, the code store and team features are only read on the email path
+-- of member-add, which is disabled in this spec (meeting emails off).
+errorBrigAPIAccess :: InterpreterFor BrigAPIAccess r
+errorBrigAPIAccess = interpret (\_ -> error "BrigAPIAccess: not implemented in this spec")
+
+errorCodeStore :: InterpreterFor CodeStore r
+errorCodeStore = interpret (\_ -> error "CodeStore: not implemented in this spec")
+
+-- | Team features are only read on the email path of member-add, which is
+-- disabled in this spec (meeting emails off).
+errorFeaturesConfigSubsystem :: InterpreterFor FeaturesConfigSubsystem r
+errorFeaturesConfigSubsystem = interpret (\_ -> error "FeaturesConfigSubsystem: not implemented in this spec")
 
 interpretMeetingsStore ::
   [Store.StoredMeeting] ->

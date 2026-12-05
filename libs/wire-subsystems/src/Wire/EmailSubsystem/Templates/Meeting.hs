@@ -26,7 +26,31 @@ import Wire.API.User
 data MeetingTemplates = MeetingTemplates
   { meetingInvitationEmail :: MeetingEmailTemplate,
     meetingUpdateEmail :: MeetingEmailTemplate,
-    meetingCancelEmail :: MeetingEmailTemplate
+    meetingCancelEmail :: MeetingEmailTemplate,
+    -- | Building blocks of the update email, concatenated into its
+    -- @${update_blocks}@ placeholder according to what changed.
+    meetingUpdateBlocks :: MeetingUpdateBlocks,
+    -- | Clause appended to the invitation sentence through @${host_clause}@
+    -- when the inviter is not the host (e.g. @, hosted by ${host_name}@).
+    meetingHostClause :: MeetingBlockTemplate,
+    -- | Whether this locale's update email has the @${update_blocks}@
+    -- placeholder. Locales whose update template was not regenerated for it
+    -- keep the previous structure; brig renders their update emails with the
+    -- default locale instead.
+    meetingUpdateHasBlocks :: Bool
+  }
+
+data MeetingUpdateBlocks = MeetingUpdateBlocks
+  { updateBlockTime :: MeetingBlockTemplate,
+    updateBlockName :: MeetingBlockTemplate,
+    updateBlockSummary :: MeetingBlockTemplate
+  }
+
+-- | A fragment of a meeting email: 'blockHtml' is inserted verbatim into the
+-- HTML template, 'blockText' into the text template.
+data MeetingBlockTemplate = MeetingBlockTemplate
+  { blockHtml :: Template,
+    blockText :: Template
   }
 
 data MeetingEmailTemplate = MeetingEmailTemplate

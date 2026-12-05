@@ -209,8 +209,8 @@ import Wire.UserGroupStore.Postgres (interpretUserGroupStoreToPostgres)
 type GalleyEffects =
   '[ MeetingsSubsystem,
      ConversationSubsystem,
-     Licensing,
      MeetingNotifier,
+     Licensing,
      JobSubsystem,
      Input RequestId,
      FederationSubsystem,
@@ -626,11 +626,14 @@ evalGalley e =
         . runFederationSubsystem conversationSubsystemConfig.federationProtocols
         . runInputConst (e ^. reqId)
         . interpretJobSubsystem defaultJobSubsystemConfig
-        . interpretMeetingNotifier
         . licenseInterpreter
+        -- Licensing sits outside the meeting notifier: member-add sends
+        -- invitation emails, which are license-gated (WPB-30563).
+        . interpretMeetingNotifier (Meeting.emailsEnabled meetingCfg)
         . interpretConversationSubsystem
-        . Meeting.interpretMeetingsSubsystem (meetingSystemConfig (e ^. options))
+        . Meeting.interpretMeetingsSubsystem meetingCfg
   where
+    meetingCfg = meetingSystemConfig (e ^. options)
     lh = view (options . settings . featureFlags . to npProject) e
     legalHoldEnv =
       let makeReq fpr url rb = runApp e (LHInternal.makeVerifiedRequest fpr url rb)

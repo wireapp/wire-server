@@ -1,0 +1,7 @@
+Aktualisierte Zeit:
+${start_date}
+${time_range} (${timezone_short})
+
+Vorherige Zeit:
+${previous_start_date}
+${previous_time_range} (${previous_timezone_short})

@@ -22,13 +22,16 @@ import Polysemy
 import Polysemy.State
 import Wire.NotificationSubsystem
 
+-- | Records pushes, synchronously for async pushes too. Their handle is an
+-- unevaluated 'error': every caller under test discards it, and pure stacks
+-- without 'Embed IO' can use this interpreter.
 inMemoryNotificationSubsystemInterpreter ::
   (Member (State [Push]) r) =>
   InterpreterFor NotificationSubsystem r
 inMemoryNotificationSubsystemInterpreter = interpret \case
   PushNotifications ps -> modify (ps <>) $> ()
   PushNotificationsSlowly {} -> error "PushNotificationsSlowly: Implement on demand"
-  PushNotificationAsync {} -> error "PushNotificationAsync: Implement on demand"
+  PushNotificationAsync p -> modify ([p] <>) $> error "PushNotificationAsync: handle unused by callers under test"
   CleanupUser {} -> error "CleanupUser: Implement on demand"
   UnregisterPushClient {} -> error "UnregisterPushClient: Implement on demand"
   GetPushTokens {} -> error "GetPushTokens: Implement on demand"

@@ -3,24 +3,23 @@
 ${brand_label_url} [${brand_url}]
 
 ${meeting_title}
-${host_name} (${host_email}) hat Sie zu einem Meeting auf Wire eingeladen.
+${inviter_name} ${inviter_email_part}hat Sie zu einem Meeting${host_clause} auf
+Wire eingeladen.
 
 Wann
 ${start_date}
 ${start_time} – ${end_time} (${timezone_short})
 Zum Kalender hinzufügen [${ics_url}]
 
-So können Sie teilnehmen
-Wenn das Meeting beginnt, wählen Sie Meeting beitreten. Sie können auch diesen
-Link in Ihrem Browser öffnen:
-${join_url} [${join_url}]
+Wie man beitritt:
+Zum Zeitpunkt des Treffens klicken Sie auf den Button unten (oder öffnen Sie
+diesen Link in Ihrem Browser: ${join_url})
 
 Meeting beitreten [${join_url}] Missbräuchliche Einladung melden [${support}]
 
-Was ist Wire? Wire ist die sicherste Plattform für Ihre Kommunikation. Wo auch
-immer Sie sind, arbeiten Sie mit Ihrem Team und externen Partnern zusammen –
-mittels Nachrichten, Videokonferenzen und Dateifreigabe. Stets Ende-zu-Ende
-verschlüsselt.
+Was ist Wire? Sichere Nachrichtenübermittlung, Videokonferenzen und
+Dateifreigabe für Organisationen – standardmäßig durch
+Ende-zu-Ende-Verschlüsselung geschützt.
 Mehr erfahren [https://wire.com/].
 
 Haben Sie Fragen? Kontaktieren Sie uns [${support}]

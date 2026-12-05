@@ -33,7 +33,7 @@ import Data.Domain (Domain)
 import Data.Id
 import Data.List.Extra qualified as List
 import Data.Map qualified as Map
-import Data.Misc (HttpsUrl, IpAddr, PlainTextPassword8)
+import Data.Misc (IpAddr, PlainTextPassword8)
 import Data.Qualified (Local, Qualified (..), inputQualifyLocal, qualifyAs, tDomain, tUnqualified)
 import Data.Range (Range, unsafeRange)
 import Data.Set qualified as Set
@@ -42,7 +42,6 @@ import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime)
 import Imports
 import Polysemy
 import Polysemy.Async (Async)
-import Polysemy.Async qualified as P
 import Polysemy.Error
 import Polysemy.Input (Input, input)
 import Polysemy.TinyLog (TinyLog)
@@ -55,27 +54,24 @@ import Wire.API.Event.Meeting qualified as MeetingEvent
 import Wire.API.Locale (Locale)
 import Wire.API.Meeting qualified as API
 import Wire.API.Password (Password)
-import Wire.API.Routes.Internal.Brig (MeetingEmailKind (..), SendMeetingEmails (..))
 import Wire.API.Routes.MultiTablePaging qualified as MultiTablePaging
-import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), MeetingsConfig)
-import Wire.API.User (BaseProtocolTag (BaseProtocolMLSTag), EmailAddress, User (..), fromName, userEmail)
+import Wire.API.User (BaseProtocolTag (BaseProtocolMLSTag), EmailAddress)
 import Wire.BrigAPIAccess (BrigAPIAccess)
-import Wire.BrigAPIAccess qualified as BrigAPIAccess
 import Wire.CodeStore (CodeStore)
 import Wire.CodeStore qualified as CodeStore
 import Wire.CodeStore.Code (Code (..), CodeReferent (..))
 import Wire.ConversationSubsystem (ConversationSubsystem)
 import Wire.ConversationSubsystem qualified as ConversationSubsystem
-import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getFeatureForTeam)
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
 import Wire.HashPassword (HashPassword, hashPassword8, verifyPassword)
 import Wire.Licensing.Effect (Licensing, getLicense)
 import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent)
 import Wire.MeetingsStore qualified as Store
 import Wire.MeetingsSubsystem
-import Wire.ParseException
+import Wire.MeetingsSubsystem.Email (MeetingEmailDispatch (..))
+import Wire.MeetingsSubsystem.Email qualified as Email
 import Wire.RateLimit (RateLimit, RateLimitKey (RateLimitIp, RateLimitUser))
-import Wire.RpcException
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
 import Wire.Sem.Random qualified as Random
@@ -108,17 +104,8 @@ checkMeetingsEnabled ::
   Maybe TeamId ->
   Sem r ()
 checkMeetingsEnabled maybeTeamId =
-  unlessM (teamMeetingsEnabled maybeTeamId) $
+  unlessM (Email.teamMeetingsEnabled maybeTeamId) $
     throw MeetingsFeatureDisabled
-
--- | Whether the @meetings@ feature is enabled for a team. No team (personal
--- user) means enabled.
-teamMeetingsEnabled :: (Member FeaturesConfigSubsystem r) => Maybe TeamId -> Sem r Bool
-teamMeetingsEnabled = \case
-  Nothing -> pure True
-  Just teamId -> do
-    meetingFeature <- getFeatureForTeam @_ @MeetingsConfig teamId
-    pure (meetingFeature.status == FeatureStatusEnabled)
 
 -- | Whether the meeting's owning team (the team of its conversation) has the
 -- @meetings@ feature enabled. Get and link code-check/join hide meetings of a
@@ -157,7 +144,7 @@ keepOwnerEnabled convs meetings = do
       convTeamOf m = Map.lookup m.conversationId convTeams
   enabledTeams <-
     fmap Map.fromList . for (List.nubOrd (mapMaybe (join . convTeamOf) meetings)) $ \tid ->
-      (tid,) <$> teamMeetingsEnabled (Just tid)
+      (tid,) <$> Email.teamMeetingsEnabled (Just tid)
   let isVisible m = case convTeamOf m of
         Nothing -> False
         Just Nothing -> True
@@ -176,13 +163,6 @@ keepOwnerEnabled convs meetings = do
 -- never repaired.
 meetingCodeTimeout :: Timeout
 meetingCodeTimeout = Timeout (fromIntegral (maxBound @Int32))
-
--- | Resolve the join-link base for a domain. 'Nothing' means the deployment
--- has no join-link URI configured for the user's domain (multi-ingress mode
--- with the domain missing from the map): API callers fail with
--- 'LinkUnavailable' instead of pointing at an unconfigured endpoint.
-codeURIBase :: (Member CodeStore r) => Domain -> Sem r (Maybe HttpsUrl)
-codeURIBase = CodeStore.getConversationCodeURI . Just
 
 -- | System-wide meeting configuration: the legacy time zone used for V16
 -- meetings, how long meetings stay alive after their effective end time, and
@@ -260,7 +240,7 @@ interpretMeetingsSubsystem cfg = interpret $ \case
   AddInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     addInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   RemoveInvitedEmails zUser mConn mOAuthClient meetingId emails ->
-    removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod
+    removeInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails cfg.validityPeriod cfg.emailsEnabled
   ReplaceInvitedEmails zUser mConn mOAuthClient meetingId emails mLocale ->
     replaceInvitedEmailsImpl zUser mConn (calendarCaller cfg mOAuthClient) meetingId emails mLocale cfg.validityPeriod cfg.emailsEnabled
   CleanupOldMeetings cutoffTime batchSize ->
@@ -424,7 +404,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   -- 'LinkUnavailable' before any side effect. Code-store modes that cannot
   -- hold meeting codes (Cassandra-only) fail the request the same way
   -- instead of producing a meeting without a link.
-  base <- codeURIBase (tDomain zUser)
+  base <- Email.codeURIBase (tDomain zUser)
   when (isNothing base) $ throw LinkUnavailable
   mJoinCode <- CodeStore.createMeetingCode mid meetingCodeTimeout mHashedPw
   unless (isJust mJoinCode) $ throw LinkUnavailable
@@ -453,7 +433,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   let qMeetingId = Qualified storedMeeting.id (tDomain zUser)
   notifyMeetingEvent zUser mConn storedConv.localMembers (Qualified storedConv.id_ (tDomain zUser)) conversationTeamId MeetingEvent.Create qMeetingId
 
-  sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting storedMeeting.invitedEmails Nothing DispatchInvitation
+  Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting storedMeeting.invitedEmails (Email.conversationMemberIds storedConv) Nothing DispatchInvitation
 
   storedMeetingToMeetingWithConversation (tDomain zUser) zUser storedConv storedMeeting
 
@@ -517,7 +497,7 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
     -- Resolve the link capability (URI config + live code) before committing
     -- any side effect, so a 'LinkUnavailable' at render time cannot follow
     -- the row update and the notification.
-    base <- lift $ codeURIBase (tDomain zUser)
+    base <- lift $ Email.codeURIBase (tDomain zUser)
     mCode <- lift $ CodeStore.getMeetingCode (qUnqualified meetingId)
     when (isNothing base || isNothing mCode) $ lift $ throw LinkUnavailable
     -- The render step below re-reads the code: deliberate, it catches a
@@ -533,18 +513,28 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
           update.tzid
           update.recurrence
     lift $ notifyMeetingEvent zUser mConn conv.localMembers (Qualified conv.id_ (tDomain zUser)) maybeTeamId MeetingEvent.Update meetingId
-    -- Send update emails only when a stored field actually changed (an update
-    -- that merely repeats current values must not spam invitees).
-    let changes =
-          ["Title changed" | meeting.title /= updatedMeeting.title]
-            <> ["Start time changed" | meeting.startTime /= updatedMeeting.startTime]
-            <> ["End time changed" | meeting.endTime /= updatedMeeting.endTime]
-            <> ["Time zone changed" | meeting.tzid /= updatedMeeting.tzid]
+    -- Title and time changes are shown as updated/previous values by brig;
+    -- the summary lists the other changes. An update that repeats current
+    -- values sends nothing.
+    let timesChanged =
+          meeting.startTime /= updatedMeeting.startTime || meeting.endTime /= updatedMeeting.endTime
+        titleChanged = meeting.title /= updatedMeeting.title
+        changes =
+          ["Time zone changed" | meeting.tzid /= updatedMeeting.tzid]
             <> ["Recurrence changed" | meeting.recurrence /= updatedMeeting.recurrence]
-    unless (null changes) $
+        previous =
+          API.PreviousMeeting
+            { API.previousTitle = meeting.title,
+              API.previousStartTime = meeting.startTime,
+              API.previousEndTime = meeting.endTime,
+              API.previousTzid = meeting.tzid
+            }
+    when (timesChanged || titleChanged || not (null changes)) $
       lift $
-        sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails Nothing $
-          DispatchUpdate (T.intercalate "\n" changes)
+        Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
+          Email.DispatchUpdate
+            (T.intercalate "\n" changes)
+            (if timesChanged || titleChanged then Just previous else Nothing)
     lift $ storedMeetingToMeetingWithConversation (tDomain zUser) zUser conv updatedMeeting
 
 -- | V16 update path. The request is delegated to the shared update
@@ -657,7 +647,7 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
         -- (the join_url must show the working link), but dispatched only
         -- after the conversation deletion has succeeded — a deletion that
         -- fails its final authorization check must not send cancellations.
-        mCancelEmails <- lift $ prepareMeetingEmails emailsEnabled (tDomain zUser) meeting meeting.invitedEmails
+        mCancelEmails <- lift $ Email.prepareMeetingEmails emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv)
         -- The meeting.delete event must reach clients before the conversation is
         -- deleted, which emits conversation.delete-meeting (WPB-29046). If
         -- authorization is revoked concurrently between the preflight above and
@@ -668,8 +658,8 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
         lift $
           void $
             ConversationSubsystem.deleteLocalConversation zUser mConn lConvId
-        for_ mCancelEmails $ \ctx ->
-          lift $ dispatchMeetingEmails ctx meeting.invitedEmails DispatchCancel
+        for_ mCancelEmails $ \(ctx, cancelRecipients) ->
+          lift $ Email.dispatchMeetingEmails ctx cancelRecipients Nothing DispatchCancel
       lift $ CodeStore.deleteMeetingCode (qUnqualified meetingId)
       lift $ Store.deleteMeeting (qUnqualified meetingId)
   pure $ isJust result
@@ -713,7 +703,7 @@ refreshMeetingLinkImpl ::
 refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEnabled = do
   maybeTeamId <- TeamSubsystem.internalGetOneUserTeam (tUnqualified zUser)
   checkMeetingsEnabled maybeTeamId
-  base <- codeURIBase (tDomain zUser)
+  base <- Email.codeURIBase (tDomain zUser)
   -- Fail before rotating: replacing the code (and revoking the conversation
   -- guest code) without a configured URI would destroy the old link without
   -- producing a new one.
@@ -740,15 +730,15 @@ refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEna
     -- The meeting.update event already notifies conversation members, so no
     -- separate conversation event is sent.
     lift $ notifyMeetingEvent zUser mConn conv.localMembers (Qualified conv.id_ (tDomain zUser)) maybeTeamId MeetingEvent.Update meetingId
-    -- Invitees are told the join link changed; 'storedMeetingToMeeting' inside
-    -- 'prepareMeetingEmails' reads the code store after the rotation above, so
+    -- Invitees are told the join link changed; 'Email.storedMeetingToMeeting' inside
+    -- 'Email.prepareMeetingEmails' reads the code store after the rotation above, so
     -- the rendered link is the fresh one.
     lift $
-      sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails Nothing $
-        DispatchUpdate "Join link changed"
+      Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
+        Email.DispatchUpdate "Join link changed" Nothing
     pure $
       API.MeetingWithConversation
-        { API.meeting = mkApiMeeting (tDomain zUser) newLink (isJust mHashedPw) meeting,
+        { API.meeting = Email.mkApiMeeting (tDomain zUser) newLink (isJust mHashedPw) meeting,
           API.conversation = conversationView zUser (Just zUser) conv
         }
 
@@ -836,17 +826,13 @@ getMeetingImpl zUser meetingId validityPeriod = runMaybeT $ do
       MaybeT $
         ConversationSubsystem.internalGetLocalMember storedMeeting.conversationId (tUnqualified zUser)
   guard =<< lift (ownerMeetingsEnabled storedMeeting)
-  lift $ storedMeetingToMeeting (tDomain zUser) storedMeeting
+  lift $ Email.storedMeetingToMeeting (tDomain zUser) storedMeeting
 
 -- | Throw the given error unless the deployment's license covers
 -- invitation links (WPB-29643).
 invitationLinksLicensed :: (Member Licensing r, Member (Error e) r) => e -> Sem r ()
 invitationLinksLicensed err =
   getLicense >>= \l -> unless l.meetings.invitationLinks $ throw err
-
--- | Whether the deployment's license covers meeting emails (WPB-25932).
-meetingEmailsLicensed :: (Member Licensing r) => Sem r Bool
-meetingEmailsLicensed = (.meetings.emailsSending) <$> getLicense
 
 -- | Unauthenticated check of a meeting join link (WPB-28989). Unlike
 -- 'getMeetingImpl' no creator/membership check is made: anyone holding the
@@ -939,7 +925,7 @@ joinMeetingImpl zUser connId domain key presentedValue mPassword validityPeriod 
           -- Fail before mutating: without a configured join-link URI the
           -- joined view cannot be rendered, and the joiner must not be left
           -- in the conversation with a 500.
-          base <- codeURIBase (tDomain zUser)
+          base <- Email.codeURIBase (tDomain zUser)
           when (isNothing base) $ throw LinkUnavailable
           joinMeetingOk meeting
         else pure JoinMeetingInvalidPassword
@@ -1006,232 +992,8 @@ getVisibleMeetingConversation ::
   MaybeT (Sem r) StoredConversation
 getVisibleMeetingConversation meetingId meeting = do
   conv <- MaybeT $ getMeetingConversationOrFail meetingId meeting.conversationId
-  guard =<< lift (teamMeetingsEnabled conv.metadata.cnvmTeam)
+  guard =<< lift (Email.teamMeetingsEnabled conv.metadata.cnvmTeam)
   pure conv
-
--- | Pure meeting-record construction given the already-produced join link
--- and the live code's password flag.
-mkApiMeeting :: Domain -> HttpsUrl -> Bool -> Store.StoredMeeting -> API.Meeting
-mkApiMeeting domain link hasPw sm =
-  API.Meeting
-    { API.id = Qualified sm.id domain,
-      API.title = sm.title,
-      API.creator = Qualified sm.creator domain,
-      API.startTime = sm.startTime,
-      API.endTime = sm.endTime,
-      API.tzid = sm.tzid,
-      API.mtype = sm.meetingType,
-      API.externallyManagedBy = sm.externallyManagedBy,
-      API.recurrence = sm.recurrence,
-      API.conversationId = Qualified sm.conversationId domain,
-      API.invitedEmails = sm.invitedEmails,
-      API.createdAt = sm.createdAt,
-      API.updatedAt = sm.updatedAt,
-      API.link = link,
-      API.hasPassword = hasPw
-    }
-
--- | Deduplicate recipient addresses, preserving first-occurrence order.
-dedup :: (Ord a) => [a] -> [a]
-dedup = List.nubOrd
-
--- | Host identity and locale for meeting emails, taken from the creator's
--- brig profile. 'Nothing' (after a warning) when the creator is unknown or
--- has no verified email address: the templates render "${host_name}
--- (${host_email})", so they cannot be rendered meaningfully.
-meetingHostProfile ::
-  (Member BrigAPIAccess r, Member TinyLog r) =>
-  Store.StoredMeeting ->
-  Sem r (Maybe (Text, EmailAddress, Locale))
-meetingHostProfile meeting = do
-  users <- BrigAPIAccess.getUsers [meeting.creator]
-  case listToMaybe users of
-    Just user
-      | Just email <- userEmail user ->
-          pure (Just (fromName user.userDisplayName, email, user.userLocale))
-    _ -> do
-      TinyLog.warn $
-        Log.msg ("meeting email skipped: creator unknown or has no verified email address" :: ByteString)
-          . Log.field "meetingId" (toByteString' meeting.id)
-      pure Nothing
-
--- | 'meetingHostProfile' that cannot fail: untyped IO exceptions (transport
--- failures thrown as IO exceptions by "Wire.Rpc") are warn-logged and
--- collapsed to 'Nothing'. Same composition as 'pushBestEffort' in
--- "Wire.NotificationSubsystem.Interpreter".
-meetingHostProfileBestEffort ::
-  ( Member BrigAPIAccess r,
-    Member (Final IO) r,
-    Member TinyLog r
-  ) =>
-  Store.StoredMeeting ->
-  Sem r (Maybe (Text, EmailAddress, Locale))
-meetingHostProfileBestEffort meeting =
-  errorToIOFinal @SomeException (fromExceptionSem @SomeException (meetingHostProfile meeting)) >>= \case
-    Left e -> warn (T.pack (displayException e)) >> pure Nothing
-    Right r -> pure r
-  where
-    warn err =
-      TinyLog.warn $
-        Log.msg ("meeting email skipped: host profile lookup failed" :: ByteString)
-          . Log.field "meetingId" (toByteString' meeting.id)
-          . Log.field "error" err
-
--- | Prepare the host identity/locale and the rendered 'API.Meeting' for
--- meeting emails. Fully best-effort: 'Nothing' when meeting emails are
--- unconfigured (see 'MeetingSystemConfig.emailsEnabled'), the meeting is
--- immediate, there are no recipients, meeting emails are unlicensed, the
--- host-profile lookup fails, or the join-link lookup fails (logged and
--- swallowed) — email preparation must never change the outcome of the
--- meeting operation that triggered it.
---
--- The host-profile lookup runs synchronously via
--- 'meetingHostProfileBestEffort': transport IO exceptions
--- (non-2xx brig responses and HTTP failures, thrown as IO exceptions by
--- "Wire.Rpc") are warn-logged and collapsed to 'Nothing'.
-prepareMeetingEmails ::
-  ( Member CodeStore r,
-    Member BrigAPIAccess r,
-    Member (Final IO) r,
-    Member Licensing r,
-    Member TinyLog r
-  ) =>
-  -- | Whether @settings.meetings.emailsEnabled@ is set.
-  Bool ->
-  Domain ->
-  Store.StoredMeeting ->
-  -- | Recipient addresses.
-  [EmailAddress] ->
-  Sem r (Maybe (Text, EmailAddress, Locale, API.Meeting))
-prepareMeetingEmails emailsEnabled domain sm recipients
-  | not emailsEnabled = pure Nothing
-  -- RFC 2026-10-15 (Google Calendar-managed meetings), Goal: externally-managed
-  -- meetings are not sending emails through Wire.
-  | isJust sm.externallyManagedBy = pure Nothing
-  -- Immediate meetings send nothing (JIRA decision on WPB-25932/27178/27179).
-  | sm.meetingType /= API.Scheduled = pure Nothing
-  -- No recipients: skip the brig RPC and code-store lookup entirely.
-  | null recipients = pure Nothing
-  -- License gate: unlicensed deployments send no meeting emails even when
-  -- settings.meetings.emailsEnabled is set (WPB-25932).
-  | otherwise =
-      meetingEmailsLicensed >>= \case
-        False -> pure Nothing
-        True -> do
-          mHost <- meetingHostProfileBestEffort sm
-          case mHost of
-            Nothing -> pure Nothing
-            Just (hostName, hostEmail, loc) -> do
-              res <- runError @MeetingError (storedMeetingToMeeting domain sm)
-              case res of
-                Left err -> do
-                  TinyLog.warn $
-                    Log.msg ("meeting email skipped: link lookup failed" :: ByteString)
-                      . Log.field "meetingId" (toByteString' sm.id)
-                      . Log.field "error" (show err)
-                  pure Nothing
-                Right apiMeeting -> pure (Just (hostName, hostEmail, loc, apiMeeting))
-
--- | Which meeting email to dispatch; 'DispatchUpdate' carries the change
--- summary rendered into the update email.
-data MeetingEmailDispatch = DispatchInvitation | DispatchUpdate !Text | DispatchCancel
-
--- | Dispatch the meeting emails as ONE batch RPC to brig (fire-and-forget):
--- brig renders and transports; typed RPC errors ('RpcException',
--- 'ParseException') and transport IO exceptions (brig entirely down, thrown
--- as IO exceptions by "Wire.Rpc") are all warn-logged in a detached 'Async'
--- child and nothing escapes unhandled — email dispatch never changes the
--- outcome of the meeting operation that triggered it.
-dispatchMeetingEmails ::
-  ( Member BrigAPIAccess r,
-    Member Async r,
-    Member TinyLog r,
-    Member (Final IO) r
-  ) =>
-  -- | (hostName, hostEmail, locale, apiMeeting) as produced by 'prepareMeetingEmails'.
-  (Text, EmailAddress, Locale, API.Meeting) ->
-  [EmailAddress] ->
-  MeetingEmailDispatch ->
-  Sem r ()
-dispatchMeetingEmails (hostName, hostEmail, loc, mtg) recipients dispatch =
-  let (kind, changeSummary) = case dispatch of
-        DispatchInvitation -> (MeetingEmailInvitation, Nothing)
-        DispatchUpdate summary -> (MeetingEmailUpdate, Just summary)
-        DispatchCancel -> (MeetingEmailCancel, Nothing)
-      payload =
-        SendMeetingEmails
-          { kind = kind,
-            changeSummary = changeSummary,
-            meeting = mtg,
-            hostName = hostName,
-            hostEmail = hostEmail,
-            locale = Just loc,
-            recipients = dedup recipients
-          }
-   in -- Detached child: the RPC must never change the meeting operation's
-      -- outcome; a dead child (brig down, non-202, parse error) is
-      -- warn-logged.
-      void . P.async $
-        errorToIOFinal @SomeException
-          ( fromExceptionSem @SomeException
-              (runError @RpcException (runError @ParseException (BrigAPIAccess.sendMeetingEmails payload)))
-          )
-          >>= \case
-            Right (Right (Right ())) -> pure ()
-            outcome ->
-              TinyLog.warn $
-                Log.msg ("meeting email dispatch failed" :: ByteString)
-                  . Log.field "meetingId" (toByteString' (qUnqualified mtg.id))
-                  . Log.field "kind" (show kind)
-                  . Log.field "error" (either show (either show (either show show)) outcome)
-
--- | 'prepareMeetingEmails' followed immediately by 'dispatchMeetingEmails':
--- the common pairing for lifecycle paths that send emails right away.
--- Delete splits the two steps (render early, dispatch after the deletion
--- has succeeded) and uses the two functions directly.
-sendMeetingEmailsFor ::
-  ( Member CodeStore r,
-    Member BrigAPIAccess r,
-    Member (Final IO) r,
-    Member Async r,
-    Member Licensing r,
-    Member TinyLog r
-  ) =>
-  -- | Whether @settings.meetings.emailsEnabled@ is set.
-  Bool ->
-  Domain ->
-  Store.StoredMeeting ->
-  -- | Recipient addresses.
-  [EmailAddress] ->
-  -- | Caller-provided locale override.
-  Maybe Locale ->
-  -- | Which email to send (invitation / update with summary / cancellation).
-  MeetingEmailDispatch ->
-  Sem r ()
-sendMeetingEmailsFor emailsEnabled domain sm recipients callerLocale dispatch =
-  prepareMeetingEmails emailsEnabled domain sm recipients >>= \case
-    Nothing -> pure ()
-    Just (hn, he, creatorLoc, mtg) ->
-      dispatchMeetingEmails (hn, he, fromMaybe creatorLoc callerLocale, mtg) recipients dispatch
-
--- | Convert a 'Store.StoredMeeting' to an 'API.Meeting'; performs exactly
--- one code-store lookup. Fails with 'LinkUnavailable' when the meeting has
--- no live join code or the domain has no configured join-link URI: the
--- @link@ field is mandatory on the V19 shape.
-storedMeetingToMeeting ::
-  ( Member (Error MeetingError) r,
-    Member CodeStore r
-  ) =>
-  Domain ->
-  Store.StoredMeeting ->
-  Sem r API.Meeting
-storedMeetingToMeeting domain sm = do
-  mCode <- CodeStore.getMeetingCode sm.id
-  mBase <- codeURIBase domain
-  case (mCode, mBase) of
-    (Just (code, mPw), Just base) ->
-      pure (mkApiMeeting domain (API.mkMeetingLink base domain code.codeKey code.codeValue) (isJust mPw) sm)
-    _ -> throw LinkUnavailable
 
 -- | One 'CodeStore.getMeetingCodes' query for the whole batch instead of
 -- one 'getMeetingCode' per meeting. Strict like 'storedMeetingToMeeting':
@@ -1250,7 +1012,7 @@ storedMeetingsToMeetings domain sms = case sms of
   [] -> pure []
   _ -> do
     codes <- CodeStore.getMeetingCodes (map (.id) sms)
-    mBase <- codeURIBase domain
+    mBase <- Email.codeURIBase domain
     case mBase of
       Nothing -> throw LinkUnavailable
       Just base ->
@@ -1258,7 +1020,7 @@ storedMeetingsToMeetings domain sms = case sms of
           case Map.lookup sm.id codes of
             Just (code, mPw) ->
               pure
-                ( mkApiMeeting
+                ( Email.mkApiMeeting
                     domain
                     (API.mkMeetingLink base domain code.codeKey code.codeValue)
                     (isJust mPw)
@@ -1283,7 +1045,7 @@ storedMeetingToMeetingWithConversation ::
   Store.StoredMeeting ->
   Sem r API.MeetingWithConversation
 storedMeetingToMeetingWithConversation domain lUser conv sm = do
-  meeting <- storedMeetingToMeeting domain sm
+  meeting <- Email.storedMeetingToMeeting domain sm
   pure $
     API.MeetingWithConversation
       { API.meeting = meeting,
@@ -1411,24 +1173,29 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       guard $ isAlive cutoff storedMeeting
       guard $ storedMeeting.creator == tUnqualified zUser
       guard $ qDomain meetingId == tDomain zUser
-      void $ getVisibleMeetingConversation meetingId storedMeeting
+      conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
-      lift $ Store.addInvitedEmails (qUnqualified meetingId) emails
-      -- The store unions into 'invited_emails', so only addresses not
-      -- already invited get an invitation: re-adding an address is a
-      -- no-op for mail. The snapshot is pre-add, which is the correct
-      -- baseline for the diff.
-      let newlyAdded = dedup emails \\ storedMeeting.invitedEmails
-      lift $ sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting newlyAdded mLocale DispatchInvitation
+      -- Only addresses not already invited (in any case) are stored, so the
+      -- stored list never holds two spellings of one address.
+      let newlyAdded = Email.nubEmails emails `Email.emailsMinus` storedMeeting.invitedEmails
+      lift $ Store.addInvitedEmails (qUnqualified meetingId) newlyAdded
+      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> newlyAdded) (Email.conversationMemberIds conv) mLocale
 
   pure $ isJust result
 
 removeInvitedEmailsImpl ::
   ( Member Store.MeetingsStore r,
+    Member ConversationSubsystem r,
     Member TeamSubsystem r,
     Member FeaturesConfigSubsystem r,
     Member (Error MeetingError) r,
-    Member Now r
+    Member Now r,
+    Member CodeStore r,
+    Member Licensing r,
+    Member BrigAPIAccess r,
+    Member (Final IO) r,
+    Member Async r,
+    Member TinyLog r
   ) =>
   Local UserId ->
   Maybe ConnId ->
@@ -1436,8 +1203,10 @@ removeInvitedEmailsImpl ::
   Qualified MeetingId ->
   [EmailAddress] ->
   NominalDiffTime ->
+  -- | Whether meeting emails are configured ('MeetingSystemConfig.emailsEnabled').
+  Bool ->
   Sem r Bool
-removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod = do
+removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod emailsEnabled = do
   maybeTeamId <- TeamSubsystem.internalGetOneUserTeam (tUnqualified zUser)
   checkMeetingsEnabled maybeTeamId
   result <-
@@ -1450,6 +1219,13 @@ removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod = do
       guard $ qDomain meetingId == tDomain zUser
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.removeInvitedEmails (qUnqualified meetingId) emails
+      -- Addresses that were invited until now get the cancellation email,
+      -- unless they belong to a user still in the meeting conversation.
+      let removed = List.intersect storedMeeting.invitedEmails emails
+      when (emailsEnabled && not (null removed)) $ lift $ do
+        mConv <- ConversationSubsystem.internalGetConversation storedMeeting.conversationId
+        let remaining = filter (`notElem` emails) storedMeeting.invitedEmails
+        Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting remaining (maybe [] Email.conversationMemberIds mConv) Nothing
 
   pure $ isJust result
 
@@ -1489,14 +1265,10 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       guard $ isAlive cutoff storedMeeting
       guard $ storedMeeting.creator == tUnqualified zUser
       guard $ qDomain meetingId == tDomain zUser
-      void $ getVisibleMeetingConversation meetingId storedMeeting
+      conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.replaceInvitedEmails (qUnqualified meetingId) emails
-      -- Only newly-added addresses get an invitation; removed addresses get
-      -- no email (removal emails are a separate ticket, WPB-27179).
-      let added = dedup emails \\ storedMeeting.invitedEmails
-      lift $ sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting added mLocale DispatchInvitation
-
+      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting emails (Email.conversationMemberIds conv) mLocale
   pure $ isJust result
 
 cleanupOldMeetingsImpl ::

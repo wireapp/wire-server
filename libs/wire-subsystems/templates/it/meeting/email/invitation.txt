@@ -3,17 +3,17 @@
 ${brand_label_url} [${brand_url}]
 
 ${meeting_title}
-${host_name} (${host_email}) ti ha invitato a una riunione su Wire.
+${inviter_name} ${inviter_email_part}ti ha invitato a una riunione su
+Wire${host_clause}.
 
 Quando
 ${start_date}
 ${start_time} – ${end_time} (${timezone_short})
 Aggiungi al calendario [${ics_url}]
 
-Come partecipare
-Al momento della riunione, seleziona «Partecipa alla riunione» qui sotto. Puoi
-anche incollare questo link nel browser:
-${join_url} [${join_url}]
+Come entrare:
+Al momento della riunione, clicca sul pulsante qui sotto (o apri questo link nel
+tuo browser: ${join_url})
 
 Partecipa alla riunione [${join_url}] Segnala un invito abusivo [${support}]
 
