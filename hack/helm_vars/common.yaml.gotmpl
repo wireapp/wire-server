@@ -22,6 +22,7 @@ teamStoreStore: {{ $teamStoreStore }}
 domainRegistration: {{ $preferredStore }}
 passwordReset: {{ $preferredStore }}
 customBackendStore: {{ $preferredStore }}
+clients: {{ if eq $preferredStore "migration-to-postgresql" }}cassandra{{ else }}{{ $preferredStore }}{{ end }} # brig rejects migration-to-postgresql for clients (no data migration)
 userStore: {{ $preferredStore }}
 blockListStore: {{ $preferredStore }}
 budgetStore: {{ $preferredStore }}
