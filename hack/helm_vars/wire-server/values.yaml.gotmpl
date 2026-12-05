@@ -1,3 +1,4 @@
+{{- $store := .Values.presenceStore }}
 tags:
   nginz: true
   federation: true 
@@ -480,6 +481,7 @@ galley:
   {{- end }}
 
 gundeck:
+  presenceStore: {{ $store }}
   replicaCount: 1
   imagePullPolicy: {{ .Values.imagePullPolicy }}
   resources:
@@ -503,6 +505,7 @@ gundeck:
       tlsCaSecretRef:
         name: "rabbitmq-certificate"
         key: "ca.crt"
+    {{- if ne $store "postgresql" }}
     redis:
       host: redis-ephemeral
       connectionMode: master
@@ -510,6 +513,7 @@ gundeck:
       tlsCaSecretRef:
         name: "redis-certificate"
         key: "ca.crt"
+    {{- end }}
     postgresql:
       host: postgresql
       port: "5432"
@@ -534,7 +538,9 @@ gundeck:
   secrets:
     awsKeyId: dummykey
     awsSecretKey: dummysecret
+    {{- if ne $store "postgresql" }}
     redisPassword: very-secure-redis-master-password
+    {{- end }}
     pgPassword: posty-the-gres
     rabbitmq:
       username: {{ .Values.rabbitmqUsername }}

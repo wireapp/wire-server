@@ -453,6 +453,7 @@ library
     Wire.Postgres
     Wire.PostgresMigrationOpts
     Wire.PostgresMigrations
+    Wire.PresenceStore.Postgres
     Wire.PropertyStore
     Wire.PropertyStore.Cassandra
     Wire.PropertyStore.Postgres

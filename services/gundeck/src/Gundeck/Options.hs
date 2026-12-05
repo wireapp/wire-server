@@ -21,7 +21,9 @@
 module Gundeck.Options where
 
 import Control.Lens hiding (Level)
+import Data.Aeson qualified as Aeson
 import Data.Aeson.TH
+import Data.Text qualified as Text
 import Data.Yaml (FromJSON)
 import Gundeck.Aws.Arn
 import Hasql.Pool.Extended (PoolConfig)
@@ -128,6 +130,29 @@ deriveFromJSON toOptionFieldName ''RedisEndpoint
 
 makeLenses ''RedisEndpoint
 
+data PresenceStore = PresenceRedis | PresencePostgresql
+  deriving (Eq, Show, Generic)
+
+-- | Parse a presence store name: "redis" or "postgresql" -- what the chart
+-- emits, used by both the config file and @GUNDECK_PRESENCE_STORE@.
+parsePresenceStore :: Text -> Either String PresenceStore
+parsePresenceStore = \case
+  "redis" -> Right PresenceRedis
+  "postgresql" -> Right PresencePostgresql
+  other -> Left ("expected \"redis\" or \"postgresql\", got: " <> filter isPrint (take 64 (Text.unpack other)))
+
+-- | Hand-written (not derived): the JSON encoding must be "redis" /
+-- "postgresql", see 'parsePresenceStore'.
+instance FromJSON PresenceStore where
+  parseJSON = Aeson.withText "PresenceStore" $ either (fail . ("unknown presenceStore, " <>)) pure . parsePresenceStore
+
+-- | Resolve the presence store from the @GUNDECK_PRESENCE_STORE@ environment
+-- variable ("redis" or "postgresql").  Absent variable means "use the config".
+presenceStoreFromEnv :: IO (Maybe PresenceStore)
+presenceStoreFromEnv =
+  lookupEnv "GUNDECK_PRESENCE_STORE"
+    >>= traverse (either (fail . ("GUNDECK_PRESENCE_STORE: " <>)) pure . parsePresenceStore . Text.pack)
+
 makeLenses ''Settings
 
 deriveFromJSON toOptionFieldName ''Settings
@@ -137,8 +162,10 @@ data Opts = Opts
     _gundeck :: !Endpoint,
     _brig :: !Endpoint,
     _cassandra :: !CassandraOpts,
-    _redis :: !RedisEndpoint,
+    _redis :: !(Maybe RedisEndpoint),
     _redisAdditionalWrite :: !(Maybe RedisEndpoint),
+    -- | Presence store backend; absent key means Redis (the default).
+    _presenceStore :: !(Maybe PresenceStore),
     _postgresql :: !(Map Text Text),
     _postgresqlPassword :: !(Maybe FilePathSecrets),
     _postgresqlPool :: !PoolConfig,
@@ -161,6 +188,9 @@ data Opts = Opts
 deriveFromJSON toOptionFieldName ''Opts
 
 makeLenses ''Opts
+
+effectivePresenceStore :: Opts -> PresenceStore
+effectivePresenceStore = fromMaybe PresenceRedis . view presenceStore
 
 defSqsThrottleMillis :: Int
 defSqsThrottleMillis = 500
