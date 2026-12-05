@@ -181,6 +181,7 @@ import Wire.NonceStore (NonceStore, insertNonce)
 import Wire.NotificationSubsystem
 import Wire.OAuthAuthCodeStore (OAuthAuthCodeStore)
 import Wire.PasswordResetCodeStore (PasswordResetCodeStore)
+import Wire.PasswordStore (PasswordStore)
 import Wire.PropertySubsystem
 import Wire.RateLimit
 import Wire.SFT
@@ -380,6 +381,7 @@ servantSitemap ::
     Member NotificationSubsystem r,
     Member Now r,
     Member PasswordResetCodeStore r,
+    Member PasswordStore r,
     Member PropertySubsystem r,
     Member SFT r,
     Member TinyLog r,

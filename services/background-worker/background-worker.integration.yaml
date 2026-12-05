@@ -110,3 +110,4 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  providerPassword: postgresql
