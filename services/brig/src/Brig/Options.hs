@@ -435,7 +435,7 @@ data Settings = Settings
     verificationCodeTimeoutInternal :: !(Maybe Code.Timeout),
     -- | Team invitation timeout, in seconds
     teamInvitationTimeout :: !Timeout,
-    -- | Check for expired users every so often, in seconds
+    -- | Interval for expired pending users and SCIM invitation claims, in seconds
     expiredUserCleanupTimeout :: !(Maybe Timeout),
     -- | STOMP broker credentials
     stomp :: !(Maybe FilePathSecrets),

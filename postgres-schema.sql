@@ -1762,6 +1762,20 @@ CREATE TABLE public.schema_migrations (
 ALTER TABLE public.schema_migrations OWNER TO "wire-server";
 
 --
+-- Name: scim_invitation_claim; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.scim_invitation_claim (
+    team uuid NOT NULL,
+    email text NOT NULL,
+    invitation uuid NOT NULL,
+    claim_status integer NOT NULL
+);
+
+
+ALTER TABLE public.scim_invitation_claim OWNER TO "wire-server";
+
+--
 -- Name: subconversation; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2326,6 +2340,14 @@ ALTER TABLE ONLY public.properties
 
 ALTER TABLE ONLY public.remote_conversation_local_member
     ADD CONSTRAINT remote_conversation_local_member_pkey PRIMARY KEY ("user", conv_remote_domain, conv_remote_id);
+
+
+--
+-- Name: scim_invitation_claim scim_invitation_claim_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.scim_invitation_claim
+    ADD CONSTRAINT scim_invitation_claim_pkey PRIMARY KEY (team, email);
 
 
 --

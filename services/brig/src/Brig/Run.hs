@@ -35,7 +35,7 @@ import Brig.Version
 import Control.Concurrent.Async qualified as Async
 import Control.Exception.Safe (catchAny)
 import Control.Lens ((.~))
-import Control.Monad.Catch (MonadCatch, finally)
+import Control.Monad.Catch (finally)
 import Control.Monad.Random (randomRIO)
 import Data.Aeson qualified as Aeson
 import Data.ByteString.UTF8 qualified as UTF8
@@ -59,7 +59,7 @@ import Polysemy (Member)
 import Servant (Context ((:.)), (:<|>) (..))
 import Servant qualified
 import System.Logger (flush, msg, val, (.=), (~~))
-import System.Logger.Class (MonadLogger, err)
+import System.Logger.Class (err)
 import Util.Options
 import Util.Timeout
 import Wire.API.Federation.Version (federationVersionMiddleware)
@@ -70,6 +70,7 @@ import Wire.API.Routes.Version
 import Wire.API.Routes.Version.Wai
 import Wire.API.User (AccountStatus (PendingInvitation))
 import Wire.DeleteQueue
+import Wire.InvitationStore (InvitationStore, cleanupScimInvitationClaims)
 import Wire.OpenTelemetry (withTracer)
 import Wire.PostgresMigrations
 import Wire.Sem.Paging qualified as P
@@ -100,11 +101,12 @@ run opts = withTracer \tracer -> do
   sftDiscovery <- forM e.sftEnv $ Async.async . Calling.startSFTServiceDiscovery e.appLogger
   turnDiscovery <- Calling.startTurnDiscovery e.appLogger e.fsWatcher e.turnEnv
   authMetrics <- Async.async (runBrigToIO e collectAuthMetrics)
-  pendingActivationCleanupAsync <- Async.async (runBrigToIO e pendingActivationCleanup)
+  pendingActivationCleanupAsync <- startPeriodicCleanup e "pendingActivationCleanup" pendingActivationCleanup
+  scimInvitationClaimCleanupAsync <- startPeriodicCleanup e "scimInvitationClaimCleanup" scimInvitationClaimCleanup
 
   inSpan tracer "brig" defaultSpanArguments {kind = Otel.Server} (runSettingsWithCleanup (flush e.appLogger) s app Nothing) `finally` do
     Async.cancelMany $
-      [internalEventListener, pendingActivationCleanupAsync, authMetrics]
+      [internalEventListener, pendingActivationCleanupAsync, scimInvitationClaimCleanupAsync, authMetrics]
         <> catMaybes [emailListener, sftDiscovery]
         <> turnDiscovery
     closeEnv e
@@ -212,42 +214,31 @@ pendingActivationCleanup ::
   ) =>
   AppT r ()
 pendingActivationCleanup = do
-  safeForever "pendingActivationCleanup" $ do
-    now <- liftIO =<< asks (.currentTime)
-    forExpirationsPaged $ \exps -> do
-      uids <-
-        for exps $ \(UserPendingActivation uid expiresAt) -> do
-          isPendingInvitation <- (Just PendingInvitation ==) <$> liftSem (lookupStatus uid)
-          pure
-            ( expiresAt < now,
-              isPendingInvitation,
-              uid
-            )
-
-      API.deleteUsersNoVerify $
-        mapMaybe
-          ( \(isExpired, isPendingInvitation, uid) ->
-              if isExpired && isPendingInvitation then Just uid else Nothing
+  now <- liftIO =<< asks (.currentTime)
+  forExpirationsPaged $ \exps -> do
+    uids <-
+      for exps $ \(UserPendingActivation uid expiresAt) -> do
+        isPendingInvitation <- (Just PendingInvitation ==) <$> liftSem (lookupStatus uid)
+        pure
+          ( expiresAt < now,
+            isPendingInvitation,
+            uid
           )
-          uids
 
-      liftSem . UsersPendingActivationStore.removeMultiple $
-        mapMaybe
-          ( \(isExpired, _isPendingInvitation, uid) ->
-              if isExpired then Just uid else Nothing
-          )
-          uids
+    API.deleteUsersNoVerify $
+      mapMaybe
+        ( \(isExpired, isPendingInvitation, uid) ->
+            if isExpired && isPendingInvitation then Just uid else Nothing
+        )
+        uids
 
-    threadDelayRandom
+    liftSem . UsersPendingActivationStore.removeMultiple $
+      mapMaybe
+        ( \(isExpired, _isPendingInvitation, uid) ->
+            if isExpired then Just uid else Nothing
+        )
+        uids
   where
-    safeForever :: (MonadIO m, MonadLogger m, MonadCatch m) => String -> m () -> m ()
-    safeForever funName action =
-      forever $
-        action `catchAny` \exc -> do
-          err $ "error" .= displayException exc ~~ msg (val $ UTF8.fromString funName <> " failed")
-          -- pause to keep worst-case noise in logs manageable
-          threadDelay 60_000_000
-
     forExpirationsPaged :: ([UserPendingActivation] -> (AppT r) ()) -> (AppT r) ()
     forExpirationsPaged f = do
       go =<< liftSem (UsersPendingActivationStore.list Nothing)
@@ -258,8 +249,24 @@ pendingActivationCleanup = do
           when (P.pageHasMore p) $ do
             go =<< liftSem (UsersPendingActivationStore.list $ Just $ P.pageState p)
 
-    threadDelayRandom :: (AppT r) ()
-    threadDelayRandom = do
+scimInvitationClaimCleanup :: (Member InvitationStore r) => AppT r ()
+scimInvitationClaimCleanup = do
+  now <- liftIO =<< asks (.currentTime)
+  liftSem $ cleanupScimInvitationClaims now
+
+-- | Interpret each pass separately so effect errors (e.g. PostgreSQL being
+-- unavailable during a restore) are caught without terminating the worker.
+startPeriodicCleanup :: Env -> String -> AppT BrigCanonicalEffects () -> IO (Async.Async ())
+startPeriodicCleanup env jobName action =
+  Async.async $
+    flip runReaderT env $
+      forever $
+        (liftIO (runBrigToIO env action) >> delayUntilNextPass) `catchAny` \exc -> do
+          err $ "error" .= displayException exc ~~ msg (val $ UTF8.fromString jobName <> " failed")
+          -- Pause to keep worst-case noise in logs manageable.
+          threadDelay 60_000_000
+  where
+    delayUntilNextPass = do
       cleanupTimeout <- fromMaybe (hours 24) <$> asks (.settings.expiredUserCleanupTimeout)
       let d = realToFrac cleanupTimeout
       randomSecs :: Int <- liftIO (round <$> randomRIO @Double (0.5 * d, d))

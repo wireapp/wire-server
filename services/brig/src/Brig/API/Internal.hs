@@ -316,7 +316,6 @@ accountAPI =
 
 teamsAPI ::
   ( Member GalleyAPIAccess r,
-    Member (UserPendingActivationStore p) r,
     Member BlockListStore r,
     Member UserKeyStore r,
     Member UserStore r,

@@ -91,7 +91,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Misc
 import Data.Qualified
 import Data.Range
-import Data.Time.Clock
 import Data.UUID.V4 (nextRandom)
 import Imports
 import Network.Wai.Utilities hiding (Error)
@@ -146,7 +145,7 @@ import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem qualified as TeamSubsystem
 import Wire.UserGroupSubsystem
 import Wire.UserKeyStore
-import Wire.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
+import Wire.UserPendingActivationStore (UserPendingActivationStore)
 import Wire.UserPendingActivationStore qualified as UserPendingActivationStore
 import Wire.UserStore (UserStore)
 import Wire.UserStore qualified as UserStore
@@ -634,33 +633,25 @@ initAccountFeatureConfig uid = do
 createUserInviteViaScim ::
   ( Member BlockListStore r,
     Member UserKeyStore r,
-    Member UserStore r,
     Member UserSubsystem r,
     Member InvitationStore r,
-    Member (UserPendingActivationStore p) r,
     Member TinyLog r,
     Member (Input (Local ())) r
   ) =>
   NewUserScimInvitation ->
+  (NewStoredUser -> ExceptT HttpError (AppT r) ()) ->
   ExceptT HttpError (AppT r) User
-createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _) = do
+createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _ hdl) createInvitation = do
   let emKey = mkEmailKey email
   verifyUniquenessAndCheckBlacklist emKey !>> identityErrorToBrigError
   account <- lift . wrapClient $ newStoredUserViaScim uid extId tid loc name email
   lift . liftSem . Log.debug $ field "user" (toByteString account.id) . field "action" (val "User.createUserInviteViaScim")
 
-  -- add the expiry table entry first!  (if brig creates an account, and then crashes before
-  -- creating the expiry table entry, gc will miss user data.)
-  expiresAt <- do
-    ttl <- asks (.settings.teamInvitationTimeout)
-    now <- liftIO =<< asks (.currentTime)
-    pure $ addUTCTime (realToFrac ttl) now
-  lift . liftSem $ UserPendingActivationStore.add (UserPendingActivation uid expiresAt)
+  -- The invitation path claims the handle and inserts the account before sending mail.
+  createInvitation account
 
-  lift . liftSem $ do
-    UserStore.createUser account Nothing
-    InvitationStore.insertPendingScimUser tid email uid
-  flip newStoredUserToUser Nothing . Qualified account <$> viewFederationDomain
+  lift . liftSem $ InvitationStore.insertPendingScimUser tid email uid
+  flip newStoredUserToUser (Just hdl) . Qualified account <$> viewFederationDomain
 
 -- | docs/reference/user/registration.md {#RefRestrictRegistration}.
 checkRestrictedUserCreation :: NewUser password -> ExceptT RegisterError (AppT r) ()
