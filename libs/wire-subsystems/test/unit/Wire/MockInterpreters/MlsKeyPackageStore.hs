@@ -58,7 +58,8 @@ inMemoryMlsKeyPackageStoreInterpreter = interpret \case
     modify \store -> foldr (\suite -> Map.delete (userId, clientId, suite)) store suites
   ClaimKeyPackage userId clientId suite candidates -> do
     stored <- gets $ Map.findWithDefault [] (userId, clientId, suite)
-    for (find ((`elem` candidates) . fst) stored) \kp@(ref, _) -> do
+    let refs = Set.fromList (map fst candidates)
+    for (find ((`Set.member` refs) . fst) stored) \kp@(ref, _) -> do
       modify $ Map.update (nothingIfEmpty . dropRefs [ref]) (userId, clientId, suite)
       pure kp
   where

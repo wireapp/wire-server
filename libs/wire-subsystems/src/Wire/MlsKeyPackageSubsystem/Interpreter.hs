@@ -89,15 +89,15 @@ claimMlsKeyPackage maxLifetime lock u c s =
     claim :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Sem r (Maybe (KeyPackageRef, KeyPackageData))
     claim = claimWithRetries (3 :: Int)
 
-    -- The store claims atomically among the usable candidates. If all of them
-    -- were taken by concurrent claims in the meantime, look again.
+    -- PostgreSQL can skip candidates taken or locked by concurrent claims.
+    -- Refresh the candidate list if none could be claimed.
     claimWithRetries :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Int -> Sem r (Maybe (KeyPackageRef, KeyPackageData))
     claimWithRetries retries = do
       candidates <- getNonClaimedKeyPackages maxLifetime u c s
       case candidates of
         [] -> pure Nothing
         _ ->
-          Store.claimKeyPackage u c s (map fst candidates) >>= \case
+          Store.claimKeyPackage u c s candidates >>= \case
             Nothing | retries > 0 -> claimWithRetries (retries - 1)
             claimed -> pure claimed
 

@@ -51,7 +51,7 @@ interpretMlsKeyPackageStoreToPostgres = interpret $ \case
       runStatement (u, c, Vector.fromList (toList ss)) deleteAllKeyPackagesStatement
   ClaimKeyPackage u c s candidates
     | null candidates -> pure Nothing
-    | otherwise -> runStatement (u, c, s, Vector.fromList candidates) claimKeyPackageStatement
+    | otherwise -> runStatement (u, c, s, Vector.fromList (map fst candidates)) claimKeyPackageStatement
 
 insertKeyPackagesPg :: (PGConstraints r) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
 insertKeyPackagesPg _ _ [] = pure ()
