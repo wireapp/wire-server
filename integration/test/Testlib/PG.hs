@@ -17,18 +17,42 @@
 
 -- | Helpers for executing raw SQL against the galley Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql) where
+module Testlib.PG (execSql, withPostgresConnection) where
 
 import Control.Exception (try)
+import qualified Control.Monad.Catch as Catch
 import qualified Data.ByteString.Lazy as BS
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8)
+import qualified Hasql.Connection as Hasql
+import qualified Hasql.Connection.Settings as HasqlSettings
+import qualified Pqi.Ffi as Pqi
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode (..))
 import System.Process
 import Testlib.Prelude
+import Text.Read (readMaybe)
+
+-- | Open a dedicated connection using the given service's PostgreSQL settings.
+withPostgresConnection :: (HasCallStack) => BackendResource -> Service -> (Hasql.Connection -> App a) -> App a
+withPostgresConnection resource service action = do
+  cfg <- readServiceConfig service
+  host <- cfgStr cfg "postgresql.host"
+  portText <- cfgStr cfg "postgresql.port"
+  port <- maybe (failApp "Invalid PostgreSQL port") pure (readMaybe portText)
+  user <- cfgStr cfg "postgresql.user"
+  password <- lookupPassword cfg
+  let settings =
+        HasqlSettings.hostAndPort (T.pack host) port
+          <> HasqlSettings.user (T.pack user)
+          <> HasqlSettings.dbname (T.pack resource.berPostgresqlDBName)
+          <> foldMap (HasqlSettings.password . T.pack) password
+      acquire = do
+        result <- liftIO $ Hasql.acquire Pqi.adapter settings
+        either (const (failApp "Could not open PostgreSQL test connection")) pure result
+  Catch.bracket acquire (liftIO . Hasql.release) action
 
 -- | Execute a SQL statement against the given backend's galley Postgres
 -- database by spawning @psql@ with the connection parameters read from
@@ -93,7 +117,7 @@ lookupPassword cfg =
   where
     requireScalar k v = case v of
       String t -> pure (T.unpack t)
-      _ -> failApp ("Testlib.PG.execSql: config key " <> show k <> " of galley is missing or not a scalar")
+      _ -> failApp ("PostgreSQL config key " <> show k <> " is missing or not a scalar")
 
 -- | Read a scalar (string or integer) config value.
 cfgStr :: (HasCallStack) => Value -> String -> App String
@@ -106,4 +130,4 @@ cfgStr cfg key = do
       Nothing -> scalarFail key
     _ -> scalarFail key
   where
-    scalarFail k = failApp ("Testlib.PG.execSql: config key " <> show k <> " of galley is missing or not a scalar")
+    scalarFail k = failApp ("PostgreSQL config key " <> show k <> " is missing or not a scalar")

@@ -8,11 +8,20 @@ import API.Brig
 import API.BrigInternal
 import Control.Monad.Codensity
 import Control.Monad.Reader
+import qualified Data.Aeson as Aeson
+import qualified Data.Text as T
+import qualified Data.Vector as Vector
+import qualified Hasql.Connection as Hasql
+import qualified Hasql.Session as HasqlSession
 import MLS.Util
 import SetupHelpers
+import Testlib.PG (withPostgresConnection)
 import Testlib.Prelude
 import Testlib.ResourcePool
 import UnliftIO.Async (concurrently)
+import Wire.API.MLS.CipherSuite (CipherSuiteTag (MLS_128_DHKEMP256_AES128GCM_SHA256_P256))
+import Wire.API.MLS.KeyPackage (KeyPackageData (..))
+import Wire.MlsKeyPackageStore.Postgres (claimKeyPackageStatement)
 
 testDeleteKeyPackages :: App ()
 testDeleteKeyPackages = do
@@ -160,6 +169,53 @@ testConcurrentPostgresKeyPackageClaims = do
             for packages $ \package -> package %. "key_package_ref" & asString
 
         concat claimedRefs `shouldMatchSet` refs
+
+testPostgresKeyPackageClaimSkipsUncommittedClaim :: App ()
+testPostgresKeyPackageClaimSkipsUncommittedClaim = do
+  resourcePool <- asks (.resourcePool)
+  runCodensity (acquireResources 1 resourcePool) $ \[backend] ->
+    runCodensity
+      (startDynamicBackend backend (def {brigCfg = setField "postgresMigration.mlsKeyPackages" "postgresql"}))
+      $ \_ -> do
+        alice <- randomUser backend.berDomain def
+        client <- createMLSClient def alice
+        let suite = Ciphersuite "0x0002"
+            suiteTag = MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+        (package, refText) <- generateKeyPackage client suite
+        uploadKeyPackages client [package] >>= assertStatus 201
+        userId <- decodeParameter client.user
+        clientId <- decodeParameter client.client
+        ref <- decodeParameter refText
+
+        let claim = HasqlSession.statement (userId, clientId, suiteTag, Vector.singleton ref) claimKeyPackageStatement
+        withPostgresConnection backend Brig $ \first ->
+          withPostgresConnection backend Brig $ \second -> do
+            result <- liftIO $ Hasql.use first $ do
+              HasqlSession.script (T.pack "BEGIN")
+              claimed <- claim
+              -- The only candidate is still locked until this transaction commits.
+              competing <- liftIO $ Hasql.use second $ do
+                HasqlSession.script (T.pack "SET lock_timeout = '5s'")
+                claim
+              HasqlSession.script (T.pack "COMMIT")
+              pure (claimed, competing)
+            (claimed, competingResult) <- either (assertFailure . show) pure result
+            competing <- either (assertFailure . show) pure competingResult
+            assertBool "The first connection should claim the uploaded package"
+              $ claimed
+              == Just (ref, KeyPackageData package)
+            assertBool "The second connection should skip the locked package"
+              $ isNothing competing
+
+        bindResponse (countKeyPackages suite client) $ \resp -> do
+          resp.status `shouldMatchInt` 200
+          resp.json %. "count" `shouldMatchInt` 0
+  where
+    decodeParameter :: (Aeson.FromJSON a) => String -> App a
+    decodeParameter value =
+      case Aeson.fromJSON (Aeson.String (T.pack value)) of
+        Aeson.Error err -> assertFailure err
+        Aeson.Success decoded -> pure decoded
 
 testKeyPackageSelfClaim :: App ()
 testKeyPackageSelfClaim = do
