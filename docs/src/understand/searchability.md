@@ -134,7 +134,7 @@ galley:
         searchVisibilityInbound:
           defaults:
             status: enabled # or "disabled" (default is "disabled")
-            lockStatus: locked # or "unlocked"
+            lockStatus: unlocked # or "locked"
 ```
 
 A missing `lockStatus` is `unlocked`. With `lockStatus: locked`, teams without their own lock status inherit the lock, and team admins cannot change the feature (HTTP 409 `feature-locked`). Refer to [Locking the search features](#locking-the-search-features).
@@ -191,7 +191,7 @@ An operator sets the lock in one of two ways:
   As for the other lockable team features, the internal lock status endpoint does the same as a `PATCH` request with only `lockStatus`:
 
   ```sh
-  curl -XPUT http://localhost:9000/i/teams/<team-id>/features/searchVisibility/locked     # or unlocked
+  curl -XPUT http://localhost:9000/i/teams/<team-id>/features/searchVisibility/locked # or unlocked
   curl -XPUT http://localhost:9000/i/teams/<team-id>/features/searchVisibilityInbound/locked
   ```
 

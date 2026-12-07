@@ -199,7 +199,7 @@ lock status inherit the lock, and team admins cannot change the feature (HTTP 40
 searchVisibilityInbound:
   defaults:
     status: enabled # OR disabled
-    lockStatus: locked # OR unlocked
+    lockStatus: unlocked # OR locked
 ```
 
 Individual teams can overwrite the default setting.

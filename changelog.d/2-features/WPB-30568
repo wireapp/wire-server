@@ -7,11 +7,11 @@ settings:
     searchVisibility:
       defaults:
         status: enabled
-        lockStatus: locked
+        lockStatus: unlocked
     searchVisibilityInbound:
       defaults:
         status: enabled
-        lockStatus: locked
+        lockStatus: unlocked
 ```
 
 Teams without their own lock status inherit the lock from these defaults. 
