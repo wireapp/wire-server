@@ -72,6 +72,7 @@ postgresMigration:
   teamStore: postgresql
   notifications: postgresql
   clients: postgresql
+  mlsKeyPackages: postgresql
 
 settings:
   httpPoolSize: 1024
