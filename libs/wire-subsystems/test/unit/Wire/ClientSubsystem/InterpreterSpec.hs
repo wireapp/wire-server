@@ -571,7 +571,7 @@ keyRotationSpec = describe "MLS key rotation" do
         testResult = runWithRotationClient fixture \uid cid -> do
           insertMlsKeyPackages uid cid [(otherRef, otherSuite, fixture.staleKeyPackage)]
           updateClient uid cid (rotationUpdate fixture)
-    testResult.result `shouldBe` Right ()
+    testResult.result `shouldSatisfy` isRight
     Map.lookup (fixture.user.id, fixture.clientId, otherSuite) testResult.keyPackages `shouldBe` Nothing
 
   it "accepts a retry" do
