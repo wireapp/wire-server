@@ -22,8 +22,7 @@ module Wire.MlsKeyPackageSubsystem.Interpreter
 where
 
 import Control.Concurrent qualified as C
-import Control.Error (atMay, hush)
-import Control.Monad.Random (randomRIO)
+import Control.Error (hush)
 import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
