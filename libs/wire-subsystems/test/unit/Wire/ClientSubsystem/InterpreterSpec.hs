@@ -72,7 +72,7 @@ import Wire.FederationAPIAccess.Interpreter
 import Wire.GalleyAPIAccess hiding (newClient)
 import Wire.InternalEvent
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore, deleteKeyPackages, insertKeyPackages)
-import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..))
+import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), insertMlsKeyPackages)
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore
@@ -563,6 +563,16 @@ keyRotationSpec = describe "MLS key rotation" do
           updateClient uid cid (rotationUpdate fixture)
           lookupLocalClient uid cid
     shouldBeRotated fixture testResult
+
+  it "invalidates packages from other cipher suites for the same client" do
+    fixture <- mkRotationFixture
+    let otherSuite = MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+        otherRef = kpRef otherSuite fixture.staleKeyPackage
+        testResult = runWithRotationClient fixture \uid cid -> do
+          insertMlsKeyPackages uid cid [(otherRef, otherSuite, fixture.staleKeyPackage)]
+          updateClient uid cid (rotationUpdate fixture)
+    testResult.result `shouldBe` Right ()
+    Map.lookup (fixture.user.id, fixture.clientId, otherSuite) testResult.keyPackages `shouldBe` Nothing
 
   it "accepts a retry" do
     fixture <- mkRotationFixture

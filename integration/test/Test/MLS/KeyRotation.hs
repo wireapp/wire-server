@@ -60,6 +60,7 @@ testRotateMLSKey = do
   alice <- randomUser OwnDomain def
   alice1 <- createRotationClient X509CredentialType alice
   replicateM_ 3 (uploadNewKeyPackage rotationSuite alice1)
+  (oldKeyPackage, _) <- generateKeyPackage alice1 rotationSuite
 
   rotation <- rotateMLSKey rotationSuite alice1
   updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
@@ -72,9 +73,25 @@ testRotateMLSKey = do
     resp.status `shouldMatchInt` 200
     resp.json %. "key_packages.0.key_package_ref" `shouldMatch` rotation.keyPackageRef
 
+  shouldFailRotation (uploadKeyPackages alice1 [oldKeyPackage])
+
   -- key packages signed with the new key can be uploaded
   void $ uploadNewKeyPackage rotationSuite alice1
   alice1 `shouldHaveKeyPackages` 1
+
+testRotationInvalidatesEveryCipherSuite :: (HasCallStack) => App ()
+testRotationInvalidatesEveryCipherSuite = do
+  let otherSuite = Ciphersuite "0x0002"
+  alice <- randomUser OwnDomain def
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite, otherSuite], credType = X509CredentialType} alice
+  void $ uploadNewKeyPackage otherSuite alice1
+
+  rotation <- rotateMLSKey rotationSuite alice1
+  updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
+
+  bindResponse (countKeyPackages otherSuite alice1) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "count" `shouldMatchInt` 0
 
 testRotateMLSKeyRetry :: (HasCallStack) => App ()
 testRotateMLSKeyRetry = do
