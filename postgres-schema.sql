@@ -1397,7 +1397,8 @@ CREATE TABLE public.clients (
     cookie text,
     model text,
     capabilities integer[],
-    last_active timestamp with time zone
+    last_active timestamp with time zone,
+    mls_key_revision uuid
 );
 
 

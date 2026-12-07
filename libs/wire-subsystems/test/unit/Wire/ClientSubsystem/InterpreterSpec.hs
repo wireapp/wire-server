@@ -557,6 +557,25 @@ instance Arbitrary FakeUpdateClient where
 
 keyRotationSpec :: Spec
 keyRotationSpec = describe "MLS key rotation" do
+  it "advances the client revision only when a registered signature key changes" do
+    fixture <- mkRotationFixture
+    let testResult = runWithRotationClient fixture \uid cid -> do
+          initial <- lookupMLSKeySnapshot uid cid
+          updateClient uid cid (rotationUpdate fixture)
+          rotated <- lookupMLSKeySnapshot uid cid
+          staleReplacement <- replaceMLSPublicKey uid cid Ed25519 (ed25519PublicKey fixture.oldKey) fixture.newKey
+          updateClient uid cid (rotationUpdate fixture)
+          afterRetry <- lookupMLSKeySnapshot uid cid
+          pure (initial, rotated, staleReplacement, afterRetry)
+    case testResult.result of
+      Right (initial, rotated, staleReplacement, afterRetry) -> do
+        initial.revision `shouldBe` Nothing
+        rotated.revision `shouldSatisfy` isJust
+        rotated.keys `shouldBe` Map.singleton Ed25519 fixture.newKey
+        staleReplacement `shouldBe` Left (Just fixture.newKey)
+        afterRetry `shouldBe` rotated
+      Left failure -> expectationFailure (show failure)
+
   it "replaces the key, stores the key package and deletes the key packages not signed with the new key" do
     fixture <- mkRotationFixture
     let testResult = runWithRotationClient fixture \uid cid -> do

@@ -36,6 +36,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time
 import Data.UUID qualified as UUID
+import Data.UUID.V4 (nextRandom)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Hasql.Pool.Extended qualified as HasqlPoolExt
@@ -90,6 +91,8 @@ interpretClientStoreToPostgres = interpret $ \case
   AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
   LookupMLSPublicKey uid cid scheme ->
     fmap LBS.fromStrict <$> runStatement (uid, cid, scheme) selectMLSPublicKeyStatement
+  LookupMLSKeySnapshot uid cid ->
+    toMLSKeySnapshot . V.toList <$> runStatement (uid, cid) selectMLSKeySnapshotStatement
   ReplaceMLSPublicKey uid cid scheme expected new ->
     replaceMLSPublicKeyImpl uid cid scheme expected new
 
@@ -211,16 +214,22 @@ replaceMLSPublicKeyImpl ::
   ByteString ->
   ByteString ->
   Sem r (Either (Maybe ByteString) ())
-replaceMLSPublicKeyImpl uid cid scheme expected new =
+replaceMLSPublicKeyImpl uid cid scheme expected new = do
+  revision <- embed nextRandom
   runTransactionWithRetry ReadCommitted Write $ do
-    mKey <- Transaction.statement (uid, cid, scheme) selectMLSPublicKeyForUpdateStatement
-    case mKey of
-      Just current
-        | current == expected -> do
-            Transaction.statement (uid, cid, scheme, new) updateMLSPublicKeyStatement
-            pure (Right ())
-      Just current -> pure (Left (Just current))
+    mClient <- Transaction.statement (uid, cid) lockMLSClientStatement
+    case mClient of
       Nothing -> pure (Left Nothing)
+      Just _ -> do
+        mKey <- Transaction.statement (uid, cid, scheme) selectMLSPublicKeyForUpdateStatement
+        case mKey of
+          Just current
+            | current == expected -> do
+                when (current /= new) $ do
+                  Transaction.statement (uid, cid, scheme, new) updateMLSPublicKeyStatement
+                  Transaction.statement (uid, cid, revision) updateMLSKeyRevisionStatement
+                pure (Right ())
+          _ -> pure (Left mKey)
 
 --------------------------------------------------------------------------------
 -- Lookups
@@ -523,6 +532,32 @@ selectMLSPublicKeyForUpdateStatement =
                     WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text) AND sig_scheme = ($3 :: text)
                     FOR UPDATE
                    |]
+
+lockMLSClientStatement :: Hasql.Statement (UserId, ClientId) (Maybe Bool)
+lockMLSClientStatement =
+  lmapPG
+    [maybeStatement|SELECT true :: bool
+                    FROM clients
+                    WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                    FOR UPDATE
+                   |]
+
+updateMLSKeyRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID.UUID) ()
+updateMLSKeyRevisionStatement =
+  lmapPG
+    [resultlessStatement|UPDATE clients
+                         SET mls_key_revision = ($3 :: uuid)
+                         WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                        |]
+
+selectMLSKeySnapshotStatement :: Hasql.Statement (UserId, ClientId) (Vector (Maybe UUID.UUID, SignatureSchemeTag, ByteString))
+selectMLSKeySnapshotStatement =
+  dimapPG
+    [vectorStatement|SELECT c.mls_key_revision :: uuid?, k.sig_scheme :: text, k.key :: bytea
+                     FROM clients c
+                     JOIN mls_public_keys k USING (user_id, client_id)
+                     WHERE c.user_id = ($1 :: uuid) AND c.client_id = ($2 :: text)
+                    |]
 
 updateMLSPublicKeyStatement ::
   Hasql.Statement (UserId, ClientId, SignatureSchemeTag, ByteString) ()

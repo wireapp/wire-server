@@ -466,6 +466,7 @@ CREATE TABLE brig_test.mls_public_keys (
     client text,
     sig_scheme text,
     key blob,
+    mls_revisions map<text, uuid> static,
     PRIMARY KEY (user, client, sig_scheme)
 ) WITH CLUSTERING ORDER BY (client ASC, sig_scheme ASC)
     AND additional_write_policy = '99p'

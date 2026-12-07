@@ -33,6 +33,7 @@ import Data.Json.Util
 import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Data.Time
+import Data.UUID (UUID)
 import Imports
 import Polysemy
 import Polysemy.Embed
@@ -46,7 +47,7 @@ import Wire.API.User.Auth
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
-import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..))
+import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..), MLSKeySnapshot (..), toMLSKeySnapshot)
 import Wire.ClientStore.DynamoDB
 import Wire.Sem.Logger qualified as Log
 import Wire.Sem.Metrics (Metrics)
@@ -87,6 +88,7 @@ interpretClientStoreCassandra env =
       -- MLS
       AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
+      LookupMLSKeySnapshot uid cid -> runCasClient $ lookupMLSKeySnapshotImpl uid cid
       ReplaceMLSPublicKey uid cid scheme expected new -> runCasClient $ replaceMLSPublicKeyImpl uid cid scheme expected new
 
 runCasClient :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => C.Client a -> Sem r a
@@ -267,6 +269,11 @@ lookupMLSPublicKeyImpl ::
 lookupMLSPublicKeyImpl u c ss =
   (fromBlob . runIdentity) <$$> retry x1 (query1 selectMLSPublicKey (params LocalQuorum (u, c, ss)))
 
+lookupMLSKeySnapshotImpl :: (MonadClient m) => UserId -> ClientId -> m MLSKeySnapshot
+lookupMLSKeySnapshotImpl u c =
+  toMLSKeySnapshot . map (\(revision, scheme, publicKey) -> (revision, scheme, LBS.toStrict (fromBlob publicKey)))
+    <$> retry x1 (query selectMLSKeySnapshot (params LocalSerial (clientToText c, u, c)))
+
 addMLSPublicKeysImpl ::
   (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) =>
   UserId ->
@@ -313,23 +320,25 @@ replaceMLSPublicKeyImpl ::
   ByteString ->
   ByteString ->
   m (Either (Maybe ByteString) ())
-replaceMLSPublicKeyImpl u c ss expected new = do
-  rows <-
-    trans
-      replaceMLSPublicKeyQuery
-      ( params
-          LocalQuorum
-          (Blob (LBS.fromStrict new), u, c, ss, Blob (LBS.fromStrict expected))
-      )
-        { serialConsistency = Just LocalSerialConsistency
-        }
-  -- A conditional update which is not applied returns the current key. Any
-  -- other outcome is reported as not applied, without a registered key.
-  pure $ case rows of
-    [row]
-      | C.fromRow 0 row == Right (Just True) -> Right ()
-      | otherwise -> Left . either (const Nothing) (fmap (LBS.toStrict . fromBlob)) $ C.fromRow 1 row
-    _ -> Left Nothing
+replaceMLSPublicKeyImpl u c ss expected new
+  | expected == new = do
+      mKey <- currentKey
+      pure $ if mKey == Just expected then Right () else Left mKey
+  | otherwise = do
+      rows <-
+        trans
+          replaceMLSPublicKeyQuery
+          ( params
+              LocalQuorum
+              (Blob (LBS.fromStrict new), u, c, ss, Blob (LBS.fromStrict expected), clientToText c, u)
+          )
+            { serialConsistency = Just LocalSerialConsistency
+            }
+      case rows of
+        [row] | C.fromRow 0 row == Right (Just True) -> pure (Right ())
+        _ -> Left <$> currentKey
+  where
+    currentKey = Map.lookup ss . (.keys) <$> lookupMLSKeySnapshotImpl u c
 
 -------------------------------------------------------------------------------
 -- Queries
@@ -396,10 +405,18 @@ insertMLSPublicKeys =
   "INSERT INTO mls_public_keys (user, client, sig_scheme, key) \
   \VALUES (?, ?, ?, ?) IF NOT EXISTS"
 
-replaceMLSPublicKeyQuery :: PrepQuery W (Blob, UserId, ClientId, SignatureSchemeTag, Blob) Row
+selectMLSKeySnapshot :: PrepQuery R (Text, UserId, ClientId) (Maybe UUID, SignatureSchemeTag, Blob)
+selectMLSKeySnapshot =
+  "SELECT mls_revisions[?], sig_scheme, key FROM mls_public_keys WHERE user = ? AND client = ?"
+
+-- | The key row and the static revision map belong to the same user partition.
+-- Use a prepared CQL batch with 'trans' to read the conditional result rows.
+replaceMLSPublicKeyQuery :: PrepQuery W (Blob, UserId, ClientId, SignatureSchemeTag, Blob, Text, UserId) Row
 replaceMLSPublicKeyQuery =
-  "UPDATE mls_public_keys SET key = ? \
-  \WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?"
+  "BEGIN BATCH \
+  \UPDATE mls_public_keys SET key = ? WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?; \
+  \UPDATE mls_public_keys SET mls_revisions[?] = uuid() WHERE user = ?; \
+  \APPLY BATCH"
 
 -------------------------------------------------------------------------------
 -- Conversions
