@@ -70,6 +70,7 @@ import Brig.Schema.V92_AddUserType qualified as V92_AddUserType
 import Brig.Schema.V93_AddScimPendingUserEmail qualified as V93_AddScimPendingUserEmail
 import Brig.Schema.V94_ReduceUserGCGracePeriod qualified as V94_ReduceUserGCGracePeriod
 import Brig.Schema.V95_AddMLSKeyRevision qualified as V95_AddMLSKeyRevision
+import Brig.Schema.V96_AddMLSKeyPackagesByRevision qualified as V96_AddMLSKeyPackagesByRevision
 import Cassandra.MigrateSchema (migrateSchema)
 import Cassandra.Schema
 import Control.Exception (finally)
@@ -146,7 +147,8 @@ migrations =
     V92_AddUserType.migration,
     V93_AddScimPendingUserEmail.migration,
     V94_ReduceUserGCGracePeriod.migration,
-    V95_AddMLSKeyRevision.migration
+    V95_AddMLSKeyRevision.migration,
+    V96_AddMLSKeyPackagesByRevision.migration
     -- FUTUREWORK: undo V41 (searchable flag); we stopped using it in
     -- https://github.com/wireapp/wire-server/pull/964
   ]

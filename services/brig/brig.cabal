@@ -183,6 +183,7 @@ library
     Brig.Schema.V93_AddScimPendingUserEmail
     Brig.Schema.V94_ReduceUserGCGracePeriod
     Brig.Schema.V95_AddMLSKeyRevision
+    Brig.Schema.V96_AddMLSKeyPackagesByRevision
     Brig.Team.API
     Brig.Team.Template
     Brig.Template

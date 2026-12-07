@@ -51,11 +51,11 @@ interpretMlsKeyPackageSubsystem configuredLifetime lock = interpret $ \case
   DeleteMlsKeyPackagesNotSignedBy u c scheme key -> deleteMlsKeyPackagesNotSignedBy u c scheme key
 
 insertMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
-insertMlsKeyPackages u c ps = Store.insertKeyPackages u c ps
+insertMlsKeyPackages u c ps = Store.insertKeyPackages Nothing u c ps
 
 hasMlsKeyPackages :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Maybe NominalDiffTime -> UserId -> ClientId -> CipherSuiteTag -> Sem r Bool
 hasMlsKeyPackages maxLifetime u c s = do
-  rows <- Store.lookupKeyPackages u c s
+  rows <- Store.lookupKeyPackages Nothing u c s
   now <- embed getPOSIXTime
   pure . any (isUsable now maxLifetime) $ mapMaybe (decodeKeyPackage . snd) rows
   where
@@ -66,9 +66,9 @@ hasMlsKeyPackages maxLifetime u c s = do
 
 hasMlsKeyPackagesBulk :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Maybe NominalDiffTime -> [(UserId, ClientId, CipherSuiteTag)] -> Sem r (Set (UserId, ClientId, CipherSuiteTag))
 hasMlsKeyPackagesBulk maxLifetime requests = do
-  rows <- Store.lookupKeyPackagesBulk requests
+  rows <- Store.lookupKeyPackagesBulk [(Nothing, u, c, s) | (u, c, s) <- requests]
   now <- embed getPOSIXTime
-  pure . Set.fromList . map fst . filter (any (isUsable now maxLifetime) . mapMaybe (decodeKeyPackage . snd) . snd) $ Map.toList rows
+  pure . Set.fromList . map (\((_, u, c, s), _) -> (u, c, s)) . filter (any (isUsable now maxLifetime) . mapMaybe (decodeKeyPackage . snd) . snd) $ Map.toList rows
   where
     isUsable now configuredLifetime package =
       case package.leafNode.source of
@@ -97,7 +97,7 @@ claimMlsKeyPackage maxLifetime lock u c s =
       case candidates of
         [] -> pure Nothing
         _ ->
-          Store.claimKeyPackage u c s candidates >>= \case
+          Store.claimKeyPackage Nothing u c s candidates >>= \case
             Nothing | retries > 0 -> claimWithRetries (retries - 1)
             claimed -> pure claimed
 
@@ -119,30 +119,30 @@ deleteMlsKeyPackages ::
   CipherSuiteTag ->
   [KeyPackageRef] ->
   Sem r ()
-deleteMlsKeyPackages u c s rs = Store.deleteKeyPackages u c s rs
+deleteMlsKeyPackages u c s rs = Store.deleteKeyPackages Nothing u c s rs
 
 deleteAllMlsKeyPackages :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> [CipherSuiteTag] -> Sem r ()
-deleteAllMlsKeyPackages u c ss = Store.deleteAllKeyPackages u c ss
+deleteAllMlsKeyPackages u c ss = Store.deleteAllKeyPackages Nothing u c ss
 
 deleteMlsKeyPackagesNotSignedBy :: (Member Store.MlsKeyPackageStore r) => UserId -> ClientId -> SignatureSchemeTag -> ByteString -> Sem r ()
 deleteMlsKeyPackagesNotSignedBy u c scheme key =
   for_ (filter ((== scheme) . csSignatureScheme) [minBound .. maxBound]) $ \suite -> do
-    rows <- Store.lookupKeyPackages u c suite
+    rows <- Store.lookupKeyPackages Nothing u c suite
     -- key packages which cannot be decoded are deleted too
     let refs = [ref | (ref, packageData) <- rows, ((.leafNode.signatureKey) <$> decodeKeyPackage packageData) /= Just key]
     unless (null refs) $
-      Store.deleteKeyPackages u c suite refs
+      Store.deleteKeyPackages Nothing u c suite refs
 
 -- | Fetch all unclaimed non-expired key packages for a given client and delete
 -- from the database those that have expired.
 getNonClaimedKeyPackages :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Maybe NominalDiffTime -> UserId -> ClientId -> CipherSuiteTag -> Sem r [(KeyPackageRef, KeyPackageData)]
 getNonClaimedKeyPackages maxLifetime u c s = do
-  rows <- Store.lookupKeyPackages u c s
+  rows <- Store.lookupKeyPackages Nothing u c s
   now <- embed getPOSIXTime
   let decoded = mapMaybe (\row -> (,row) <$> decodeKeyPackage (snd row)) rows
       (expired, usable) = partition (isExpired now maxLifetime) decoded
   unless (null expired) $
-    Store.deleteKeyPackages u c s (map (fst . snd) expired)
+    Store.deleteKeyPackages Nothing u c s (map (fst . snd) expired)
   pure (map snd usable)
   where
     isExpired now configuredLifetime (package, _) = case package.leafNode.source of
