@@ -24,6 +24,7 @@ library
     Wire.BackgroundWorker.Workers
     Wire.DeadUserNotificationWatcher
     Wire.Effects
+    Wire.ExpirationsCleanupWorker
     Wire.MeetingsCleanupWorker
     Wire.PostgresMigrations
 
@@ -197,6 +198,7 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
+    Test.Wire.ExpirationsCleanupWorkerSpec
     Test.Wire.Util
 
   build-depends:
