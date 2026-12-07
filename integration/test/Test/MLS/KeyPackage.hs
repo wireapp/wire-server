@@ -139,7 +139,7 @@ testConcurrentPostgresKeyPackageClaims = do
   resourcePool <- asks (.resourcePool)
   runCodensity (acquireResources 1 resourcePool) $ \[backend] ->
     runCodensity
-      (startDynamicBackend backend (setField "postgresMigration.mlsKeyPackages" "postgresql" def))
+      (startDynamicBackend backend (def {brigCfg = setField "postgresMigration.mlsKeyPackages" "postgresql"}))
       $ \_ -> do
         alice <- randomUser backend.berDomain def
         alice1 <- createMLSClient def alice

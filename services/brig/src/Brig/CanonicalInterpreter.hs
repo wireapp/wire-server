@@ -511,7 +511,8 @@ runBrigToIO e (AppT ma) = do
 
       mlsKeyPackageStore = case e.postgresMigration.mlsKeyPackages of
         CassandraStorage -> interpretMlsKeyPackageStoreToCassandra e.casClient
-        MigrationToPostgresql -> interpretMlsKeyPackageStoreToPostgres
+        MigrationToPostgresql ->
+          error "brig.yaml: postgresMigration.mlsKeyPackages: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
         PostgresqlStorage -> interpretMlsKeyPackageStoreToPostgres
 
       -- PasswordResetCodeStore must be peeled at this slot in the stack (between

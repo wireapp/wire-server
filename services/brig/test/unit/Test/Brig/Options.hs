@@ -81,6 +81,19 @@ tests =
             validatePropertiesStorage CassandraStorage @?= Right (),
           testCase "accepts postgresql" $
             validatePropertiesStorage PostgresqlStorage @?= Right ()
+        ],
+      testGroup
+        "MLS key package storage validation"
+        [ testCase "rejects migration-to-postgresql and explains existing data is not copied" $
+            case validateMlsKeyPackagesStorage MigrationToPostgresql of
+              Left err -> do
+                assertBool "error names the setting" ("postgresMigration.mlsKeyPackages" `isPrefixOf` err)
+                assertBool "error explains the missing migration" ("existing Cassandra key packages are not copied" `isInfixOf` err)
+              Right () -> assertFailure "expected migration-to-postgresql to be rejected",
+          testCase "accepts cassandra" $
+            validateMlsKeyPackagesStorage CassandraStorage @?= Right (),
+          testCase "accepts postgresql" $
+            validateMlsKeyPackagesStorage PostgresqlStorage @?= Right ()
         ]
     ]
   where

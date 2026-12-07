@@ -274,6 +274,7 @@ loadEmailTemplates opts = do
 newEnv :: Opts -> IO Env
 newEnv opts = do
   either error pure $ Opt.validatePropertiesStorage opts.postgresMigration.properties
+  either error pure $ Opt.validateMlsKeyPackagesStorage opts.postgresMigration.mlsKeyPackages
   maybe (pure ()) error $
     migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.clients" opts.postgresMigration.clients
   Just md5 <- getDigestByName "MD5"
