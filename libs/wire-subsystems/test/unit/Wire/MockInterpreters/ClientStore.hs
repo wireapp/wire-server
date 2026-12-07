@@ -21,6 +21,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
+import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.State
@@ -31,7 +32,8 @@ import Wire.ClientStore
 
 data StoredClient = StoredClient
   { client :: Client,
-    prekeys :: [UncheckedPrekeyBundle]
+    prekeys :: [UncheckedPrekeyBundle],
+    mlsRevision :: Maybe UUID.UUID
   }
 
 newtype ClientStoreState = ClientStoreState
@@ -67,9 +69,17 @@ handleClientStore = \case
         stored =
           StoredClient
             { client,
-              prekeys = unpackLastPrekey new.newClientLastKey : new.newClientPrekeys
+              prekeys = unpackLastPrekey new.newClientLastKey : new.newClientPrekeys,
+              mlsRevision = Nothing
             }
-    modify \st -> st {byUser = Map.alter (Just . Map.insert cid stored . fromMaybe mempty) uid st.byUser}
+    modify \st ->
+      st
+        { byUser =
+            Map.alter
+              (Just . Map.insertWith (\replacement previous -> replacement {mlsRevision = previous.mlsRevision}) cid stored . fromMaybe mempty)
+              uid
+              st.byUser
+        }
     pure Nothing
   Delete uid cid ->
     modify \st -> st {byUser = Map.update (\clients -> Just $ Map.delete cid clients) uid st.byUser}
@@ -148,6 +158,12 @@ handleClientStore = \case
             )
               <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
           )
+  LookupMLSKeySnapshot uid cid ->
+    gets $
+      maybe (MLSKeySnapshot Nothing mempty) (\stored -> MLSKeySnapshot stored.mlsRevision stored.client.clientMLSPublicKeys)
+        . Map.lookup cid
+        . Map.findWithDefault mempty uid
+        . (.byUser)
   ReplaceMLSPublicKey uid cid scheme expected new -> do
     current <-
       gets $
@@ -155,8 +171,13 @@ handleClientStore = \case
           <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
     if current == Just expected
       then do
-        modifyStoredClient uid cid \stored ->
-          stored {client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys}}
+        when (new /= expected) $
+          modifyStoredClient uid cid \stored ->
+            let (_, previous) = maybe (0, 0) UUID.toWords64 stored.mlsRevision
+             in stored
+                  { client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys},
+                    mlsRevision = Just (UUID.fromWords64 0 (previous + 1))
+                  }
         pure (Right ())
       else pure (Left current)
 

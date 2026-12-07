@@ -1810,7 +1810,7 @@ mkFakeBackend mlsFlag users =
       Map.fromList [(cid, storedClient cid client) | (cid, client) <- numbered clients]
 
     storedClient :: ClientId -> FakeClient -> StoredClient
-    storedClient cid client = StoredClient (mkClient cid client) prekeys
+    storedClient cid client = StoredClient (mkClient cid client) prekeys Nothing
       where
         prekeys = [UncheckedPrekeyBundle (PrekeyId 1) "k" | client.hasPrekey]
 
