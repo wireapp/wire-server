@@ -1,7 +1,9 @@
 replicaCount: 1
 image:
-  # note: the docker image tag is configured as 'appVersion' in Chart.yaml
   repository: quay.io/wire/avs-nwtesttool
+  # avs-nwtesttool is versioned on its own (https://github.com/wireapp/avs-nwtesttool),
+  # while the published chart's appVersion is the wire-server release version.
+  tag: "1.0.14"
   pullPolicy: IfNotPresent
 
 envVars:
