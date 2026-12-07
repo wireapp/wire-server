@@ -78,13 +78,10 @@ variable, so tests can run against one pinned version or several versions.
 Run the following checks before running the integration tests:
 
 ```bash
+# Validate the base file together with all federation overlays (including the new one)
 docker compose \
   -f deploy/dockerephemeral/docker-compose.yaml \
-  -f deploy/dockerephemeral/federation-v0.yaml \
-  -f deploy/dockerephemeral/federation-v1.yaml \
-  -f deploy/dockerephemeral/federation-v2.yaml \
-  -f deploy/dockerephemeral/federation-v3.yaml \
-  -f deploy/dockerephemeral/federation-vN.yaml \
+  $(printf -- '-f %s ' deploy/dockerephemeral/federation-v*.yaml) \
   config --quiet
 
 bash -n deploy/dockerephemeral/run.sh
