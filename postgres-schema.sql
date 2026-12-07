@@ -2958,6 +2958,14 @@ ALTER TABLE ONLY public.connection_remote
 
 
 --
+-- Name: conversation_codes conversation_codes_conversation_key; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.conversation_codes
+    ADD CONSTRAINT conversation_codes_conversation_key UNIQUE (conversation);
+
+
+--
 -- Name: conversation_codes conversation_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -4176,6 +4184,14 @@ ALTER TABLE ONLY public.user_group_channel
 
 ALTER TABLE ONLY public.local_conversation_remote_member
     ADD CONSTRAINT local_conversation_remote_member_conv_fkey FOREIGN KEY (conv) REFERENCES public.conversation(id) ON DELETE CASCADE;
+
+
+--
+-- Name: meetings meetings_join_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.meetings
+    ADD CONSTRAINT meetings_join_code_fkey FOREIGN KEY (id) REFERENCES public.conversation_codes(conversation);
 
 
 --
