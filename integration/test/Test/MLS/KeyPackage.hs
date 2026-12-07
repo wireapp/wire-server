@@ -6,9 +6,13 @@ module Test.MLS.KeyPackage where
 
 import API.Brig
 import API.BrigInternal
+import Control.Monad.Codensity
+import Control.Monad.Reader
 import MLS.Util
 import SetupHelpers
 import Testlib.Prelude
+import Testlib.ResourcePool
+import UnliftIO.Async (concurrently)
 
 testDeleteKeyPackages :: App ()
 testDeleteKeyPackages = do
@@ -129,6 +133,33 @@ testKeyPackageClaim = do
   countKeyPackages def alice1 `bindResponse` \resp -> do
     resp.json %. "count" `shouldMatchInt` 0
     resp.status `shouldMatchInt` 200
+
+testConcurrentPostgresKeyPackageClaims :: App ()
+testConcurrentPostgresKeyPackageClaims = do
+  resourcePool <- asks (.resourcePool)
+  runCodensity (acquireResources 1 resourcePool) $ \[backend] ->
+    runCodensity
+      (startDynamicBackend backend (setField "postgresMigration.mlsKeyPackages" "postgresql" def))
+      $ \_ -> do
+        alice <- randomUser backend.berDomain def
+        alice1 <- createMLSClient def alice
+        refs <- replicateM 2 (uploadNewKeyPackage def alice1)
+
+        [bob, charlie] <- createUsers [backend.berDomain, backend.berDomain]
+        bob1 <- createMLSClient def bob
+        charlie1 <- createMLSClient def charlie
+
+        (bobResponse, charlieResponse) <-
+          concurrently
+            (claimKeyPackages def bob1 alice >>= getJSON 200)
+            (claimKeyPackages def charlie1 alice >>= getJSON 200)
+
+        claimedRefs <-
+          for [bobResponse, charlieResponse] $ \response -> do
+            packages <- response %. "key_packages" & asList
+            for packages (%. "key_package_ref" >=> asString)
+
+        concat claimedRefs `shouldMatchSet` refs
 
 testKeyPackageSelfClaim :: App ()
 testKeyPackageSelfClaim = do
