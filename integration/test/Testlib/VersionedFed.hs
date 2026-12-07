@@ -110,7 +110,8 @@ instance TestCases AnyFedDomain where
 -- | This can be used as an argument for parametrised tests. It will be bound
 -- to at least 'OtherDomain', and optionally to legacy federated domains,
 -- according to the values of the corresponding environment variables
--- (@ENABLE_FEDERATION_V0@ and similar).
+-- (@ENABLE_FEDERATION_V0@ and similar). In CI, v0-v2 are disabled by default
+-- (see @enabledLegacyFederationVersions@ in the integration Helm chart).
 data StaticDomain = StaticDomain | StaticFedDomain Integer
   deriving (Eq)
 

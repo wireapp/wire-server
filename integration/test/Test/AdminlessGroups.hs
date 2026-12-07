@@ -550,7 +550,7 @@ testAdminlessSetupDeletesWithSystemEventAndRemoteMembers = do
       conversationIds <- resp.json %. "qualified_conversations" & asList
       conversationIds `shouldNotContain` [convQid]
 
-testAdminlessSetupSkipsDeletionForUnsupportedRemote :: (HasCallStack) => FedDomain 2 -> App ()
+testAdminlessSetupSkipsDeletionForUnsupportedRemote :: (HasCallStack) => FedDomain 3 -> App ()
 testAdminlessSetupSkipsDeletionForUnsupportedRemote fedDomain = do
   (alice, tid, _) <- createTeam OwnDomain 1
   remoteUser <- randomUser fedDomain def

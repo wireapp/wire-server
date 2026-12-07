@@ -667,8 +667,8 @@ testListUsersContactStatusRemoteDown = do
 
 -- | Remote backend without the contact-status endpoint (old federation
 -- version): 200, profile returned, contact_status absent. Needs
--- ENABLE_FEDERATION_V1=1.
-testListUsersContactStatusOldFedRemote :: (HasCallStack) => FedDomain 1 -> App ()
+-- ENABLE_FEDERATION_V3=1.
+testListUsersContactStatusOldFedRemote :: (HasCallStack) => FedDomain 3 -> App ()
 testListUsersContactStatusOldFedRemote fedDomain = do
   (owner, _tid, _) <- createTeam OwnDomain 1
   oldUser <- randomUser fedDomain def
