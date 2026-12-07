@@ -232,7 +232,7 @@ galley:
         searchVisibilityInbound:
           defaults:
             status: disabled
-            lockStatus: locked
+            lockStatus: unlocked
         selfDeletingMessages:
           defaults:
             config:
