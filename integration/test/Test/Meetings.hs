@@ -43,6 +43,7 @@ import System.Environment (lookupEnv)
 import System.Process (readProcess)
 import System.Timeout (timeout)
 import Test.OAuth (generateAccessToken)
+import Testlib.PG (execSql, execSqlExpectingError)
 import Testlib.Prelude
 import Testlib.ResourcePool (acquireResources)
 import Text.Regex.TDFA ((=~))
@@ -751,6 +752,44 @@ testMeetingDeleteNotFound = do
   (owner, _tid, _members) <- createTeam OwnDomain 1
   fakeMeetingId <- randomId
   deleteMeeting owner "example.com" fakeMeetingId >>= assertStatus 404
+
+-- | WPB-29362: every meeting row references its join code row through
+-- @meetings_join_code_fkey@ (meetings.id to conversation_codes.conversation),
+-- so the code cannot be deleted while the meeting exists. Deleting the
+-- meeting through the API (meeting row first, then its code) still succeeds
+-- and removes the code.
+testMeetingJoinCodeForeignKey :: (HasCallStack) => App ()
+testMeetingJoinCodeForeignKey = withLicensedBackendR $ \backend dom -> do
+  (owner, _tid, _members) <- createTeam dom 1
+  now <- liftIO getCurrentTime
+  let newMeeting = defaultMeetingJson "Join Code FK" (addUTCTime 3600 now) (addUTCTime 7200 now) []
+  meeting <- postMeetings owner newMeeting >>= getJSON 201
+  (meetingId, domain) <- getMeetingIdAndDomain meeting
+  link <- meeting %. "link" >>= asString
+  -- The id is interpolated into SQL below: accept only a UUID.
+  assertBool ("unexpected meeting id: " <> meetingId) (meetingId =~ ("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$" :: String))
+  let deleteCodeSql = Text.pack ("DELETE FROM conversation_codes WHERE conversation = '" <> meetingId <> "'")
+      duplicateCodeSql =
+        Text.pack
+          $ "INSERT INTO conversation_codes (key, conversation, value, expires_at, target) VALUES ('duplicate-"
+          <> meetingId
+          <> "', '"
+          <> meetingId
+          <> "', 'duplicate', now() + interval '1 hour', 'meeting')"
+
+  execSqlExpectingError backend "meetings_join_code_fkey" deleteCodeSql
+  -- The code row survived, so the link is unchanged.
+  fetched <- getMeeting owner domain meetingId >>= getJSON 200
+  fetched %. "link" `shouldMatch` link
+  -- A second code row for the same meeting id is rejected as well.
+  execSqlExpectingError backend "conversation_codes_conversation_key" duplicateCodeSql
+
+  deleteMeeting owner domain meetingId >>= assertStatus 200
+  getMeeting owner domain meetingId >>= assertStatus 404
+  -- The code row is gone: a row for the same id no longer conflicts. Clean
+  -- it up again (no meeting references it).
+  execSql backend duplicateCodeSql
+  execSql backend deleteCodeSql
 
 testMeetingDeleteUnauthorized :: (HasCallStack) => App ()
 testMeetingDeleteUnauthorized = do

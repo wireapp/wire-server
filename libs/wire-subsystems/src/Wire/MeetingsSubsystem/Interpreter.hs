@@ -395,15 +395,16 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
             newConvHistory = def
           }
 
-  -- Create the join code BEFORE the conversation and meeting rows: a failed
-  -- create leaves no orphaned meeting or conversation behind (a failure in
-  -- the steps below can strand an unreferenced code row; acceptable — it is
-  -- never served, since no meeting row references it). The URI base is
-  -- checked first:
-  -- deployments without a configured join-link URI fail with
-  -- 'LinkUnavailable' before any side effect. Code-store modes that cannot
-  -- hold meeting codes (Cassandra-only) fail the request the same way
-  -- instead of producing a meeting without a link.
+  -- Create the join code BEFORE the conversation and meeting rows: the
+  -- meetings_join_code_fkey foreign key (WPB-29362) rejects a meeting row
+  -- without its code row, and a failed code creation leaves nothing behind.
+  -- A failure in the steps below can strand an unreferenced code row;
+  -- acceptable — it is never served, since no meeting row references it.
+  --
+  -- The URI base is checked first: deployments without a configured
+  -- join-link URI fail with 'LinkUnavailable' before any side effect.
+  -- Code-store modes that cannot hold meeting codes (Cassandra-only) fail the
+  -- request the same way instead of producing a meeting without a link.
   base <- Email.codeURIBase (tDomain zUser)
   when (isNothing base) $ throw LinkUnavailable
   mJoinCode <- CodeStore.createMeetingCode mid meetingCodeTimeout mHashedPw
@@ -660,8 +661,9 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
             ConversationSubsystem.deleteLocalConversation zUser mConn lConvId
         for_ mCancelEmails $ \(ctx, cancelRecipients) ->
           lift $ Email.dispatchMeetingEmails ctx cancelRecipients Nothing DispatchCancel
-      lift $ CodeStore.deleteMeetingCode (qUnqualified meetingId)
+      -- Meeting row before code row: meetings_join_code_fkey (WPB-29362).
       lift $ Store.deleteMeeting (qUnqualified meetingId)
+      lift $ CodeStore.deleteMeetingCode (qUnqualified meetingId)
   pure $ isJust result
 
 -- | Refresh a meeting's join link (WPB-28216). Permissions and event
@@ -1304,5 +1306,6 @@ forceDeleteMeeting meeting = do
         conv.id_ == meeting.conversationId ->
           ConversationSubsystem.internalDeleteLocalConversation =<< inputQualifyLocal meeting.conversationId
     _ -> pure ()
-  CodeStore.deleteMeetingCode meeting.id
+  -- Meeting row before code row, as in 'deleteMeetingImpl' (WPB-29362).
   Store.deleteMeeting meeting.id
+  CodeStore.deleteMeetingCode meeting.id

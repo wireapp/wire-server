@@ -15,9 +15,11 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- | WPB-29361: the one-off meeting join-code backfill migration gives every
--- meeting without a live join code one (without touching existing codes), so
--- that every meeting can render its mandatory @link@.
+-- | WPB-29361: the meeting join-code backfill migration gives every meeting
+-- without a live join code one (without touching existing codes), so that
+-- every meeting can render its mandatory @link@. Since WPB-29362, a foreign
+-- key ties every meeting to its code row, so a meeting without any code row
+-- is unrepresentable.
 module Test.Migration.MeetingLinks where
 
 import API.Galley
@@ -34,7 +36,7 @@ import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as UUIDV4
 import SetupHelpers
 import Test.Meetings (defaultMeetingJson, getMeetingIdAndDomain, linkKeyAndCode, withLicensedBackendR)
-import Testlib.PG (execSql)
+import Testlib.PG (execSql, execSqlExpectingError)
 import Testlib.Prelude
 import Text.Regex.TDFA ((=~))
 
@@ -79,72 +81,39 @@ testMeetingJoinCodeBackfill = withLicensedBackendR $ \backend dom -> do
   (meetingAId, domain) <- getMeetingIdAndDomain meetingA
   linkA <- meetingA %. "link" >>= asString
 
-  -- (2) Plant a legacy meeting row B without a conversation_codes row (and
-  -- therefore without a link); it shares A's conversation so joins resolve.
-  meetingBId <- T.unpack . UUID.toText <$> liftIO UUIDV4.nextRandom
+  -- (2) A legacy meeting row without any conversation_codes row can no longer
+  -- be planted: meetings_join_code_fkey (WPB-29362) rejects it.
   creatorId <- owner %. "id" >>= asString
   convAId <- meetingA %. "conversation" %. "qualified_id" %. "id" >>= asString
-  execSql backend
-    . T.pack
-    $ "INSERT INTO meetings (id, title, creator, start_time, end_time, tzid, mtype,"
-    <> " conversation_id, invited_emails, trial, created_at, updated_at)"
-    <> " VALUES ('"
-    <> meetingBId
-    <> "', 'Legacy Backfill Meeting', '"
-    <> creatorId
-    <> "',"
-    <> " now() + interval '1 hour', now() + interval '2 hours', 'Europe/Berlin', 'scheduled',"
-    <> " '"
-    <> convAId
-    <> "', '{}', false, now(), now())"
+  meetingBId <- T.unpack . UUID.toText <$> liftIO UUIDV4.nextRandom
+  execSqlExpectingError backend "meetings_join_code_fkey" (insertMeetingSql meetingBId "Legacy Backfill Meeting" creatorId convAId)
 
-  -- (2b) Plant a legacy meeting C that already has an *expired*
-  -- conversation_codes row under its (deterministic) key. Lookups filter
-  -- expired rows, so C has no live link; the backfill must REPLACE the
-  -- stale row (ON CONFLICT ... WHERE expires_at <= now()) instead of
-  -- treating the key as occupied forever.
+  -- (2b) Plant a legacy meeting C whose conversation_codes row (under its
+  -- deterministic key) has *expired*. Lookups filter expired rows, so C has
+  -- no live link; the backfill must REPLACE the stale row (ON CONFLICT ...
+  -- WHERE expires_at <= now()) instead of treating the key as occupied
+  -- forever. The code row is inserted first and, like every meeting code
+  -- row, references the meeting id, as meetings_join_code_fkey requires.
   meetingCId <- T.unpack . UUID.toText <$> liftIO UUIDV4.nextRandom
-  execSql backend
-    . T.pack
-    $ "INSERT INTO meetings (id, title, creator, start_time, end_time, tzid, mtype,"
-    <> " conversation_id, invited_emails, trial, created_at, updated_at)"
-    <> " VALUES ('"
-    <> meetingCId
-    <> "', 'Expired Backfill Meeting', '"
-    <> creatorId
-    <> "',"
-    <> " now() + interval '1 hour', now() + interval '2 hours', 'Europe/Berlin', 'scheduled',"
-    <> " '"
-    <> convAId
-    <> "', '{}', false, now(), now())"
   execSql backend
     . T.pack
     $ "INSERT INTO conversation_codes (key, conversation, password, value, expires_at, target)"
     <> " VALUES ('"
     <> meetingJoinCodeKey meetingCId
     <> "', '"
-    <> convAId
+    <> meetingCId
     <> "', NULL, 'stale-expired-value', now() - interval '1 hour', 'meeting')"
+  execSql backend (insertMeetingSql meetingCId "Expired Backfill Meeting" creatorId convAId)
 
-  -- (3) Run the one-off backfill migration (first pass); B gains a link and
-  -- A's link stays byte-identical.
+  -- (3) Run the backfill (first pass); A's link stays byte-identical.
   execSql backend (T.pack backfillSql)
-  linkB <- fetchLink owner meetingBId
-  let expected = "meeting-join/\\?key=[A-Za-z0-9_-]{20}&code=[A-Za-z0-9_-]{6,20}&domain=" <> domain
-  assertBool ("unexpected backfilled meeting link: " <> linkB) (linkB =~ expected)
-
-  fetchedA <- getMeeting owner domain meetingAId >>= getJSON 200
-  fetchedLinkA <- fetchedA %. "link" >>= asString
+  fetchedLinkA <- fetchLink owner meetingAId
   assertBool "backfill must not touch an existing meeting's link" (fetchedLinkA == linkA)
 
-  -- (4) B's key/code resolve via code-check and join.
-  let (keyB, codeB) = linkKeyAndCode linkB
-  getMeetingCodeCheck bob domain keyB codeB Nothing >>= assertStatus 200
-  postMeetingJoin bob domain keyB codeB Nothing >>= assertStatus 200
-
-  -- (4b) C's expired code row was replaced: C gained a link whose key is the
+  -- (4) C's expired code row was replaced: C gained a link whose key is the
   -- same deterministic key, but whose code is a fresh value.
   linkC <- fetchLink owner meetingCId
+  let expected = "meeting-join/\\?key=[A-Za-z0-9_-]{20}&code=[A-Za-z0-9_-]{6,20}&domain=" <> domain
   assertBool ("unexpected backfilled meeting link: " <> linkC) (linkC =~ expected)
   let (keyC, codeC) = linkKeyAndCode linkC
   assertBool "backfill must reuse the meeting's stable key" (keyC == meetingJoinCodeKey meetingCId)
@@ -152,17 +121,32 @@ testMeetingJoinCodeBackfill = withLicensedBackendR $ \backend dom -> do
   getMeetingCodeCheck bob domain keyC codeC Nothing >>= assertStatus 200
   postMeetingJoin bob domain keyC codeC Nothing >>= assertStatus 200
 
-  -- (5) Idempotence: a second pass must change nothing — B's and C's links
-  -- (their codes were created/replaced in the first pass) are byte-identical,
-  -- and A's is untouched.
+  -- (5) Idempotence: a second pass must change nothing — C's link (replaced
+  -- in the first pass) and A's link are byte-identical.
   execSql backend (T.pack backfillSql)
-  linkB' <- fetchLink owner meetingBId
-  assertBool "backfill must not rotate an existing meeting's link" (linkB' == linkB)
   linkC' <- fetchLink owner meetingCId
   assertBool "backfill must not rotate a replaced code" (linkC' == linkC)
-  fetchedA' <- getMeeting owner domain meetingAId >>= getJSON 200
-  fetchedLinkA' <- fetchedA' %. "link" >>= asString
+  fetchedLinkA' <- fetchLink owner meetingAId
   assertBool "backfill must not touch an existing meeting's link" (fetchedLinkA' == linkA)
+
+-- | Plant a meeting row directly; it shares the given conversation so joins
+-- resolve. Ids are fresh or server-issued UUIDs; titles are literals.
+insertMeetingSql :: String -> String -> String -> String -> T.Text
+insertMeetingSql mid title creatorId convId =
+  T.pack
+    $ "INSERT INTO meetings (id, title, creator, start_time, end_time, tzid, mtype,"
+    <> " conversation_id, invited_emails, trial, created_at, updated_at)"
+    <> " VALUES ('"
+    <> mid
+    <> "', '"
+    <> title
+    <> "', '"
+    <> creatorId
+    <> "',"
+    <> " now() + interval '1 hour', now() + interval '2 hours', 'Europe/Berlin', 'scheduled',"
+    <> " '"
+    <> convId
+    <> "', '{}', false, now(), now())"
 
 -- | List the owner's meetings and return the link of the given meeting.
 fetchLink :: (HasCallStack) => Value -> String -> App String
