@@ -122,6 +122,8 @@ type IFeatureAPI =
     :<|> Until 'V17 ::> IFeatureStatusLockStatusPut MeetingsPremiumConfig
     :<|> Until 'V17 ::> IFeatureStatusLockStatusPut BackgroundEffectsConfig
     :<|> IFeatureStatusLockStatusPut TotpConfig
+    :<|> IFeatureStatusLockStatusPut SearchVisibilityAvailableConfig
+    :<|> IFeatureStatusLockStatusPut SearchVisibilityInboundConfig
     -- all feature configs
     :<|> Named
            "feature-configs-internal"

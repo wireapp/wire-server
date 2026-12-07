@@ -59,6 +59,24 @@ getTeamFeature domain_ tid featureName = do
   req <- baseRequest domain_ Galley Unversioned $ joinHttpPath ["i", "teams", tid, "features", featureName]
   submit "GET" $ req
 
+getTeamSearchVisibility :: (HasCallStack, MakesValue domain_, MakesValue tid) => domain_ -> tid -> App Response
+getTeamSearchVisibility domain_ tid = do
+  tidStr <- asString tid
+  req <- baseRequest domain_ Galley Unversioned $ joinHttpPath ["i", "teams", tidStr, "search-visibility"]
+  submit "GET" $ req
+
+setTeamSearchVisibility ::
+  (HasCallStack, MakesValue domain_, MakesValue tid, MakesValue visibility) =>
+  domain_ ->
+  tid ->
+  visibility ->
+  App Response
+setTeamSearchVisibility domain_ tid visibility = do
+  tidStr <- asString tid
+  v <- make visibility
+  req <- baseRequest domain_ Galley Unversioned $ joinHttpPath ["i", "teams", tidStr, "search-visibility"]
+  submit "PUT" $ req & addJSON v
+
 setTeamFeatureStatus :: (HasCallStack, MakesValue domain, MakesValue team) => domain -> team -> String -> String -> App Response
 setTeamFeatureStatus domain team featureName status = do
   tid <- asString team

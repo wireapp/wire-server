@@ -157,46 +157,56 @@ instance GetFeatureDefaults (FeatureDefaults SSOConfig) where
       }
 
 -- | Default value for all teams that have not enabled or disabled this feature explicitly.
-data instance FeatureDefaults SearchVisibilityAvailableConfig
-  = FeatureTeamSearchVisibilityAvailableByDefault
-  | FeatureTeamSearchVisibilityUnavailableByDefault
-  deriving stock (Eq, Ord, Show)
+--
+-- Both the historic string values (@enabled-by-default@ \/ @disabled-by-default@)
+-- and the standard object format (@{"defaults": {"status": ..., "lockStatus": ...}}@)
+-- are accepted, so that the instance-wide default can also lock the feature.
+newtype instance FeatureDefaults SearchVisibilityAvailableConfig
+  = SearchVisibilityAvailableDefaults (LockableFeature SearchVisibilityAvailableConfig)
+  deriving stock (Eq, Show)
+  deriving newtype (GetFeatureDefaults)
 
 instance Default (FeatureDefaults SearchVisibilityAvailableConfig) where
-  def = FeatureTeamSearchVisibilityAvailableByDefault
+  def = SearchVisibilityAvailableDefaults defUnlockedFeature
 
 instance ParseFeatureDefaults (FeatureDefaults SearchVisibilityAvailableConfig) where
   parseFeatureDefaults obj = do
     -- Accept both the current feature key and the legacy team-scoped key.
-    mCurrent <- obj .:? "searchVisibility"
+    mCurrent <- obj .:? featureKey @SearchVisibilityAvailableConfig
     mLegacy <- obj .:? "teamSearchVisibility"
     pure $ fromMaybe def (mCurrent <|> mLegacy)
 
 instance FromJSON (FeatureDefaults SearchVisibilityAvailableConfig) where
-  parseJSON (String "enabled-by-default") = pure FeatureTeamSearchVisibilityAvailableByDefault
-  parseJSON (String "disabled-by-default") = pure FeatureTeamSearchVisibilityUnavailableByDefault
-  parseJSON bad = fail $ "FeatureSearchVisibility: " <> (UTF8.toString . toStrict . encode $ bad)
+  parseJSON (String "enabled-by-default") = pure . SearchVisibilityAvailableDefaults $ defUnlockedFeature
+  parseJSON (String "disabled-by-default") =
+    pure . SearchVisibilityAvailableDefaults $ setLockableFeatureStatus defUnlockedFeature FeatureStatusDisabled
+  parseJSON v =
+    SearchVisibilityAvailableDefaults
+      <$> (withObject "FeatureSearchVisibility defaults" (.: "defaults") v >>= parseLockableFeatureDefaults)
 
 instance ToJSON (FeatureDefaults SearchVisibilityAvailableConfig) where
-  toJSON =
-    \case
-      FeatureTeamSearchVisibilityAvailableByDefault -> String "enabled-by-default"
-      FeatureTeamSearchVisibilityUnavailableByDefault -> String "disabled-by-default"
-
-instance GetFeatureDefaults (FeatureDefaults SearchVisibilityAvailableConfig) where
-  featureDefaults1 flag =
-    def
-      { status = case flag of
-          FeatureTeamSearchVisibilityAvailableByDefault -> FeatureStatusEnabled
-          FeatureTeamSearchVisibilityUnavailableByDefault -> FeatureStatusDisabled
-      }
+  toJSON (SearchVisibilityAvailableDefaults feat) = case feat.lockStatus of
+    -- Emit the historic strings whenever possible, so that existing
+    -- configurations round-trip unchanged; only a locked feature requires
+    -- the object format.
+    LockStatusUnlocked -> String . defaultsString $ feat.status
+    LockStatusLocked -> toJSON (Defaults feat)
+    where
+      defaultsString = \case
+        FeatureStatusEnabled -> "enabled-by-default"
+        FeatureStatusDisabled -> "disabled-by-default"
 
 newtype instance FeatureDefaults SearchVisibilityInboundConfig
-  = SearchVisibilityInboundDefaults (Feature SearchVisibilityInboundConfig)
+  = SearchVisibilityInboundDefaults (LockableFeature SearchVisibilityInboundConfig)
   deriving stock (Eq, Show)
   deriving newtype (Default, GetFeatureDefaults)
-  deriving (FromJSON, ToJSON) via Defaults (Feature SearchVisibilityInboundConfig)
+  deriving (ToJSON) via Defaults (LockableFeature SearchVisibilityInboundConfig)
   deriving (ParseFeatureDefaults) via OptionalField SearchVisibilityInboundConfig
+
+instance FromJSON (FeatureDefaults SearchVisibilityInboundConfig) where
+  parseJSON v =
+    SearchVisibilityInboundDefaults
+      <$> (withObject "searchVisibilityInbound defaults" (.: "defaults") v >>= parseLockableFeatureDefaults)
 
 newtype instance FeatureDefaults RequireExternalEmailVerificationConfig
   = RequireExternalEmailVerificationDefaults (Feature RequireExternalEmailVerificationConfig)
@@ -539,6 +549,23 @@ instance (FromJSON a) => FromJSON (Defaults a) where
 
 instance (ToJSON a) => ToJSON (Defaults a) where
   toJSON (Defaults x) = A.object [("defaults", toJSON x)]
+
+-- | Parse the inner object of a feature defaults configuration, i.e. the
+-- value inside the @defaults@ key.  Both 'lockStatus' and 'config' are
+-- optional: a missing 'lockStatus' yields 'LockStatusUnlocked' and a missing
+-- 'config' yields 'def'.  This keeps historic configurations working that
+-- predate 'LockableFeature'-based defaults (they did not have a
+-- @lockStatus@).
+parseLockableFeatureDefaults ::
+  forall cfg.
+  (Default cfg, ToSchema cfg) =>
+  A.Value ->
+  A.Parser (LockableFeature cfg)
+parseLockableFeatureDefaults = A.withObject "lockable feature defaults" $ \o -> do
+  status <- o .: "status"
+  lockStatus <- o .:? "lockStatus" .!= LockStatusUnlocked
+  config <- o .:? "config" >>= maybe (pure def) (schemaParseJSON @cfg)
+  pure LockableFeature {status, lockStatus, config}
 
 notTeamMember :: [UserId] -> [TeamMember] -> [UserId]
 notTeamMember uids tmms =

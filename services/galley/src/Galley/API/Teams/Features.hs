@@ -26,6 +26,7 @@ module Galley.API.Teams.Features
     updateLockStatus,
     GetFeatureConfig (..),
     SetFeatureConfig (..),
+    guardLockStatus,
     guardMlsE2EIdConfig,
   )
 where

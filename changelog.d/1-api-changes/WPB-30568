@@ -1,0 +1,8 @@
+`PUT /teams/{tid}/search-visibility` now responds with 409 `feature-locked`
+if the `searchVisibility` team feature is locked for the team. Previously
+the lock was ignored by this endpoint.
+
+Administration notes: team admins of locked teams lose the ability to
+change the team search visibility (they could previously use the endpoint to
+circumvent the lock). Operators can still set the value with the internal
+endpoint `PUT /i/teams/{tid}/search-visibility`.

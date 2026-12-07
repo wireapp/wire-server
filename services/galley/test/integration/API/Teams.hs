@@ -352,14 +352,16 @@ testEnableTeamSearchVisibilityPerTeam = do
           const 200 === statusCode
           const (Just (TeamSearchVisibilityView vis)) === responseJsonUnsafe
 
-  Util.withCustomSearchFeature FeatureTeamSearchVisibilityAvailableByDefault $ do
+  Util.withCustomSearchFeature (SearchVisibilityAvailableDefaults defUnlockedFeature) $ do
     g <- viewGalley
     check "Teams should start with Custom Search Visibility enabled" FeatureStatusEnabled
     putSearchVisibility g owner tid SearchVisibilityNoNameOutsideTeam !!! const 204 === statusCode
     putSearchVisibility g owner tid SearchVisibilityStandard !!! const 204 === statusCode
-  Util.withCustomSearchFeature FeatureTeamSearchVisibilityUnavailableByDefault $ do
-    check "Teams should start with Custom Search Visibility disabled" FeatureStatusDisabled
-    putSearchVisibilityCheckNotAllowed
+  Util.withCustomSearchFeature
+    (SearchVisibilityAvailableDefaults (setLockableFeatureStatus defUnlockedFeature FeatureStatusDisabled))
+    $ do
+      check "Teams should start with Custom Search Visibility disabled" FeatureStatusDisabled
+      putSearchVisibilityCheckNotAllowed
 
   g <- viewGalley
   Util.putTeamSearchVisibilityAvailableInternal tid FeatureStatusEnabled

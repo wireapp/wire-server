@@ -328,6 +328,8 @@ featureAPI =
     <@> mkNamedAPI @'("ilock", MeetingsPremiumConfig) (updateLockStatus @MeetingsPremiumConfig)
     <@> mkNamedAPI @'("ilock", BackgroundEffectsConfig) (updateLockStatus @BackgroundEffectsConfig)
     <@> mkNamedAPI @'("ilock", TotpConfig) (updateLockStatus @TotpConfig)
+    <@> mkNamedAPI @'("ilock", SearchVisibilityAvailableConfig) (updateLockStatus @SearchVisibilityAvailableConfig)
+    <@> mkNamedAPI @'("ilock", SearchVisibilityInboundConfig) (updateLockStatus @SearchVisibilityInboundConfig)
     -- all features
     <@> mkNamedAPI @"feature-configs-internal" (maybe getAllTeamFeaturesForServer getAllTeamFeaturesForUser)
 

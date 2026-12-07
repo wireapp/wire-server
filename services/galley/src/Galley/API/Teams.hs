@@ -76,6 +76,7 @@ import Data.Range as Range
 import Data.Set qualified as Set
 import Data.Time.Clock (UTCTime)
 import Galley.API.LegalHold.Team
+import Galley.API.Teams.Features (guardLockStatus)
 import Galley.API.Teams.Notifications qualified as APITeamQueue
 import Galley.App
 import Galley.Types.Error as Galley
@@ -946,6 +947,8 @@ setSearchVisibility ::
     Member (ErrorS 'TeamSearchVisibilityNotEnabled) r,
     Member (ErrorS OperationDenied) r,
     Member (ErrorS 'NotATeamMember) r,
+    Member (Error TeamFeatureError) r,
+    Member FeaturesConfigSubsystem r,
     Member TeamSubsystem r
   ) =>
   (TeamId -> Sem r Bool) ->
@@ -956,6 +959,14 @@ setSearchVisibility ::
 setSearchVisibility availableForTeam luid tid req = do
   zusrMembership <- TeamSubsystem.internalGetTeamMember (tUnqualified luid) tid
   void $ TeamSubsystem.permissionCheck ChangeTeamSearchVisibility zusrMembership
+  -- If the feature is locked (per-team, or via the instance-wide defaults for
+  -- teams without their own setting), team admins must not change the value:
+  -- 409 'feature-locked' wins over the enabled check (403) in
+  -- 'setSearchVisibilityInternal' below.  The internal value endpoint
+  -- deliberately does not guard the lock: operators use it as an escape
+  -- hatch to set the value on locked teams.
+  (feat :: LockableFeature SearchVisibilityAvailableConfig) <- getFeatureForTeam tid
+  guardLockStatus feat.lockStatus
   setSearchVisibilityInternal availableForTeam tid req
 
 -- Internal -----------------------------------------------------------------
