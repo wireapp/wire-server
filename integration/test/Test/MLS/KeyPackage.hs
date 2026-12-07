@@ -157,7 +157,7 @@ testConcurrentPostgresKeyPackageClaims = do
         claimedRefs <-
           for [bobResponse, charlieResponse] $ \response -> do
             packages <- response %. "key_packages" & asList
-            for packages (%. "key_package_ref" >=> asString)
+            for packages $ \package -> package %. "key_package_ref" & asString
 
         concat claimedRefs `shouldMatchSet` refs
 
