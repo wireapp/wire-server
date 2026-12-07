@@ -2457,6 +2457,11 @@ instance IsFeatureConfig MeetingsPremiumConfig where
   type FeatureSymbol MeetingsPremiumConfig = "meetingsPremium"
   featureSingleton = FeatureSingletonMeetingsPremiumConfig
 
+  -- The per-feature routes are already gated at @Until 'V17@ (WPB-26771). V20
+  -- is the first version at which the aggregate routes are split, so it is the
+  -- earliest version from which they can omit meetingsPremium.
+  featureDeprecatedSince = Just V20
+
 instance ToObjectSchema MeetingsPremiumConfig where
   objectSchema = pure MeetingsPremiumConfig
 

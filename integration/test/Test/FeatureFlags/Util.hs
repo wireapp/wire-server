@@ -282,13 +282,15 @@ allFeatureDefaults =
     ]
 
 -- | Default feature configs as returned by the aggregate feature endpoints at
--- the latest API version.
+-- the latest API version, i.e. without the features omitted from v20 on
+-- (chatBubbles and meetingsPremium).
 defAllFeatures :: Value
 defAllFeatures = case allFeatureDefaults of
-  A.Object o -> A.Object $ KM.delete (fromString "chatBubbles") o
+  A.Object o -> A.Object $ foldr (KM.delete . fromString) o ["chatBubbles", "meetingsPremium"]
   v -> error ("allFeatureDefaults is not an object: " <> show v)
 
--- | 'defAllFeatures' at API v19, which still lists chatBubbles.
+-- | 'defAllFeatures' at API v19, which still lists chatBubbles and
+-- meetingsPremium.
 defAllFeaturesV19 :: Value
 defAllFeaturesV19 = allFeatureDefaults
 

@@ -345,8 +345,8 @@ lock-status endpoints have no behavioural effect and now return 404 at API
 version v17; they remain available through v16.
 
 The aggregate list endpoints (`GET /feature-configs`,
-`GET /teams/:tid/features`) continue to include `meetingsPremium` at all API
-versions, including v17.
+`GET /teams/:tid/features`) list `meetingsPremium` through API version v19 and
+omit it from v20 on.
 
 ### Background Effects (deprecated)
 

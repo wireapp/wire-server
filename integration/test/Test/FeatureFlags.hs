@@ -70,7 +70,8 @@ testAllFeatures = do
     resp.status `shouldMatchInt` 200
     resp.json `shouldMatch` defAllFeatures
 
--- | Like 'testAllFeatures', but at API v19, which still lists chatBubbles.
+-- | Like 'testAllFeatures', but at API v19, which still lists chatBubbles and
+-- meetingsPremium.
 testAllFeaturesV19 :: (HasCallStack) => App ()
 testAllFeaturesV19 = withAPIVersion 19 $ do
   (_, tid, m : _) <- createTeam OwnDomain 2

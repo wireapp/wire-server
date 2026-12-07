@@ -100,7 +100,6 @@ testTeamFeaturesMigration = do
         "simplifiedUserConnectionRequestQRCode",
         "stealthUsers",
         "meetings",
-        "meetingsPremium",
         "backgroundEffects",
         "mfa-totp"
       ]

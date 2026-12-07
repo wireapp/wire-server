@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 -- This file is part of the Wire Server implementation.
 --
 -- Copyright (C) 2026 Wire Swiss GmbH <opensource@wire.com>
@@ -35,10 +37,14 @@ tests =
         not (hasKey "chatBubbles" (Versioned @'V20 fs)),
       testProperty "chatBubbles present in unversioned encoding" $ \(fs :: AllTeamFeatures) ->
         hasKey "chatBubbles" fs,
+      testProperty "meetingsPremium omitted from v20" $ \(fs :: AllTeamFeatures) ->
+        not (hasKey "meetingsPremium" (Versioned @'V20 fs)),
+      testProperty "meetingsPremium present in unversioned encoding" $ \(fs :: AllTeamFeatures) ->
+        hasKey "meetingsPremium" fs,
       testProperty "v19 encoding equals unversioned encoding" $ \(fs :: AllTeamFeatures) ->
         A.toJSON (Versioned @'V19 fs) === A.toJSON fs,
-      testProperty "v20 roundtrip resets chatBubbles to default" $ \(fs :: AllTeamFeatures) ->
-        let expected = npUpdate @ChatBubblesConfig def fs
+      testProperty "v20 roundtrip resets features deprecated since v20 to default" $ \(fs :: AllTeamFeatures) ->
+        let expected = npUpdate @MeetingsPremiumConfig def (npUpdate @ChatBubblesConfig def fs)
             actual = unVersioned <$> A.fromJSON @(Versioned 'V20 AllTeamFeatures) (A.toJSON (Versioned @'V20 fs))
          in counterexample (show (A.toJSON (Versioned @'V20 fs))) $ actual === A.Success expected
     ]

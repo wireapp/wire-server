@@ -1,0 +1,1 @@
+The deprecated `meetingsPremium` team feature is omitted from the aggregate endpoints `GET /feature-configs` and `GET /teams/:tid/features` starting with API version `V20`.
