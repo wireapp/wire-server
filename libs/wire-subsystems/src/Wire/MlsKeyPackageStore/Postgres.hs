@@ -17,6 +17,7 @@
 
 module Wire.MlsKeyPackageStore.Postgres
   ( interpretMlsKeyPackageStoreToPostgres,
+    claimKeyPackageStatement,
   )
 where
 
