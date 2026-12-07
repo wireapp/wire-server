@@ -17,17 +17,15 @@
 
 module Wire.MockInterpreters.MlsKeyPackageStore where
 
-import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Imports
 import Polysemy
 import Polysemy.State
-import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage (KeyPackageData, KeyPackageRef)
 import Wire.MlsKeyPackageStore
 
-type KeyPackageStoreState = Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)]
+type KeyPackageStoreState = Map KeyPackageScope [(KeyPackageRef, KeyPackageData)]
 
 runInMemoryMlsKeyPackageStore :: KeyPackageStoreState -> InterpreterFor MlsKeyPackageStore r
 runInMemoryMlsKeyPackageStore initial =
@@ -39,28 +37,28 @@ inMemoryMlsKeyPackageStoreInterpreter ::
   (Member (State KeyPackageStoreState) r) =>
   InterpreterFor MlsKeyPackageStore r
 inMemoryMlsKeyPackageStoreInterpreter = interpret \case
-  InsertKeyPackages userId clientId packages ->
+  InsertKeyPackages revision userId clientId packages ->
     for_ packages \(ref, suite, packageData) ->
       -- Like Cassandra, re-inserting a ref overwrites the old entry.
       -- `insertWith f key new` calls `f new old`.
       modify $
         Map.insertWith
           (\newPackages oldPackages -> dropRefs [ref] oldPackages <> newPackages)
-          (userId, clientId, suite)
+          (revision, userId, clientId, suite)
           [(ref, packageData)]
-  LookupKeyPackages userId clientId suite ->
-    gets $ Map.findWithDefault [] (userId, clientId, suite)
+  LookupKeyPackages revision userId clientId suite ->
+    gets $ Map.findWithDefault [] (revision, userId, clientId, suite)
   LookupKeyPackagesBulk requests ->
     gets \store -> Map.restrictKeys store (Set.fromList requests)
-  DeleteKeyPackages userId clientId suite refs ->
-    modify $ Map.update (nothingIfEmpty . dropRefs refs) (userId, clientId, suite)
-  DeleteAllKeyPackages userId clientId suites ->
-    modify \store -> foldr (\suite -> Map.delete (userId, clientId, suite)) store suites
-  ClaimKeyPackage userId clientId suite candidates -> do
-    stored <- gets $ Map.findWithDefault [] (userId, clientId, suite)
+  DeleteKeyPackages revision userId clientId suite refs ->
+    modify $ Map.update (nothingIfEmpty . dropRefs refs) (revision, userId, clientId, suite)
+  DeleteAllKeyPackages revision userId clientId suites ->
+    modify \store -> foldr (\suite -> Map.delete (revision, userId, clientId, suite)) store suites
+  ClaimKeyPackage revision userId clientId suite candidates -> do
+    stored <- gets $ Map.findWithDefault [] (revision, userId, clientId, suite)
     let refs = Set.fromList (map fst candidates)
     for (find ((`Set.member` refs) . fst) stored) \kp@(ref, _) -> do
-      modify $ Map.update (nothingIfEmpty . dropRefs [ref]) (userId, clientId, suite)
+      modify $ Map.update (nothingIfEmpty . dropRefs [ref]) (revision, userId, clientId, suite)
       pure kp
   where
     dropRefs refs = filter ((`notElem` refs) . fst)

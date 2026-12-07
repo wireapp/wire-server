@@ -21,20 +21,25 @@ module Wire.MlsKeyPackageStore where
 
 import Data.Id
 import Data.Map qualified as Map
+import Data.UUID (UUID)
 import Imports
 import Polysemy
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 
+-- | 'Nothing' addresses the packages that predate key revision tracking.
+-- A revision scopes every operation, including deletion and consumption.
+type KeyPackageScope = (Maybe UUID, UserId, ClientId, CipherSuiteTag)
+
 data MlsKeyPackageStore m a where
-  InsertKeyPackages :: UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> MlsKeyPackageStore m ()
-  LookupKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> MlsKeyPackageStore m [(KeyPackageRef, KeyPackageData)]
-  LookupKeyPackagesBulk :: [(UserId, ClientId, CipherSuiteTag)] -> MlsKeyPackageStore m (Map.Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)])
-  DeleteKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
-  DeleteAllKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
+  InsertKeyPackages :: Maybe UUID -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> MlsKeyPackageStore m ()
+  LookupKeyPackages :: Maybe UUID -> UserId -> ClientId -> CipherSuiteTag -> MlsKeyPackageStore m [(KeyPackageRef, KeyPackageData)]
+  LookupKeyPackagesBulk :: [KeyPackageScope] -> MlsKeyPackageStore m (Map.Map KeyPackageScope [(KeyPackageRef, KeyPackageData)])
+  DeleteKeyPackages :: Maybe UUID -> UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
+  DeleteAllKeyPackages :: Maybe UUID -> UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
   -- | Remove and return one of the previously read, validated candidates.
   -- Return a package only if it was consumed by this claim. PostgreSQL tries
   -- all supplied refs, while Cassandra attempts a conditional delete of one.
-  ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
+  ClaimKeyPackage :: Maybe UUID -> UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
 
 makeSem ''MlsKeyPackageStore

@@ -33,37 +33,40 @@ import Polysemy
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage hiding (DeleteKeyPackages)
 import Wire.API.PostgresMarshall
-import Wire.MlsKeyPackageStore (MlsKeyPackageStore (..))
+import Wire.MlsKeyPackageStore (KeyPackageScope, MlsKeyPackageStore (..))
 import Wire.Postgres
 
 interpretMlsKeyPackageStoreToPostgres ::
   (PGConstraints r) =>
   InterpreterFor MlsKeyPackageStore r
 interpretMlsKeyPackageStoreToPostgres = interpret $ \case
-  InsertKeyPackages u c kps -> insertKeyPackagesPg u c kps
-  LookupKeyPackages u c s -> toList <$> runStatement (u, c, s) lookupStatement
+  InsertKeyPackages revision u c kps -> insertKeyPackagesPg revision u c kps
+  LookupKeyPackages revision u c s ->
+    toList <$> case revision of
+      Nothing -> runStatement (u, c, s) lookupStatement
+      Just rev -> runStatement (u, c, rev, s) lookupRevisionStatement
   LookupKeyPackagesBulk requests -> lookupKeyPackagesBulkPg requests
-  DeleteKeyPackages u c s rs ->
-    unless (null rs) $
-      runStatement (u, c, s, Vector.fromList rs) deleteKeyPackagesStatement
-  DeleteAllKeyPackages u c ss ->
-    unless (null ss) $
-      runStatement (u, c, Vector.fromList (toList ss)) deleteAllKeyPackagesStatement
-  ClaimKeyPackage u c s candidates
+  DeleteKeyPackages revision u c s rs -> unless (null rs) $ case revision of
+    Nothing -> runStatement (u, c, s, Vector.fromList rs) deleteKeyPackagesStatement
+    Just rev -> runStatement (u, c, rev, s, Vector.fromList rs) deleteRevisionKeyPackagesStatement
+  DeleteAllKeyPackages revision u c ss -> unless (null ss) $ case revision of
+    Nothing -> runStatement (u, c, Vector.fromList ss) deleteAllKeyPackagesStatement
+    Just rev -> runStatement (u, c, rev, Vector.fromList ss) deleteAllRevisionKeyPackagesStatement
+  ClaimKeyPackage revision u c s candidates
     | null candidates -> pure Nothing
-    | otherwise -> runStatement (u, c, s, Vector.fromList (map fst candidates)) claimKeyPackageStatement
+    | otherwise -> case revision of
+        Nothing -> runStatement (u, c, s, Vector.fromList (map fst candidates)) claimKeyPackageStatement
+        Just rev -> runStatement (u, c, rev, s, Vector.fromList (map fst candidates)) claimRevisionKeyPackageStatement
 
-insertKeyPackagesPg :: (PGConstraints r) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
-insertKeyPackagesPg _ _ [] = pure ()
-insertKeyPackagesPg u c kps =
-  runStatement
-    ( u,
-      c,
-      Vector.fromList [s | (_, s, _) <- kps],
-      Vector.fromList [r | (r, _, _) <- kps],
-      Vector.fromList [d | (_, _, d) <- kps]
-    )
-    insertStatement
+insertKeyPackagesPg :: (PGConstraints r) => Maybe UUID -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
+insertKeyPackagesPg _ _ _ [] = pure ()
+insertKeyPackagesPg revision u c kps = case revision of
+  Nothing -> runStatement (u, c, suites, refs, packages) insertStatement
+  Just rev -> runStatement (u, c, rev, suites, refs, packages) insertRevisionStatement
+  where
+    suites = Vector.fromList [s | (_, s, _) <- kps]
+    refs = Vector.fromList [r | (r, _, _) <- kps]
+    packages = Vector.fromList [d | (_, _, d) <- kps]
 
 -- | Bulk insert. A key package ref is a hash of the cipher suite and the key
 -- package data, so a conflicting row already holds the same data and
@@ -112,16 +115,35 @@ lookupStatement =
 -- result (same contract as the Cassandra interpreter).
 lookupKeyPackagesBulkPg ::
   (PGConstraints r) =>
-  [(UserId, ClientId, CipherSuiteTag)] ->
-  Sem r (Map.Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)])
-lookupKeyPackagesBulkPg requests =
-  Map.fromListWith (<>) . map (\(u, c, s, ref, dat) -> ((u, c, s), [(ref, dat)])) . toList
-    <$> runStatement (dedupedRequests, dedupedClients, dedupedSuites) lookupBulkStatement
+  [KeyPackageScope] ->
+  Sem r (Map.Map KeyPackageScope [(KeyPackageRef, KeyPackageData)])
+lookupKeyPackagesBulkPg requests = do
+  legacyRows <-
+    if null legacy
+      then pure []
+      else
+        runStatement
+          (Vector.fromList [u | (u, _, _) <- legacy], Vector.fromList [c | (_, c, _) <- legacy], Vector.fromList [s | (_, _, s) <- legacy])
+          lookupBulkStatement
+  revisionRows <-
+    if null versioned
+      then pure []
+      else
+        toList
+          <$> runStatement
+            ( Vector.fromList [u | (_, u, _, _) <- versioned],
+              Vector.fromList [c | (_, _, c, _) <- versioned],
+              Vector.fromList [rev | (rev, _, _, _) <- versioned],
+              Vector.fromList [s | (_, _, _, s) <- versioned]
+            )
+            lookupRevisionBulkStatement
+  pure . Map.fromListWith (<>) $
+    [((Nothing, u, c, s), [(ref, dat)]) | (u, c, s, ref, dat) <- legacyRows]
+      <> [((Just rev, u, c, s), [(ref, dat)]) | (rev, u, c, s, ref, dat) <- revisionRows]
   where
-    triples = Map.toAscList (Map.fromList [(r, ()) | r <- requests])
-    dedupedRequests = Vector.fromList [u | ((u, _, _), _) <- triples]
-    dedupedClients = Vector.fromList [c | ((_, c, _), _) <- triples]
-    dedupedSuites = Vector.fromList [s | ((_, _, s), _) <- triples]
+    unique = Map.keys (Map.fromList [(scope, ()) | scope <- requests])
+    legacy = [(u, c, s) | (Nothing, u, c, s) <- unique]
+    versioned = [(rev, u, c, s) | (Just rev, u, c, s) <- unique]
 
 lookupBulkStatement ::
   Hasql.Statement
@@ -155,4 +177,71 @@ deleteAllKeyPackagesStatement =
                            WHERE user_id = $1 :: uuid AND client = $2 :: text AND cipher_suite = ANY ($3 :: int4[])
                           |] ::
         Hasql.Statement (UUID, Text, Vector Int32) ()
+    )
+
+insertRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID, Vector CipherSuiteTag, Vector KeyPackageRef, Vector KeyPackageData) ()
+insertRevisionStatement =
+  lmapPG
+    ( [resultlessStatement|INSERT INTO mls_key_packages_by_revision (user_id, client, revision, cipher_suite, ref, data)
+                         SELECT $1 :: uuid, $2 :: text, $3 :: uuid, s, r, d
+                         FROM unnest ($4 :: int4[], $5 :: bytea[], $6 :: bytea[]) AS t(s, r, d)
+                         ON CONFLICT (user_id, client, revision, cipher_suite, ref) DO NOTHING
+                        |] ::
+        Hasql.Statement (UUID, Text, UUID, Vector Int32, Vector ByteString, Vector ByteString) ()
+    )
+
+lookupRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag) (Vector (KeyPackageRef, KeyPackageData))
+lookupRevisionStatement =
+  dimapPG
+    [vectorStatement|SELECT ref :: bytea, data :: bytea
+                     FROM mls_key_packages_by_revision
+                     WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = $4 :: int4
+                    |]
+
+lookupRevisionBulkStatement ::
+  Hasql.Statement
+    (Vector UserId, Vector ClientId, Vector UUID, Vector CipherSuiteTag)
+    (Vector (UUID, UserId, ClientId, CipherSuiteTag, KeyPackageRef, KeyPackageData))
+lookupRevisionBulkStatement =
+  dimapPG
+    ( [vectorStatement|SELECT k.revision :: uuid, k.user_id :: uuid, k.client :: text, k.cipher_suite :: int4, k.ref :: bytea, k.data :: bytea
+                     FROM mls_key_packages_by_revision k
+                     JOIN unnest ($1 :: uuid[], $2 :: text[], $3 :: uuid[], $4 :: int4[]) AS q(u, c, r, s)
+                       ON k.user_id = q.u AND k.client = q.c AND k.revision = q.r AND k.cipher_suite = q.s
+                    |] ::
+        Hasql.Statement (Vector UUID, Vector Text, Vector UUID, Vector Int32) (Vector (UUID, UUID, Text, Int32, ByteString, ByteString))
+    )
+
+deleteRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag, Vector KeyPackageRef) ()
+deleteRevisionKeyPackagesStatement =
+  lmapPG
+    ( [resultlessStatement|DELETE FROM mls_key_packages_by_revision
+                         WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = $4 :: int4 AND ref = ANY ($5 :: bytea[])
+                        |] ::
+        Hasql.Statement (UUID, Text, UUID, Int32, Vector ByteString) ()
+    )
+
+deleteAllRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, UUID, Vector CipherSuiteTag) ()
+deleteAllRevisionKeyPackagesStatement =
+  lmapPG
+    ( [resultlessStatement|DELETE FROM mls_key_packages_by_revision
+                         WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = ANY ($4 :: int4[])
+                        |] ::
+        Hasql.Statement (UUID, Text, UUID, Vector Int32) ()
+    )
+
+claimRevisionKeyPackageStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag, Vector KeyPackageRef) (Maybe (KeyPackageRef, KeyPackageData))
+claimRevisionKeyPackageStatement =
+  dimapPG
+    ( [maybeStatement|DELETE FROM mls_key_packages_by_revision
+                    WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = $4 :: int4
+                      AND ref = (SELECT ref FROM mls_key_packages_by_revision
+                                 WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = $4 :: int4
+                                   AND ref = ANY ($5 :: bytea[])
+                                 ORDER BY random()
+                                 LIMIT 1
+                                 FOR UPDATE SKIP LOCKED)
+                    RETURNING ref :: bytea, data :: bytea
+                   |] ::
+        Hasql.Statement (UUID, Text, UUID, Int32, Vector ByteString) (Maybe (ByteString, ByteString))
     )

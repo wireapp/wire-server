@@ -1886,9 +1886,10 @@ runFakeBackendStores backend action = do
     action
   where
     keyPackageStore =
-      Map.fromSet
-        (\(_, _, suite) -> [mkKeyPackage suite backend.keyPackageLifetime])
-        backend.keyPackages
+      Map.fromList
+        [ ((Nothing, u, c, suite), [mkKeyPackage suite backend.keyPackageLifetime])
+        | (u, c, suite) <- S.toList backend.keyPackages
+        ]
 
 runFakeBackend ::
   FakeBackend ->
