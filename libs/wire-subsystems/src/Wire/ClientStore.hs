@@ -23,7 +23,6 @@ import Data.Id
 import Data.Json.Util (UTCTimeMillis)
 import Data.Map.Strict qualified as Map
 import Data.Time
-import Data.UUID (UUID)
 import Imports
 import Polysemy
 import Wire.API.MLS.CipherSuite
@@ -36,12 +35,12 @@ data DuplicateMLSPublicKey = DuplicateMLSPublicKey
 -- | Keys and their package revision read from the same storage snapshot.
 -- Clients whose keys predate revision tracking have no revision.
 data MLSKeySnapshot = MLSKeySnapshot
-  { revision :: Maybe UUID,
+  { revision :: Maybe MLSKeyRevision,
     keys :: Map SignatureSchemeTag ByteString
   }
   deriving stock (Eq, Show)
 
-toMLSKeySnapshot :: [(Maybe UUID, SignatureSchemeTag, ByteString)] -> MLSKeySnapshot
+toMLSKeySnapshot :: [(Maybe MLSKeyRevision, SignatureSchemeTag, ByteString)] -> MLSKeySnapshot
 toMLSKeySnapshot rows =
   MLSKeySnapshot
     { revision = listToMaybe rows >>= \(revision, _, _) -> revision,

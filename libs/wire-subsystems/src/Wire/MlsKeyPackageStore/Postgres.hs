@@ -58,7 +58,7 @@ interpretMlsKeyPackageStoreToPostgres = interpret $ \case
         Nothing -> runStatement (u, c, s, Vector.fromList (map fst candidates)) claimKeyPackageStatement
         Just rev -> runStatement (u, c, rev, s, Vector.fromList (map fst candidates)) claimRevisionKeyPackageStatement
 
-insertKeyPackagesPg :: (PGConstraints r) => Maybe UUID -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
+insertKeyPackagesPg :: (PGConstraints r) => Maybe MLSKeyRevision -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> Sem r ()
 insertKeyPackagesPg _ _ _ [] = pure ()
 insertKeyPackagesPg revision u c kps = case revision of
   Nothing -> runStatement (u, c, suites, refs, packages) insertStatement
@@ -179,7 +179,7 @@ deleteAllKeyPackagesStatement =
         Hasql.Statement (UUID, Text, Vector Int32) ()
     )
 
-insertRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID, Vector CipherSuiteTag, Vector KeyPackageRef, Vector KeyPackageData) ()
+insertRevisionStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, Vector CipherSuiteTag, Vector KeyPackageRef, Vector KeyPackageData) ()
 insertRevisionStatement =
   lmapPG
     ( [resultlessStatement|INSERT INTO mls_key_packages_by_revision (user_id, client, revision, cipher_suite, ref, data)
@@ -190,7 +190,7 @@ insertRevisionStatement =
         Hasql.Statement (UUID, Text, UUID, Vector Int32, Vector ByteString, Vector ByteString) ()
     )
 
-lookupRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag) (Vector (KeyPackageRef, KeyPackageData))
+lookupRevisionStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, CipherSuiteTag) (Vector (KeyPackageRef, KeyPackageData))
 lookupRevisionStatement =
   dimapPG
     [vectorStatement|SELECT ref :: bytea, data :: bytea
@@ -200,8 +200,8 @@ lookupRevisionStatement =
 
 lookupRevisionBulkStatement ::
   Hasql.Statement
-    (Vector UserId, Vector ClientId, Vector UUID, Vector CipherSuiteTag)
-    (Vector (UUID, UserId, ClientId, CipherSuiteTag, KeyPackageRef, KeyPackageData))
+    (Vector UserId, Vector ClientId, Vector MLSKeyRevision, Vector CipherSuiteTag)
+    (Vector (MLSKeyRevision, UserId, ClientId, CipherSuiteTag, KeyPackageRef, KeyPackageData))
 lookupRevisionBulkStatement =
   dimapPG
     ( [vectorStatement|SELECT k.revision :: uuid, k.user_id :: uuid, k.client :: text, k.cipher_suite :: int4, k.ref :: bytea, k.data :: bytea
@@ -212,7 +212,7 @@ lookupRevisionBulkStatement =
         Hasql.Statement (Vector UUID, Vector Text, Vector UUID, Vector Int32) (Vector (UUID, UUID, Text, Int32, ByteString, ByteString))
     )
 
-deleteRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag, Vector KeyPackageRef) ()
+deleteRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, Vector KeyPackageRef) ()
 deleteRevisionKeyPackagesStatement =
   lmapPG
     ( [resultlessStatement|DELETE FROM mls_key_packages_by_revision
@@ -221,7 +221,7 @@ deleteRevisionKeyPackagesStatement =
         Hasql.Statement (UUID, Text, UUID, Int32, Vector ByteString) ()
     )
 
-deleteAllRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, UUID, Vector CipherSuiteTag) ()
+deleteAllRevisionKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, Vector CipherSuiteTag) ()
 deleteAllRevisionKeyPackagesStatement =
   lmapPG
     ( [resultlessStatement|DELETE FROM mls_key_packages_by_revision
@@ -230,7 +230,7 @@ deleteAllRevisionKeyPackagesStatement =
         Hasql.Statement (UUID, Text, UUID, Vector Int32) ()
     )
 
-claimRevisionKeyPackageStatement :: Hasql.Statement (UserId, ClientId, UUID, CipherSuiteTag, Vector KeyPackageRef) (Maybe (KeyPackageRef, KeyPackageData))
+claimRevisionKeyPackageStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, Vector KeyPackageRef) (Maybe (KeyPackageRef, KeyPackageData))
 claimRevisionKeyPackageStatement =
   dimapPG
     ( [maybeStatement|DELETE FROM mls_key_packages_by_revision

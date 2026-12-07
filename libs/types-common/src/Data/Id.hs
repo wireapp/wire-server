@@ -39,6 +39,7 @@ module Data.Id
     ScimTokenId,
     JobId,
     TOTPCredentialId,
+    MLSKeyRevision,
     parseIdFromText,
     idToText,
     idToString,
@@ -130,6 +131,7 @@ data IdTag
   | Meeting
   | HistoryClient
   | TOTPCredential
+  | MLSKeyRevisionTag
 
 idTagName :: IdTag -> Text
 idTagName Asset = "Asset"
@@ -148,6 +150,7 @@ idTagName Job = "Job"
 idTagName Meeting = "Meeting"
 idTagName HistoryClient = "HistoryClient"
 idTagName TOTPCredential = "TOTPCredential"
+idTagName MLSKeyRevisionTag = "MLSKeyRevision"
 
 class KnownIdTag (t :: IdTag) where
   idTagValue :: IdTag
@@ -181,6 +184,8 @@ instance KnownIdTag 'Meeting where idTagValue = Meeting
 instance KnownIdTag 'HistoryClient where idTagValue = HistoryClient
 
 instance KnownIdTag 'TOTPCredential where idTagValue = TOTPCredential
+
+instance KnownIdTag 'MLSKeyRevisionTag where idTagValue = MLSKeyRevisionTag
 
 type AssetId = Id 'Asset
 
@@ -216,6 +221,9 @@ type MeetingId = Id 'Meeting
 type TOTPCredentialId = Id 'TOTPCredential
 
 type HistoryClientId = Id 'HistoryClient
+
+-- | Revision token for a client's MLS signature keys and key packages.
+type MLSKeyRevision = Id 'MLSKeyRevisionTag
 
 -- Id -------------------------------------------------------------------------
 
