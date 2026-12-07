@@ -73,10 +73,9 @@ deleteAllKeyPackages u c ss = pooledForConcurrentlyN_ 16 ss $ \s -> retry x5 $ w
 -- | Not atomic: Cassandra offers no cheap way to delete-and-return a row, so
 -- concurrent claims on different brig instances may return the same key
 -- package (callers serialise claims within one instance).
-claimKeyPackage :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> m (Maybe (KeyPackageRef, KeyPackageData))
+claimKeyPackage :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> m (Maybe (KeyPackageRef, KeyPackageData))
 claimKeyPackage u c s candidates = do
-  stored <- filter ((`elem` candidates) . fst) <$> lookupKeyPackages u c s
-  mk <- pick stored
+  mk <- pick candidates
   for mk $ \kp@(r, _) -> do
     retry x5 $ write deleteKeyPackageQuery (params LocalQuorum (u, c, s, r))
     pure kp

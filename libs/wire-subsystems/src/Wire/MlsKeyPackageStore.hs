@@ -32,10 +32,10 @@ data MlsKeyPackageStore m a where
   LookupKeyPackagesBulk :: [(UserId, ClientId, CipherSuiteTag)] -> MlsKeyPackageStore m (Map.Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)])
   DeleteKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
   DeleteAllKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
-  -- | Remove and return one of the given candidate key packages, picked at
-  -- random. Returns 'Nothing' if none of the candidates is (still) stored.
-  -- Interpreters backed by a transactional store must make this atomic, so
-  -- that concurrent claims never return the same key package twice.
-  ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
+  -- | Remove and return one of the previously read, validated candidates.
+  -- PostgreSQL claims from the supplied refs atomically and returns 'Nothing'
+  -- if no candidate can be claimed. Cassandra uses the supplied package data
+  -- and deletes the chosen ref without reading the partition again.
+  ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
 
 makeSem ''MlsKeyPackageStore
