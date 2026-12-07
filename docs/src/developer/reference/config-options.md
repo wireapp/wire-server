@@ -2473,6 +2473,13 @@ in Cassandra.
   other stores. Keep that setting until a client data migration is released,
   then follow its cutover instructions. In this release, Brig, Galley, and
   background-worker reject `migration-to-postgresql` for `clients` at startup.
+- **New installations.** Set `galley.config.postgresMigration.mlsKeyPackages`
+  to `postgresql` from the start to store MLS key packages in PostgreSQL.
+- **Existing Cassandra installations.** Keep
+  `galley.config.postgresMigration.mlsKeyPackages` set to `cassandra` while
+  migrating other stores. Keep that setting until an MLS key package data
+  migration is available. Brig rejects `migration-to-postgresql` for
+  `mlsKeyPackages` at startup.
 
 #### Migration for existing installations
 
@@ -2511,6 +2518,7 @@ The current settings and their background-worker flags are:
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2649,7 +2657,7 @@ them with the expected schema.
          properties: postgresql
          notifications: postgresql
          clients: cassandra
-         mlsKeyPackages: postgresql
+         mlsKeyPackages: cassandra
    background-worker:
      config:
        migrateConversations: false
