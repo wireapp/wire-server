@@ -637,6 +637,18 @@ validatePropertiesStorage = \case
   CassandraStorage -> Right ()
   PostgresqlStorage -> Right ()
 
+-- | MLS key packages have no dual-write or data migration, so reject
+-- 'MigrationToPostgresql' at startup instead of silently selecting Postgres.
+validateMlsKeyPackagesStorage :: StorageLocation -> Either String ()
+validateMlsKeyPackagesStorage = \case
+  MigrationToPostgresql ->
+    Left $
+      "postgresMigration.mlsKeyPackages: 'migration-to-postgresql' is not supported "
+        <> "(there is no dual-write or data migration for MLS key packages). Use 'cassandra' or "
+        <> "'postgresql'; existing Cassandra key packages are not copied."
+  CassandraStorage -> Right ()
+  PostgresqlStorage -> Right ()
+
 newtype ImplicitNoFederationRestriction = ImplicitNoFederationRestriction
   {federationDomainConfig :: FederationDomainConfig}
   deriving (Show, Eq, Generic)
