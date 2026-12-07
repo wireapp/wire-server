@@ -33,7 +33,6 @@ import Data.Json.Util
 import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Data.Time
-import Data.UUID (UUID)
 import Imports
 import Polysemy
 import Polysemy.Embed
@@ -405,7 +404,7 @@ insertMLSPublicKeys =
   "INSERT INTO mls_public_keys (user, client, sig_scheme, key) \
   \VALUES (?, ?, ?, ?) IF NOT EXISTS"
 
-selectMLSKeySnapshot :: PrepQuery R (Text, UserId, ClientId) (Maybe UUID, SignatureSchemeTag, Blob)
+selectMLSKeySnapshot :: PrepQuery R (Text, UserId, ClientId) (Maybe MLSKeyRevision, SignatureSchemeTag, Blob)
 selectMLSKeySnapshot =
   "SELECT mls_revisions[?], sig_scheme, key FROM mls_public_keys WHERE user = ? AND client = ?"
 

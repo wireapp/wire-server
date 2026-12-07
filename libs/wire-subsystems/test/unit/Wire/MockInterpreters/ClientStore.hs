@@ -33,7 +33,7 @@ import Wire.ClientStore
 data StoredClient = StoredClient
   { client :: Client,
     prekeys :: [UncheckedPrekeyBundle],
-    mlsRevision :: Maybe UUID.UUID
+    mlsRevision :: Maybe MLSKeyRevision
   }
 
 newtype ClientStoreState = ClientStoreState
@@ -173,10 +173,10 @@ handleClientStore = \case
       then do
         when (new /= expected) $
           modifyStoredClient uid cid \stored ->
-            let (_, previous) = maybe (0, 0) UUID.toWords64 stored.mlsRevision
+            let (_, previous) = maybe (0, 0) (UUID.toWords64 . toUUID) stored.mlsRevision
              in stored
                   { client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys},
-                    mlsRevision = Just (UUID.fromWords64 0 (previous + 1))
+                    mlsRevision = Just (Id (UUID.fromWords64 0 (previous + 1)))
                   }
         pure (Right ())
       else pure (Left current)

@@ -563,7 +563,7 @@ keyRotationSpec = describe "MLS key rotation" do
     let ref = keyPackageRef fixture.staleKeyPackage
         candidate = (ref, fixture.staleKeyPackage)
         testResult = runWithRotationClient fixture \uid cid -> do
-          let current = Just (UUID.fromWords 0 0 0 1)
+          let current = Just (Id (UUID.fromWords 0 0 0 1))
           insertKeyPackages current uid cid [(ref, rotationSuite, fixture.staleKeyPackage)]
           claimed <- claimKeyPackage Nothing uid cid rotationSuite [candidate]
           deleteAllKeyPackages Nothing uid cid [rotationSuite]

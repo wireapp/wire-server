@@ -215,7 +215,7 @@ replaceMLSPublicKeyImpl ::
   ByteString ->
   Sem r (Either (Maybe ByteString) ())
 replaceMLSPublicKeyImpl uid cid scheme expected new = do
-  revision <- embed nextRandom
+  revision <- Id <$> embed nextRandom
   runTransactionWithRetry ReadCommitted Write $ do
     mClient <- Transaction.statement (uid, cid) lockMLSClientStatement
     case mClient of
@@ -542,7 +542,7 @@ lockMLSClientStatement =
                     FOR UPDATE
                    |]
 
-updateMLSKeyRevisionStatement :: Hasql.Statement (UserId, ClientId, UUID.UUID) ()
+updateMLSKeyRevisionStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision) ()
 updateMLSKeyRevisionStatement =
   lmapPG
     [resultlessStatement|UPDATE clients
@@ -550,7 +550,7 @@ updateMLSKeyRevisionStatement =
                          WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
                         |]
 
-selectMLSKeySnapshotStatement :: Hasql.Statement (UserId, ClientId) (Vector (Maybe UUID.UUID, SignatureSchemeTag, ByteString))
+selectMLSKeySnapshotStatement :: Hasql.Statement (UserId, ClientId) (Vector (Maybe MLSKeyRevision, SignatureSchemeTag, ByteString))
 selectMLSKeySnapshotStatement =
   dimapPG
     [vectorStatement|SELECT c.mls_key_revision :: uuid?, k.sig_scheme :: text, k.key :: bytea
