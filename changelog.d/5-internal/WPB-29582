@@ -1,1 +1,1 @@
-Migration of mls key packages from cassandra to postgres (with postgres, claiming a key package is atomic across brig instances)
+To use PostgreSQL for MLS key packages, set `postgresMigration.mlsKeyPackages` to `postgresql` (or `migration-to-postgresql`). Existing Cassandra key packages are not copied; clients must upload them again after cutover. PostgreSQL claims consume packages atomically across Brig instances.
