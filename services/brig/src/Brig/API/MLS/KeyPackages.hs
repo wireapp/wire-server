@@ -272,5 +272,8 @@ replaceKeyPackagesV7 ::
 replaceKeyPackagesV7 lusr c (fmap toList -> mSuites) upload = do
   assertMLSEnabled
   suites <- validateCipherSuites mSuites upload
-  lift $ liftSem (Mls.deleteAllMlsKeyPackages (tUnqualified lusr) c (toList suites))
-  uploadKeyPackages lusr c upload
+  let identity = mkClientIdentity (tUntagged lusr) c
+  packages <- validateUploadedKeyPackages identity upload.keyPackages
+  lift $ liftSem $ do
+    Mls.deleteAllMlsKeyPackages (tUnqualified lusr) c (toList suites)
+    Mls.insertMlsKeyPackages (tUnqualified lusr) c packages

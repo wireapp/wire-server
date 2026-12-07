@@ -18,6 +18,7 @@
 module Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreToCassandra) where
 
 import Cassandra as C hiding (Client)
+import Cassandra.Settings as C (SerialConsistency (LocalSerialConsistency), fromRow, serialConsistency)
 import Control.Error (atMay)
 import Control.Monad.Random (randomRIO)
 import Data.Id
@@ -70,15 +71,22 @@ deleteKeyPackages u c s rs = retry x5 $ write deleteQuery (params LocalQuorum (u
 deleteAllKeyPackages :: (MonadClient m, MonadUnliftIO m, Foldable f) => UserId -> ClientId -> f CipherSuiteTag -> m ()
 deleteAllKeyPackages u c ss = pooledForConcurrentlyN_ 16 ss $ \s -> retry x5 $ write deleteAllQuery (params LocalQuorum (u, c, s))
 
--- | Not atomic: Cassandra offers no cheap way to delete-and-return a row, so
--- concurrent claims on different brig instances may return the same key
--- package (callers serialise claims within one instance).
+-- | Claim ownership with a conditional delete. The reference binds the package
+-- data, so a successful delete can return the data from the supplied candidate.
 claimKeyPackage :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> m (Maybe (KeyPackageRef, KeyPackageData))
-claimKeyPackage u c s candidates = do
-  mk <- pick candidates
-  for mk $ \kp@(r, _) -> do
-    retry x5 $ write deleteKeyPackageQuery (params LocalQuorum (u, c, s, r))
-    pure kp
+claimKeyPackage u c s candidates =
+  pick candidates >>= \case
+    Nothing -> pure Nothing
+    Just kp@(r, _) -> do
+      rows <-
+        trans
+          claimKeyPackageQuery
+          (params LocalQuorum (u, c, s, r))
+            { serialConsistency = Just LocalSerialConsistency
+            }
+      pure $ case rows of
+        [row] | C.fromRow 0 row == Right (Just True) -> Just kp
+        _ -> Nothing
   where
     pick [] = pure Nothing
     pick xs = do
@@ -100,5 +108,5 @@ deleteQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND ci
 deleteAllQuery :: PrepQuery W (UserId, ClientId, CipherSuiteTag) ()
 deleteAllQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND cipher_suite = ?"
 
-deleteKeyPackageQuery :: PrepQuery W (UserId, ClientId, CipherSuiteTag, KeyPackageRef) ()
-deleteKeyPackageQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND cipher_suite = ? AND ref = ?"
+claimKeyPackageQuery :: PrepQuery W (UserId, ClientId, CipherSuiteTag, KeyPackageRef) Row
+claimKeyPackageQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND cipher_suite = ? AND ref = ? IF EXISTS"

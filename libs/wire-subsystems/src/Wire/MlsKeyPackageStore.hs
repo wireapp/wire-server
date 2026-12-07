@@ -33,9 +33,8 @@ data MlsKeyPackageStore m a where
   DeleteKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
   DeleteAllKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
   -- | Remove and return one of the previously read, validated candidates.
-  -- PostgreSQL claims from the supplied refs atomically and returns 'Nothing'
-  -- if no candidate can be claimed. Cassandra uses the supplied package data
-  -- and deletes the chosen ref without reading the partition again.
+  -- Return a package only if it was consumed by this claim. PostgreSQL tries
+  -- all supplied refs, while Cassandra attempts a conditional delete of one.
   ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
 
 makeSem ''MlsKeyPackageStore

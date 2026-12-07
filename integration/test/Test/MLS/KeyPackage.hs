@@ -421,6 +421,20 @@ testReplaceKeyPackages = do
     testErrorCases [suite] (altSuiteKeyPackages <> suiteKeyPackages)
     testErrorCases [suite] []
 
+testRejectingReplacementPreservesKeyPackages :: (HasCallStack) => App ()
+testRejectingReplacementPreservesKeyPackages = do
+  alice <- randomUser OwnDomain def
+  [alice1, alice2] <- replicateM 2 (createMLSClient def alice)
+  ref <- uploadNewKeyPackage def alice1
+  (otherPackage, _) <- generateKeyPackage alice2 def
+
+  bindResponse (replaceKeyPackages alice1 [def] [otherPackage]) $ \resp -> do
+    resp.status `shouldMatchInt` 400
+    resp.json %. "label" `shouldMatch` "mls-protocol-error"
+
+  claim <- claimKeyPackages def alice2 alice >>= getJSON 200
+  claim %. "key_packages.0.key_package_ref" `shouldMatch` ref
+
 testReplaceKeyPackagesV7 :: (HasCallStack) => App ()
 testReplaceKeyPackagesV7 = do
   let suite = def

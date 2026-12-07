@@ -89,7 +89,7 @@ claimMlsKeyPackage maxLifetime lock u c s =
     claim :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Sem r (Maybe (KeyPackageRef, KeyPackageData))
     claim = claimWithRetries (3 :: Int)
 
-    -- PostgreSQL can skip candidates taken or locked by concurrent claims.
+    -- Candidates taken by concurrent claims can no longer be returned.
     -- Refresh the candidate list if none could be claimed.
     claimWithRetries :: (Member Store.MlsKeyPackageStore r, Member (Embed IO) r) => Int -> Sem r (Maybe (KeyPackageRef, KeyPackageData))
     claimWithRetries retries = do
