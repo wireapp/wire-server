@@ -14,6 +14,8 @@ settings:
         lockStatus: unlocked
 ```
 
+The default remains `unlocked`, existing configurations are not affected.
+
 Teams without their own lock status inherit the lock from these defaults. 
 Teams that already have their own lock status
 keep it; lock them with the internal `PATCH /i/teams/{tid}/features/{feature}`
