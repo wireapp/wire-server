@@ -139,10 +139,10 @@ data Opts = Opts
     _cassandra :: !CassandraOpts,
     _redis :: !RedisEndpoint,
     _redisAdditionalWrite :: !(Maybe RedisEndpoint),
-    _postgresql :: !(Map Text Text),
+    _postgresql :: !(Maybe (Map Text Text)),
     _postgresqlPassword :: !(Maybe FilePathSecrets),
-    _postgresqlPool :: !PoolConfig,
-    _postgresMigration :: !PostgresMigrationOpts,
+    _postgresqlPool :: !(Maybe PoolConfig),
+    _postgresMigration :: !(Maybe PostgresMigrationOpts),
     _aws :: !AWSOpts,
     _rabbitmq :: !AmqpEndpoint,
     _discoUrl :: !(Maybe Text),
@@ -161,6 +161,14 @@ data Opts = Opts
 deriveFromJSON toOptionFieldName ''Opts
 
 makeLenses ''Opts
+
+-- | PostgreSQL is optional: 'Nothing' when 'postgresql' is not configured.
+-- 'postgresqlPool' is required whenever 'postgresql' is set.
+postgresSettings :: Opts -> Either String (Maybe (Map Text Text, PoolConfig))
+postgresSettings o = case (o ^. postgresql, o ^. postgresqlPool) of
+  (Nothing, _) -> Right Nothing
+  (Just _, Nothing) -> Left "Invalid configuration: postgresqlPool is required when postgresql is set"
+  (Just pgConfig, Just poolConfig) -> Right (Just (pgConfig, poolConfig))
 
 defSqsThrottleMillis :: Int
 defSqsThrottleMillis = 500

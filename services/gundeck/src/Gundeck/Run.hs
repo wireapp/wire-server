@@ -90,7 +90,7 @@ run opts = withTracer \tracer -> do
   (rThreads, env) <- createEnv opts
   let logger = env ^. applog
 
-  runAllMigrations env._hasqlPool.rawPool env._applog
+  for_ env._hasqlPool \pool -> runAllMigrations pool.rawPool env._applog
 
   runDirect env setUpRabbitMqExchangesAndQueues
 
