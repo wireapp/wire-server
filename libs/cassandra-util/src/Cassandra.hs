@@ -56,6 +56,7 @@ import Cassandra.CQL as C
 -- pull in our extended wrapper of Database.CQL.IO.
 import Cassandra.Exec as C
   ( BatchM,
+    BatchQuery (..),
     Client,
     ClientState,
     GeneralPaginationState (..),
@@ -90,6 +91,7 @@ import Cassandra.Exec as C
     setType,
     shutdown,
     trans,
+    transBatch,
     write,
     x1,
     x5,

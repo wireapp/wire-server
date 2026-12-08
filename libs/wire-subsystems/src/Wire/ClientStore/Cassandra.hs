@@ -46,7 +46,7 @@ import Wire.API.User.Auth
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
-import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..), MLSKeySnapshot (..), toMLSKeySnapshot)
+import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..), MLSKeySnapshot (..), canPublishMLSKeyRevision, toMLSKeySnapshot)
 import Wire.ClientStore.DynamoDB
 import Wire.Sem.Logger qualified as Log
 import Wire.Sem.Metrics (Metrics)
@@ -88,6 +88,7 @@ interpretClientStoreCassandra env =
       AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
       LookupMLSKeySnapshot uid cid -> runCasClient $ lookupMLSKeySnapshotImpl uid cid
+      PublishMLSKeyRevision uid cid expected fresh changes -> runCasClient $ publishMLSKeyRevisionImpl uid cid expected fresh changes
       ReplaceMLSPublicKey uid cid scheme expected new -> runCasClient $ replaceMLSPublicKeyImpl uid cid scheme expected new
 
 runCasClient :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => C.Client a -> Sem r a
@@ -338,6 +339,38 @@ replaceMLSPublicKeyImpl u c ss expected new
         _ -> Left <$> currentKey
   where
     currentKey = Map.lookup ss . (.keys) <$> lookupMLSKeySnapshotImpl u c
+
+publishMLSKeyRevisionImpl ::
+  (MonadClient m) =>
+  UserId ->
+  ClientId ->
+  Maybe MLSKeyRevision ->
+  MLSKeyRevision ->
+  Map SignatureSchemeTag (ByteString, ByteString) ->
+  m Bool
+publishMLSKeyRevisionImpl u c expected fresh changes
+  | not (canPublishMLSKeyRevision expected fresh changes) = pure False
+  | otherwise = do
+      rows <- transBatch LocalQuorum LocalSerialConsistency (revisionChange : keyChanges)
+      case rows of
+        row : _ | Right (Just applied) <- C.fromRow 0 row -> pure applied
+        _ -> liftIO $ fail "Missing applied status for MLS key revision publication"
+  where
+    client = clientToText c
+    blob = Blob . LBS.fromStrict
+    revisionChange = BatchQuery publishMLSKeyRevisionQuery (client, fresh, u, client, expected)
+    keyChanges =
+      [ BatchQuery publishMLSPublicKeyQuery (blob new, u, c, scheme, blob old)
+      | (scheme, (old, new)) <- Map.toList changes
+      ]
+
+publishMLSKeyRevisionQuery :: QueryString W (Text, MLSKeyRevision, UserId, Text, Maybe MLSKeyRevision) Row
+publishMLSKeyRevisionQuery =
+  "UPDATE mls_public_keys SET mls_revisions[?] = ? WHERE user = ? IF mls_revisions[?] = ?"
+
+publishMLSPublicKeyQuery :: QueryString W (Blob, UserId, ClientId, SignatureSchemeTag, Blob) Row
+publishMLSPublicKeyQuery =
+  "UPDATE mls_public_keys SET key = ? WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?"
 
 -------------------------------------------------------------------------------
 -- Queries

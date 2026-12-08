@@ -164,6 +164,19 @@ handleClientStore = \case
         . Map.lookup cid
         . Map.findWithDefault mempty uid
         . (.byUser)
+  PublishMLSKeyRevision uid cid expected fresh changes -> do
+    snapshot <- handleClientStore (LookupMLSKeySnapshot uid cid)
+    if canPublishMLSKeyRevision expected fresh changes
+      && snapshot.revision == expected
+      && Map.isSubmapOf (Map.map fst changes) snapshot.keys
+      then do
+        modifyStoredClient uid cid \stored ->
+          stored
+            { client = stored.client {clientMLSPublicKeys = Map.union (Map.map snd changes) snapshot.keys},
+              mlsRevision = Just fresh
+            }
+        pure True
+      else pure False
   ReplaceMLSPublicKey uid cid scheme expected new -> do
     current <-
       gets $

@@ -93,6 +93,8 @@ interpretClientStoreToPostgres = interpret $ \case
     fmap LBS.fromStrict <$> runStatement (uid, cid, scheme) selectMLSPublicKeyStatement
   LookupMLSKeySnapshot uid cid ->
     toMLSKeySnapshot . V.toList <$> runStatement (uid, cid) selectMLSKeySnapshotStatement
+  PublishMLSKeyRevision uid cid expected fresh changes ->
+    publishMLSKeyRevisionImpl uid cid expected fresh changes
   ReplaceMLSPublicKey uid cid scheme expected new ->
     replaceMLSPublicKeyImpl uid cid scheme expected new
 
@@ -230,6 +232,30 @@ replaceMLSPublicKeyImpl uid cid scheme expected new = do
                   Transaction.statement (uid, cid, revision) updateMLSKeyRevisionStatement
                 pure (Right ())
           _ -> pure (Left mKey)
+
+publishMLSKeyRevisionImpl ::
+  (PGConstraints r) =>
+  UserId ->
+  ClientId ->
+  Maybe MLSKeyRevision ->
+  MLSKeyRevision ->
+  Map SignatureSchemeTag (ByteString, ByteString) ->
+  Sem r Bool
+publishMLSKeyRevisionImpl uid cid expected fresh changes
+  | not (canPublishMLSKeyRevision expected fresh changes) = pure False
+  | otherwise = runTransaction ReadCommitted Write $ do
+      locked <- Transaction.statement (uid, cid) lockMLSClientStatement
+      case locked of
+        Nothing -> pure False
+        Just _ -> do
+          snapshot <- toMLSKeySnapshot . V.toList <$> Transaction.statement (uid, cid) selectMLSKeySnapshotStatement
+          if snapshot.revision == expected && Map.isSubmapOf (Map.map fst changes) snapshot.keys
+            then do
+              for_ (Map.toList changes) $ \(scheme, (_, new)) ->
+                Transaction.statement (uid, cid, scheme, new) updateMLSPublicKeyStatement
+              Transaction.statement (uid, cid, fresh) updateMLSKeyRevisionStatement
+              pure True
+            else pure False
 
 --------------------------------------------------------------------------------
 -- Lookups
