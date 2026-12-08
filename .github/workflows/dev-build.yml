@@ -147,7 +147,7 @@ jobs:
         run: ../ci/.github/scripts/declare-dev-build.sh
 
       - name: Pin the OCI charts in wire-builds dev
-        if: ${{ !cancelled() && steps.publish_oci.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.publish_oci.outcome == 'success' && steps.inputs.outputs.source-ref == 'develop' }}
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
           CHARTS: ${{ steps.inputs.outputs.oci-charts }}
