@@ -78,7 +78,8 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     oauthAuthCode :: StorageLocation,
     properties :: StorageLocation,
     teamStore :: StorageLocation,
-    notifications :: StorageLocation
+    notifications :: StorageLocation,
+    verificationCodes :: StorageLocation
   }
   deriving (Show)
 
@@ -101,3 +102,4 @@ instance FromJSON PostgresMigrationOpts where
       <*> o .: "properties"
       <*> o .: "teamStore"
       <*> o .: "notifications"
+      <*> o .: "verificationCodes"
