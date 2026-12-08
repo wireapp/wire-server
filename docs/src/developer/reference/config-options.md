@@ -2441,6 +2441,7 @@ galley:
       oauthAuthCode: postgresql
       properties: postgresql
       notifications: postgresql
+      activationKeys: postgresql
 background-worker:
   config:
     migrateConversations: false
