@@ -250,7 +250,18 @@ defAllFeatures =
                 ]
           ],
       "meetings" .= enabled,
-      "meetingsPremium" .= enabledLocked,
+      "meetingsPremium"
+        .= object
+          [ "lockStatus" .= "locked",
+            "status" .= "disabled",
+            "ttl" .= "unlimited",
+            "config"
+              .= object
+                [ "invitation_links" .= False,
+                  "emails_sending" .= False,
+                  "calendars_integration" .= False
+                ]
+          ],
       "backgroundEffects" .= enabledLocked,
       "mfa-totp"
         .= object

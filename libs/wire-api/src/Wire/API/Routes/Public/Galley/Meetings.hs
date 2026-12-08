@@ -34,7 +34,7 @@ import Wire.API.Routes.Version
 -- | Pairing requirements shared by the seven V19 meeting mutation routes.
 type CalendarPairingDocs =
   Description
-    "Externally-managed meetings (externally_managed_by (e.g. google_calendar or outlook)) must be created and mutated by the calendar integration: an OAuth bearer caller whose OAuth client is listed in the deployment's calendar OAuth clients (galley setting settings.meetings.calendarOAuthClients). The calendar integration may only create and mutate externally-managed meetings. Violations of the externally_managed_by/caller/calendar-field pairing return 400 invalid-op; mutating an externally-managed meeting with a Z-Connection returns 403 externally-managed-by-calendar. Creating an externally-managed meeting returns 403 id-feature-error when the deployment's license does not cover calendar integration."
+    "Externally-managed meetings (externally_managed_by (e.g. google_calendar or outlook)) must be created and mutated by the calendar integration: an OAuth bearer caller whose OAuth client is listed in the deployment's calendar OAuth clients (galley setting settings.meetings.calendarOAuthClients). The calendar integration may only create and mutate externally-managed meetings. Violations of the externally_managed_by/caller/calendar-field pairing return 400 invalid-op; mutating an externally-managed meeting with a Z-Connection returns 403 externally-managed-by-calendar. Creating an externally-managed meeting returns 403 id-feature-error when the creator's team does not have the meetingsPremium calendars_integration capability enabled (or for personal/non-team users)."
 
 type MeetingsAPI =
   Named
@@ -350,7 +350,7 @@ type MeetingsAPI =
            "code-check-meeting-link"
            ( Summary "Check the meeting behind a join link"
                :> Description
-                    "Unauthenticated: no cookie or token needed. Returns the metadata (title, time, recurrence) of the meeting a join link resolves to. Unlike `GET /meetings/{domain}/{id}` no creator or conversation membership is required. Returns 404 meeting-not-found for unknown code keys, stale code values (e.g. after a link refresh), expired meetings, meetings of a team with the meetings feature disabled, or keys addressing a conversation code; 403 invalid-meeting-password when the link is password-protected and the `password` query param is missing or wrong. Returns 403 id-feature-error when the deployment's license does not cover invitation links."
+                    "Unauthenticated: no cookie or token needed. Returns the metadata (title, time, recurrence) of the meeting a join link resolves to. Unlike `GET /meetings/{domain}/{id}` no creator or conversation membership is required. Returns 404 meeting-not-found for unknown code keys, stale code values (e.g. after a link refresh), expired meetings, meetings of a team with the meetings feature disabled, or keys addressing a conversation code; 403 id-feature-error when the meeting's owning team does not have the meetingsPremium invitation_links capability enabled (or for personal/non-team meetings); 403 invalid-meeting-password when the link is password-protected and the `password` query param is missing or wrong."
                :> From 'V19
                :> CanThrow 'MeetingNotFound
                :> CanThrow 'InvalidMeetingPassword
@@ -371,7 +371,7 @@ type MeetingsAPI =
            "join-meeting"
            ( Summary "Join a meeting through its join link"
                :> Description
-                    "Authenticated. Resolves the join link and adds the user to the meeting's underlying conversation (as with `POST /conversations/join` via the link's code access), returning the meeting with its conversation view. Re-joining is an idempotent no-op. A password-protected link requires the matching `password` query param (403 invalid-meeting-password otherwise); a stale (pre-refresh) code value, or a meeting of a team with the meetings feature disabled, yields 404 meeting-not-found. Returns 403 id-feature-error when the deployment's license does not cover invitation links."
+                    "Authenticated. Resolves the join link and adds the user to the meeting's underlying conversation (as with `POST /conversations/join` via the link's code access), returning the meeting with its conversation view. Re-joining is an idempotent no-op. Unknown code keys, stale (pre-refresh) code values, expired meetings, or meetings of a team with the meetings feature disabled yield 404 meeting-not-found. Returns 403 id-feature-error when the meeting's owning team does not have the meetingsPremium invitation_links capability enabled (or for personal/non-team meetings). A password-protected link requires the matching `password` query param (403 invalid-meeting-password otherwise)."
                :> From 'V19
                :> ZLocalUser
                :> ZConn

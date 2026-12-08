@@ -373,7 +373,7 @@ type SternAPI =
     :<|> Named "get-route-meetings-config" (MkFeatureGetRoute MeetingsConfig)
     :<|> Named "put-route-meetings-config" (MkFeatureStatusPutRoute MeetingsConfig)
     :<|> Named "get-route-meetings-premium-config" (MkFeatureGetRoute MeetingsPremiumConfig)
-    :<|> Named "put-route-meetings-premium-config" (MkFeatureStatusPutRoute MeetingsPremiumConfig)
+    :<|> Named "put-route-meetings-premium-config" (MkFeaturePutRoute MeetingsPremiumConfig)
     :<|> Named "get-route-background-effects-config" (MkFeatureGetRoute BackgroundEffectsConfig)
     :<|> Named "put-route-background-effects-config" (MkFeatureStatusPutRoute BackgroundEffectsConfig)
     :<|> Named "get-route-totp-config" (MkFeatureGetRoute TotpConfig)

@@ -376,6 +376,14 @@ galley:
           defaults:
             status: disabled
             lockStatus: locked
+        meetingsPremium:
+          defaults:
+            status: disabled
+            lockStatus: locked
+            config:
+              invitation_links: false
+              emails_sending: false
+              calendars_integration: false
     aws:
       region: "eu-west-1"
     proxy: {}

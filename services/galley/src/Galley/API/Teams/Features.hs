@@ -68,12 +68,12 @@ import Wire.ConversationSubsystem
 import Wire.ExternalAccess (ExternalAccess)
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getDbFeatureRawInternal, getFeatureForTeam)
 import Wire.FeaturesConfigSubsystem.Types
-import Wire.FeaturesConfigSubsystem.Utils (resolveServerFeature)
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.FederationSubsystem (FederationSubsystem)
 import Wire.FireAndForget
 import Wire.JobSubsystem (JobSubsystem, cancelAdminlessJobsForTeam, scheduleAdminlessSetupJob)
 import Wire.LegalHoldStore (LegalHoldStore)
+import Wire.Licensing.Effect (Licensing, getLicense)
 import Wire.NotificationSubsystem
 import Wire.Options.Galley
 import Wire.ProposalStore (ProposalStore)
@@ -110,23 +110,14 @@ patchFeatureInternal ::
 patchFeatureInternal tid patch = do
   TeamSubsystem.assertTeamExists tid
   dbFeature <- getDbFeatureRawInternal tid
-  defFeature :: LockableFeature cfg <- resolveServerFeature
+  defFeature :: LockableFeature cfg <- getFeatureForServer
   let dbFeatureWithDefaults = dbFeature.applyDbFeature defFeature
-  let patchedFeature = applyPatch dbFeatureWithDefaults
-  prepareFeature tid patchedFeature
-  patchDbFeature tid patch
+  patchToPersist <- preparePatch tid dbFeatureWithDefaults patch
+  patchDbFeature tid patchToPersist
   (returnedFeature :: LockableFeature cfg) <- getFeatureForTeam tid
   afterFeatureSet @cfg Nothing tid dbFeatureWithDefaults returnedFeature
   pushFeatureEvent @cfg tid (mkUpdateEvent tid returnedFeature)
   pure returnedFeature
-  where
-    applyPatch :: LockableFeature cfg -> LockableFeature cfg
-    applyPatch current =
-      current
-        { status = fromMaybe current.status patch.status,
-          lockStatus = fromMaybe current.lockStatus patch.lockStatus,
-          config = fromMaybe current.config patch.config
-        }
 
 setFeature ::
   forall cfg r.
@@ -297,6 +288,30 @@ class (GetFeatureConfig cfg) => SetFeatureConfig cfg where
     Sem r ()
   default prepareFeature :: TeamId -> LockableFeature cfg -> Sem r ()
   prepareFeature _tid _feat = pure ()
+
+  -- | Validates a patch against the pre-existing state and returns the patch
+  -- to persist; the default is the given patch, unchanged.
+  preparePatch ::
+    (SetFeatureForTeamConstraints cfg r) =>
+    TeamId ->
+    LockableFeature cfg ->
+    LockableFeaturePatch cfg ->
+    Sem r (LockableFeaturePatch cfg)
+  default preparePatch ::
+    (SetFeatureForTeamConstraints cfg r) =>
+    TeamId ->
+    LockableFeature cfg ->
+    LockableFeaturePatch cfg ->
+    Sem r (LockableFeaturePatch cfg)
+  preparePatch tid baseFeature patch =
+    patch
+      <$ prepareFeature
+        tid
+        LockableFeature
+          { status = fromMaybe baseFeature.status patch.status,
+            lockStatus = fromMaybe baseFeature.lockStatus patch.lockStatus,
+            config = fromMaybe baseFeature.config patch.config
+          }
 
   afterFeatureSet ::
     (SetFeatureForTeamConstraints cfg r) =>
@@ -551,7 +566,31 @@ instance SetFeatureConfig StealthUsersConfig
 
 instance SetFeatureConfig MeetingsConfig
 
-instance SetFeatureConfig MeetingsPremiumConfig
+instance SetFeatureConfig MeetingsPremiumConfig where
+  type
+    SetFeatureForTeamConstraints MeetingsPremiumConfig r =
+      ( Member Licensing r,
+        Member (Error TeamFeatureError) r
+      )
+
+  prepareFeature _tid feat = do
+    lic <- getLicense
+    when (meetingsPremiumExceedsLicense lic feat) $
+      throw MeetingsPremiumNotLicensed
+
+  preparePatch _tid baseFeature patch = do
+    lic <- getLicense
+    let effectiveFeature = applyMeetingsPremiumPatchForValidation lic baseFeature patch
+    when (meetingsPremiumExceedsLicense lic effectiveFeature) $
+      throw MeetingsPremiumNotLicensed
+    -- Persist the license-clamped state, so stale pre-downgrade DB values
+    -- cannot silently re-activate on a later license upgrade.
+    pure
+      LockableFeaturePatch
+        { status = Just effectiveFeature.status,
+          lockStatus = patch.lockStatus,
+          config = Just effectiveFeature.config
+        }
 
 instance SetFeatureConfig BackgroundEffectsConfig
 

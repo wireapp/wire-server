@@ -27,7 +27,7 @@ import Control.Monad.Catch
 import Control.Retry
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
-import Data.Domain (Domain)
+import Data.Domain (Domain, domainText)
 import Data.Id
 import Data.Misc
 import Data.Qualified
@@ -96,6 +96,9 @@ import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.LegalHoldStore.Cassandra (interpretLegalHoldStoreToCassandra)
 import Wire.LegalHoldStore.Env (LegalHoldEnv (..))
 import Wire.LegalHoldStore.Postgres (interpretLegalHoldStoreWithPostgresTeamMembers)
+import Wire.Licensing.Effect (Licensing)
+import Wire.Licensing.Interpreter (runLicense)
+import Wire.Licensing.License qualified as Licensing
 import Wire.MeetingNotifier (MeetingNotifier)
 import Wire.MeetingNotifier.NoOpInterpreter (discardMeetingNotifier)
 import Wire.MigrationLock (MigrationLockError)
@@ -198,6 +201,7 @@ type BackgroundWorkerEffects =
      TeamCollaboratorsSubsystem,
      Input AllTeamFeatures,
      FeaturesConfigSubsystem,
+     Licensing,
      FederationSubsystem,
      TeamSubsystem,
      FederationAPIAccess FederatorClient,
@@ -366,6 +370,7 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
           p <- inputs @ConversationSubsystemConfig (.federationProtocols)
           runFederationSubsystem p m
       )
+    . runLicense (Licensing.Domain (domainText env.federationDomain)) env.license
     . runFeaturesConfigSubsystem
     . runInputSem getAllTeamFeaturesForServer
     . interpretTeamCollaboratorsSubsystem
