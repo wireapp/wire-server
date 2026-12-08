@@ -36,7 +36,6 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time
 import Data.UUID qualified as UUID
-import Data.UUID.V4 (nextRandom)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Hasql.Pool.Extended qualified as HasqlPoolExt
@@ -216,20 +215,19 @@ replaceMLSPublicKeyImpl ::
   ByteString ->
   ByteString ->
   Sem r (Either (Maybe ByteString) ())
-replaceMLSPublicKeyImpl uid cid scheme expected new = do
-  revision <- Id <$> embed nextRandom
+replaceMLSPublicKeyImpl uid cid scheme expected new =
   runTransactionWithRetry ReadCommitted Write $ do
     mClient <- Transaction.statement (uid, cid) lockMLSClientStatement
     case mClient of
       Nothing -> pure (Left Nothing)
       Just _ -> do
         mKey <- Transaction.statement (uid, cid, scheme) selectMLSPublicKeyForUpdateStatement
+        snapshot <- toMLSKeySnapshot . V.toList <$> Transaction.statement (uid, cid) selectMLSKeySnapshotStatement
         case mKey of
           Just current
-            | current == expected -> do
-                when (current /= new) $ do
+            | current == expected && isNothing snapshot.revision -> do
+                when (current /= new) $
                   Transaction.statement (uid, cid, scheme, new) updateMLSPublicKeyStatement
-                  Transaction.statement (uid, cid, revision) updateMLSKeyRevisionStatement
                 pure (Right ())
           _ -> pure (Left mKey)
 

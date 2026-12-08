@@ -330,7 +330,7 @@ replaceMLSPublicKeyImpl u c ss expected new
           replaceMLSPublicKeyQuery
           ( params
               LocalQuorum
-              (Blob (LBS.fromStrict new), u, c, ss, Blob (LBS.fromStrict expected), clientToText c, u)
+              (Blob (LBS.fromStrict new), u, c, ss, Blob (LBS.fromStrict expected), clientToText c, u, clientToText c)
           )
             { serialConsistency = Just LocalSerialConsistency
             }
@@ -443,11 +443,11 @@ selectMLSKeySnapshot =
 
 -- | The key row and the static revision map belong to the same user partition.
 -- Use a prepared CQL batch with 'trans' to read the conditional result rows.
-replaceMLSPublicKeyQuery :: PrepQuery W (Blob, UserId, ClientId, SignatureSchemeTag, Blob, Text, UserId) Row
+replaceMLSPublicKeyQuery :: PrepQuery W (Blob, UserId, ClientId, SignatureSchemeTag, Blob, Text, UserId, Text) Row
 replaceMLSPublicKeyQuery =
   "BEGIN BATCH \
   \UPDATE mls_public_keys SET key = ? WHERE user = ? AND client = ? AND sig_scheme = ? IF key = ?; \
-  \UPDATE mls_public_keys SET mls_revisions[?] = uuid() WHERE user = ?; \
+  \UPDATE mls_public_keys SET mls_revisions[?] = null WHERE user = ? IF mls_revisions[?] = null; \
   \APPLY BATCH"
 
 -------------------------------------------------------------------------------

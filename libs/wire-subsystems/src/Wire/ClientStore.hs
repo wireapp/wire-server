@@ -82,9 +82,8 @@ data ClientStore m a where
     -- | Expected and replacement keys, indexed by signature scheme.
     Map SignatureSchemeTag (ByteString, ByteString) ->
     ClientStore m Bool
-  -- | Replace the expected MLS public key and advance the client's revision
-  -- atomically if the key changes. Otherwise, return the registered key on
-  -- a mismatch or succeed without advancing the revision for an identical key.
+  -- | Replace an expected MLS public key on the legacy path. A client
+  -- that has published a package revision must use 'PublishMLSKeyRevision'.
   ReplaceMLSPublicKey ::
     UserId ->
     ClientId ->

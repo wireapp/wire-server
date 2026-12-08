@@ -21,7 +21,6 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
-import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.State
@@ -182,15 +181,11 @@ handleClientStore = \case
       gets $
         (Map.lookup scheme . (.client.clientMLSPublicKeys))
           <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
-    if current == Just expected
+    snapshot <- handleClientStore (LookupMLSKeySnapshot uid cid)
+    if current == Just expected && isNothing snapshot.revision
       then do
-        when (new /= expected) $
-          modifyStoredClient uid cid \stored ->
-            let (_, previous) = maybe (0, 0) (UUID.toWords64 . toUUID) stored.mlsRevision
-             in stored
-                  { client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys},
-                    mlsRevision = Just (Id (UUID.fromWords64 0 (previous + 1)))
-                  }
+        modifyStoredClient uid cid \stored ->
+          stored {client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys}}
         pure (Right ())
       else pure (Left current)
 

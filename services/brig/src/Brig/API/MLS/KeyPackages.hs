@@ -43,7 +43,7 @@ import Data.LegalHold
 import Data.Qualified
 import Data.Set qualified as Set
 import Imports
-import Polysemy (Member)
+import Polysemy (Member, Members)
 import Wire.API.Federation.API
 import Wire.API.Federation.API.Brig
 import Wire.API.MLS.CipherSuite
@@ -68,8 +68,7 @@ uploadKeyPackages :: (Member ClientStore r, Member MlsKeyPackageSubsystem r) => 
 uploadKeyPackages lusr cid kps = do
   assertMLSEnabled
   let identity = mkClientIdentity (tUntagged lusr) cid
-  kps' <- validateUploadedKeyPackages identity kps.keyPackages
-  lift $ liftSem $ Mls.insertMlsKeyPackages (tUnqualified lusr) cid kps'
+  writeUploadedKeyPackages lusr cid [] identity kps
 
 claimKeyPackages ::
   ( Member GalleyAPIAccess r,
@@ -273,7 +272,19 @@ replaceKeyPackagesV7 lusr c (fmap toList -> mSuites) upload = do
   assertMLSEnabled
   suites <- validateCipherSuites mSuites upload
   let identity = mkClientIdentity (tUntagged lusr) c
-  packages <- validateUploadedKeyPackages identity upload.keyPackages
-  lift $ liftSem $ do
-    Mls.deleteAllMlsKeyPackages (tUnqualified lusr) c (toList suites)
-    Mls.insertMlsKeyPackages (tUnqualified lusr) c packages
+  writeUploadedKeyPackages lusr c (toList suites) identity upload
+
+writeUploadedKeyPackages ::
+  (Members '[ClientStore, MlsKeyPackageSubsystem] r) =>
+  Local UserId ->
+  ClientId ->
+  [CipherSuiteTag] ->
+  ClientIdentity ->
+  KeyPackageUpload ->
+  Handler r ()
+writeUploadedKeyPackages lusr client replaceSuites identity upload = do
+  let user = tUnqualified lusr
+  snapshot <- lift $ liftSem $ ClientStore.lookupMLSKeySnapshot user client
+  packages <- validateUploadedKeyPackages snapshot identity upload.keyPackages
+  written <- lift $ liftSem $ Mls.writeValidatedMlsKeyPackages user client snapshot replaceSuites packages
+  unless written $ mlsProtocolError "The registered key changed concurrently"

@@ -75,6 +75,7 @@ import Wire.EmailSubsystem qualified as Email
 import Wire.Events as Events
 import Wire.FederationAPIAccess
 import Wire.GalleyAPIAccess as GalleyAPIAccess
+import Wire.MlsClientKeyStore (MlsClientKeyStore, publishMLSKeyRotation)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem, validateKeyPackageLifetime)
 import Wire.MlsKeyPackageSubsystem qualified as Mls
 import Wire.NotificationSubsystem
@@ -88,7 +89,8 @@ import Wire.Util
 data ClientSubsystemConfig = ClientSubsystemConfig
   { userMaxPermClients :: Int,
     consumableNotificationsEnabled :: Bool,
-    keyPackageMaximumLifetime :: Maybe NominalDiffTime
+    keyPackageMaximumLifetime :: Maybe NominalDiffTime,
+    publishMlsKeyRevisions :: Bool
   }
 
 runClientSubsystem ::
@@ -106,7 +108,8 @@ runClientSubsystem ::
     Member (Input ClientSubsystemConfig) r,
     Member (Error FederationError) r,
     Member (Concurrency 'Unsafe) r,
-    Member MlsKeyPackageSubsystem r
+    Member MlsKeyPackageSubsystem r,
+    Member MlsClientKeyStore r
   ) =>
   InterpreterFor AuthenticationSubsystem (UserSubsystem ': r) ->
   InterpreterFor UserSubsystem r ->
@@ -429,6 +432,7 @@ updateClient ::
   ( Member NotificationSubsystem r,
     Member ClientStore r,
     Member MlsKeyPackageSubsystem r,
+    Member MlsClientKeyStore r,
     Member Now.Now r,
     Member (Input (Local ())) r,
     Member (Error ClientError) r,
@@ -441,30 +445,38 @@ updateClient ::
 updateClient uid cid req = do
   conf <- input @ClientSubsystemConfig
   client <- ClientStore.lookupClient uid cid >>= maybe (throw ClientNotFound) pure
-  -- validate all key rotations, and apply them before writing anything else,
-  -- so that a rotation lost to a concurrent one leaves the client unchanged
-  rotations <- validateKeyRotations conf.keyPackageMaximumLifetime uid client req
-  traverse_ (rotateMLSKey uid cid) rotations
-  for_ req.updateClientLabel $ ClientStore.updateLabel uid cid . Just
-  for_ req.updateClientCapabilities $ \caps -> do
-    if client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList
-      then do
-        -- first set up the notification queues then save the data is more robust than the other way around
-        let addedCapabilities = caps.fromClientCapabilityList \\ client.clientCapabilities.fromClientCapabilityList
-        when (conf.consumableNotificationsEnabled && ClientSupportsConsumableNotifications `Set.member` addedCapabilities) $ do
-          setupConsumableNotifications uid cid
-        ClientStore.updateCapabilities uid cid . Just $ caps
-      else throw ClientCapabilitiesCannotBeRemoved
   let lk = maybeToList (unpackLastPrekey <$> req.updateClientLastKey)
       prekeys = lk ++ req.updateClientPrekeys
   unless (all checkPrekeyBundle prekeys) $ throw (ClientDataError MalformedPrekeys)
-  ClientStore.updatePrekeys uid cid prekeys
-  -- keys which are already registered are accepted, so that requests can be retried
+  for_ req.updateClientCapabilities $ \caps ->
+    unless (client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList) $
+      throw ClientCapabilitiesCannotBeRemoved
+
+  snapshot <-
+    if Map.null req.updateClientMLSKeyRotations
+      then pure (ClientStore.MLSKeySnapshot Nothing client.clientMLSPublicKeys)
+      else ClientStore.lookupMLSKeySnapshot uid cid
   let newKeys =
         Map.differenceWith
           (\key registered -> key <$ guard (key /= registered))
           (req.updateClientMLSPublicKeys `Map.difference` req.updateClientMLSKeyRotations)
-          client.clientMLSPublicKeys
+          snapshot.keys
+  unless (Map.null (Map.intersection newKeys snapshot.keys)) $
+    throw (ClientDataError MLSPublicKeyDuplicate)
+
+  unless (Map.null req.updateClientMLSKeyRotations) $ do
+    rotations <- validateKeyRotations conf.keyPackageMaximumLifetime uid (client {clientMLSPublicKeys = snapshot.keys}) req
+    if conf.publishMlsKeyRevisions || isJust snapshot.revision
+      then publishRotations uid cid snapshot.revision rotations
+      else traverse_ (rotateMLSKey uid cid) rotations
+
+  for_ req.updateClientLabel $ ClientStore.updateLabel uid cid . Just
+  for_ req.updateClientCapabilities $ \caps -> do
+    let addedCapabilities = caps.fromClientCapabilityList \\ client.clientCapabilities.fromClientCapabilityList
+    when (conf.consumableNotificationsEnabled && ClientSupportsConsumableNotifications `Set.member` addedCapabilities) $
+      setupConsumableNotifications uid cid
+    ClientStore.updateCapabilities uid cid (Just caps)
+  ClientStore.updatePrekeys uid cid prekeys
   mErr <- ClientStore.addMLSPublicKeys uid cid (Map.assocs newKeys)
   case mErr of
     Just DuplicateMLSPublicKey -> throw (ClientDataError MLSPublicKeyDuplicate)
@@ -521,6 +533,26 @@ validateKeyRotations maxLifetime uid client req = do
           cipherSuite,
           keyPackage = KeyPackageData rotation.keyPackage.raw
         }
+
+publishRotations ::
+  (Members '[ClientStore, MlsClientKeyStore, Error ClientError] r) =>
+  UserId ->
+  ClientId ->
+  Maybe MLSKeyRevision ->
+  [ValidatedKeyRotation] ->
+  Sem r ()
+publishRotations uid cid expected rotations = do
+  let changed = filter (\r -> r.registeredKey /= r.newKey) rotations
+      changes = Map.fromList [(r.scheme, (r.registeredKey, r.newKey)) | r <- changed]
+      seeds = [(kpRef r.cipherSuite r.keyPackage, r.cipherSuite, r.keyPackage) | r <- changed]
+  unless (null changed) $
+    publishMLSKeyRotation uid cid expected changes seeds >>= \case
+      Just _ -> pure ()
+      Nothing -> do
+        current <- ClientStore.lookupMLSKeySnapshot uid cid
+        unless (isJust current.revision && Map.isSubmapOf (Map.map snd changes) current.keys) $
+          throw . ClientDataError $
+            MLSKeyRotationError "The registered key changed concurrently"
 
 rotateMLSKey ::
   ( Member ClientStore r,

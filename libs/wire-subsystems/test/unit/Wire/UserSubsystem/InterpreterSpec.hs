@@ -60,7 +60,7 @@ import Wire.API.Federation.API (FederationMonad (..), nameVal)
 import Wire.API.Federation.API.Brig qualified as FedBrig
 import Wire.API.Federation.Component (Component (Brig), componentVal)
 import Wire.API.Federation.Error
-import Wire.API.MLS.CipherSuite (CipherSuiteTag, csSignatureScheme)
+import Wire.API.MLS.CipherSuite (CipherSuiteTag (..), csSignatureScheme)
 import Wire.API.MLS.KeyPackage
   ( KeyPackage (..),
     KeyPackageData (..),
@@ -100,6 +100,7 @@ import Wire.AppSubsystem
 import Wire.Arbitrary (GenericUniform (..), generateExample)
 import Wire.AuthenticationSubsystem.Error
 import Wire.ClientStore (ClientStore)
+import Wire.ClientStore qualified as ClientStore
 import Wire.ClientSubsystem.Error (ClientError)
 import Wire.DomainRegistrationStore qualified as DRS
 import Wire.FederationAPIAccess (FederationAPIAccess (..))
@@ -109,6 +110,7 @@ import Wire.InvitationStore (InsertInvitation, StoredInvitation)
 import Wire.InvitationStore qualified as InvitationStore
 import Wire.MiniBackend
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem)
+import Wire.MlsKeyPackageSubsystem qualified as Mls
 import Wire.MlsKeyPackageSubsystem.Interpreter (interpretMlsKeyPackageSubsystem)
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore (runInMemoryMlsKeyPackageStore)
@@ -1419,6 +1421,25 @@ spec = describe "UserSubsystem.Interpreter" do
                     getLocalAppProfiles callerId targetTeamId
              in result === Left UserSubsystemProfileNotFound
 
+  describe "revisioned MLS package access" do
+    it "rejects a stale replacement and claims only packages in the published revision" do
+      let user = generateExample :: StoredUser
+          client = ClientId 1
+          suite = MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+          backend = mkFakeBackend True [(user, [mlsClient suite])]
+          key = exampleKeyPackage.leafNode.signatureKey
+          (ref, package) = mkKeyPackage suite usableLifetime
+      revision <- randomId
+      result <- runFakeBackend backend do
+        initialSnapshot <- ClientStore.lookupMLSKeySnapshot user.id client
+        published <-
+          ClientStore.publishMLSKeyRevision user.id client initialSnapshot.revision revision $
+            Map.singleton (csSignatureScheme suite) (key, "new-key")
+        stale <- Mls.writeValidatedMlsKeyPackages user.id client initialSnapshot [suite] [(ref, suite, package)]
+        claimed <- Mls.claimMlsKeyPackage user.id client suite
+        pure (published, stale, claimed)
+      result `shouldBe` (True, False, Nothing)
+
   describe "getContactStatuses" do
     prop "every remote domain's answer is merged" $
       \(remoteUsers :: Map Domain (Map UserId ContactStatus)) (localUserIds :: [UserId]) ctx base ->
@@ -1819,7 +1840,7 @@ mkFakeBackend mlsFlag users =
         { clientId = cid,
           clientMLSPublicKeys =
             Map.fromList
-              [(csSignatureScheme suite, "key") | suite <- S.toList client.signatureSuites]
+              [(csSignatureScheme suite, exampleKeyPackage.leafNode.signatureKey) | suite <- S.toList client.signatureSuites]
         }
 
 type GetContactStatusHandler =
@@ -1855,12 +1876,14 @@ instance FederationMonad CFed where
 mkKeyPackage :: CipherSuiteTag -> Lifetime -> (KeyPackageRef, KeyPackageData)
 mkKeyPackage suite lifetime = (kpRef suite packageData, packageData)
   where
-    base :: KeyPackage
-    base = generateExample
+    base = exampleKeyPackage
     leafCore = base.leafNode.core.value {source = LeafNodeSourceKeyPackage lifetime}
     leaf = base.leafNode {core = mkRawMLS leafCore}
     tbs = base.tbs.value {leafNode = leaf}
     packageData = KeyPackageData . (.raw) . mkRawMLS $ KeyPackage (mkRawMLS tbs) base.signature_
+
+exampleKeyPackage :: KeyPackage
+exampleKeyPackage = generateExample
 
 usableLifetime, expiredLifetime :: Lifetime
 usableLifetime = Lifetime (Timestamp 0) (Timestamp maxBound)
@@ -1870,16 +1893,16 @@ expiredLifetime = Lifetime (Timestamp 0) (Timestamp 1)
 runFakeBackendStores ::
   (Members '[Embed IO, Resource] r) =>
   FakeBackend ->
-  Sem (UserStore : ClientStore : MlsKeyPackageSubsystem : Input UserSubsystemConfig : r) a ->
+  Sem (UserStore : MlsKeyPackageSubsystem : ClientStore : Input UserSubsystemConfig : r) a ->
   Sem r a
 runFakeBackendStores backend action = do
   lock <- embed (newMVar ())
   ( runInputConst (def {mlsEnabled = backend.serverMls})
-      . runInMemoryMlsKeyPackageStore keyPackageStore
-      . interpretMlsKeyPackageSubsystem Nothing lock
-      . raiseUnder
       . evalState backend.clientState
       . runInMemoryClientStoreInterpreterWithState
+      . raiseUnder
+      . runInMemoryMlsKeyPackageStore keyPackageStore
+      . interpretMlsKeyPackageSubsystem Nothing lock
       . raiseUnder
       . runInMemoryUserStoreInterpreter backend.storedUsers mempty
     )
@@ -1895,8 +1918,8 @@ runFakeBackend ::
   FakeBackend ->
   Sem
     '[ UserStore,
-       ClientStore,
        MlsKeyPackageSubsystem,
+       ClientStore,
        Input UserSubsystemConfig,
        Resource,
        Embed IO
@@ -1936,8 +1959,8 @@ runOnRequesterBackend ::
   Map Domain GetContactStatusHandler ->
   Sem
     '[ UserStore,
-       ClientStore,
        MlsKeyPackageSubsystem,
+       ClientStore,
        Input UserSubsystemConfig,
        GalleyAPIAccess,
        FederationAPIAccess CFed,

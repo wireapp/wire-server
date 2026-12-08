@@ -122,6 +122,7 @@ import Wire.InvitationStore (InvitationStore)
 import Wire.InvitationStore.Postgres (interpretInvitationStore)
 import Wire.JwtTools
 import Wire.MigrationLock
+import Wire.MlsClientKeyStore (MlsClientKeyStore, interpretMlsClientKeyStore)
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
 import Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreWithCassandraLegacy)
 import Wire.MlsKeyPackageStore.Postgres (interpretMlsKeyPackageStoreToPostgres)
@@ -237,6 +238,7 @@ type BrigLowerLevelEffects =
      BackgroundJobPublisher,
      RateLimit,
      UserKeyStore,
+     MlsClientKeyStore,
      MlsKeyPackageSubsystem,
      MlsKeyPackageStore,
      UserStore,
@@ -427,7 +429,8 @@ runBrigToIO e (AppT ma) = do
         ClientSubsystemConfig
           { userMaxPermClients = fromMaybe Opt.defUserMaxPermClients e.settings.userMaxPermClients,
             consumableNotificationsEnabled = e.settings.consumableNotifications,
-            keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime
+            keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime,
+            publishMlsKeyRevisions = fromMaybe False e.settings.publishMlsKeyRevisions
           }
       backendNotificationQueueEnv =
         BackendNotificationQueueAccess.Env
@@ -649,6 +652,7 @@ runBrigToIO e (AppT ma) = do
               . userStoreInterpreter
               . mlsKeyPackageStore
               . interpretMlsKeyPackageSubsystem e.settings.keyPackageMaximumLifetime e.keyPackageLocalLock
+              . interpretMlsClientKeyStore
               . interpretUserKeyStoreCassandra e.casClient
               . interpretRateLimit e.rateLimitEnv
               . interpretBackgroundJobPublisherRabbitMQ e.requestId e.amqpJobsPublisherChannel

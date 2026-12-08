@@ -546,6 +546,7 @@ data Settings = Settings
     sftListAllServers :: Maybe ListAllSFTServers,
     enableMLS :: Maybe Bool,
     keyPackageMaximumLifetime :: Maybe NominalDiffTime,
+    publishMlsKeyRevisions :: Maybe Bool,
     -- | Disabled versions are not advertised and are completely disabled.
     disabledAPIVersions :: !(Set VersionExp),
     disabledFederationAPIVersions :: !(Set Federation.FederationVersionExp),
@@ -874,6 +875,7 @@ instance FromJSON Settings where
               "oAuthRefreshTokenExpirationTimeSecsInternal" -> "setOAuthRefreshTokenExpirationTimeSecs"
               "oAuthMaxActiveRefreshTokensInternal" -> "setOAuthMaxActiveRefreshTokens"
               "disabledFederationAPIVersions" -> "setDisabledFederationAPIVersions"
+              "publishMlsKeyRevisions" -> "publishMlsKeyRevisions"
               other -> "set" <> capitalise other
           }
 
