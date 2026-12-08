@@ -1131,6 +1131,13 @@ background-worker:
       workerStaleThreshold: 300s
 
     # Meetings cleanup configuration
+    # Deletes expired user notifications from PostgreSQL (replaces the
+    # Cassandra row TTL when postgresMigration.notifications is postgresql).
+    notificationsCleanup:
+      # Maximum number of rows to delete per table and batch
+      batchSize: 10000
+      # Cron schedule for the cleanup job (0 * * * * = every hour)
+      schedule: "0 * * * *"
     meetingsCleanup:
       # Delete meetings older than this many hours (48 hours = 2 days)
       cleanOlderThanHours: 48.0

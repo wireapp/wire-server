@@ -63,6 +63,7 @@ data Opts = Opts
     migrateConnections :: !Bool,
     jobs :: JobConfig,
     meetingsCleanup :: MeetingsCleanupConfig,
+    notificationsCleanup :: NotificationsCleanupConfig,
     backgroundJobs :: BackgroundJobsConfig,
     -- | Raw licence payload: base64url-encoded JSON 'LicenceSpec' as produced by
     --   @wire-licensing encode@ / @example@. Unset means unlicensed.
@@ -213,3 +214,28 @@ instance FromJSON MeetingsCleanupConfig where
           Left e -> parserThrowError [Key "schedule"] $ "Cannot parse cronjob syntax: " <> e
           Right x -> pure x
       pure $ MeetingsCleanupConfig {..}
+
+-- | Periodic deletion of expired user notifications stored in PostgreSQL.
+-- Replaces Cassandra's native row TTL for the @notifications@ and
+-- @notification_payload@ tables.
+data NotificationsCleanupConfig = NotificationsCleanupConfig
+  { -- | Maximum number of rows to delete per table and batch
+    batchSize :: Int32,
+    -- | Cron schedule for the cleanup job
+    schedule :: CronSchedule
+  }
+  deriving (Show, Generic)
+
+instance FromJSON NotificationsCleanupConfig where
+  parseJSON =
+    withObject "NotificationsCleanupConfig" $ \o -> do
+      batchSize <- o .: "batchSize"
+      when (batchSize <= 0 || batchSize > 100000) $
+        parserThrowError [Key "batchSize"] $
+          "batchSize must be between 1 and 100000, got: " <> show batchSize
+      scheduleRaw <- o .: "schedule"
+      schedule <-
+        case parseCronSchedule scheduleRaw of
+          Left e -> parserThrowError [Key "schedule"] $ "Cannot parse cronjob syntax: " <> e
+          Right x -> pure x
+      pure $ NotificationsCleanupConfig {..}

@@ -15,9 +15,9 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- | Helpers for executing raw SQL against the galley Postgres database from
+-- | Helpers for executing raw SQL against a backend's Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql) where
+module Testlib.PG (execSql, querySql) where
 
 import Control.Exception (try)
 import qualified Data.ByteString.Lazy as BS
@@ -39,31 +39,45 @@ import Testlib.Prelude
 -- precedence as galley (see 'lookupPassword' for the accepted file formats).
 -- Fails if @psql@ exits non-zero.
 execSql :: (HasCallStack) => BackendResource -> Text -> App ()
-execSql resource sql = do
+execSql resource = void . runPsql resource []
+
+-- | Run a SQL query like 'execSql' and return its unaligned, tuples-only
+-- output (@psql -tA@) with surrounding whitespace stripped. Rows are
+-- separated by newlines, columns by @|@. Fails if @psql@ exits non-zero.
+querySql :: (HasCallStack) => BackendResource -> Text -> App Text
+querySql resource = runPsql resource ["-t", "-A"]
+
+-- | Run the statement with @psql@ against the backend's database (the extra
+-- flags are passed before the statement) and return its stripped stdout.
+-- On a non-zero exit, fail with the exit code, the statement and psql's
+-- stderr (which never contains the password: that is only passed via the
+-- environment).
+runPsql :: (HasCallStack) => BackendResource -> [String] -> Text -> App Text
+runPsql resource extraArgs sql = do
   cfg <- readServiceConfig Galley
   host <- cfgStr cfg "postgresql.host"
   port <- cfgStr cfg "postgresql.port"
-  let dbname = resource.berPostgresqlDBName
   user <- cfgStr cfg "postgresql.user"
   mPassword <- lookupPassword cfg
   baseEnv <- liftIO getEnvironment
   let cp =
         ( proc
             "psql"
-            ["-w", "-h", host, "-p", port, "-d", dbname, "-U", user, "-v", "ON_ERROR_STOP=1", "-c", T.unpack sql]
+            (["-w", "-h", host, "-p", port, "-d", resource.berPostgresqlDBName, "-U", user, "-v", "ON_ERROR_STOP=1"] <> extraArgs <> ["-c", T.unpack sql])
         )
           { env = Just (maybe baseEnv (\pw -> ("PGPASSWORD", pw) : filter ((/= "PGPASSWORD") . fst) baseEnv) mPassword)
           }
-  (_, _, _, ph) <- liftIO $ createProcess cp
-  exitCode <- liftIO $ waitForProcess ph
+  (exitCode, out, err) <- liftIO $ readCreateProcessWithExitCode cp ""
   case exitCode of
-    ExitSuccess -> pure ()
+    ExitSuccess -> pure (T.strip (T.pack out))
     ExitFailure code ->
       failApp
         $ "psql failed (exit "
         <> show code
         <> ") running: "
         <> T.unpack sql
+        <> "\n"
+        <> err
 
 -- | Resolve the DB password: the @postgresqlPassword@ secret file wins over
 -- the inline @postgresql.password@ value. The file is expected to hold a
@@ -75,7 +89,7 @@ lookupPassword cfg =
   lookupField cfg "postgresqlPassword" >>= \case
     Just pathVal -> do
       path <- requireScalar "postgresqlPassword" pathVal
-      contents <- liftIO (try (BS.readFile path)) >>= either (\e -> failApp ("Testlib.PG.execSql: cannot read postgresqlPassword file " <> path <> ": " <> show (e :: IOException))) pure
+      contents <- liftIO (try (BS.readFile path)) >>= either (\e -> failApp ("Testlib.PG: cannot read postgresqlPassword file " <> path <> ": " <> show (e :: IOException))) pure
       case eitherDecode contents of
         Right pw -> pure (Just pw)
         -- Secret files rendered by the helm charts (e.g. from a plain-text
@@ -83,7 +97,7 @@ lookupPassword cfg =
         -- JSON string; accept the raw content as a fallback.
         Left _ -> do
           let raw = T.unpack (T.strip (decodeUtf8 (BS.toStrict contents)))
-          when (null raw) $ failApp ("Testlib.PG.execSql: postgresqlPassword file " <> path <> " is empty")
+          when (null raw) $ failApp ("Testlib.PG: postgresqlPassword file " <> path <> " is empty")
           pure (Just raw)
     Nothing ->
       lookupField cfg "postgresql.password" >>= \case
@@ -93,7 +107,7 @@ lookupPassword cfg =
   where
     requireScalar k v = case v of
       String t -> pure (T.unpack t)
-      _ -> failApp ("Testlib.PG.execSql: config key " <> show k <> " of galley is missing or not a scalar")
+      _ -> failApp ("Testlib.PG: config key " <> show k <> " of galley is missing or not a scalar")
 
 -- | Read a scalar (string or integer) config value.
 cfgStr :: (HasCallStack) => Value -> String -> App String
@@ -106,4 +120,4 @@ cfgStr cfg key = do
       Nothing -> scalarFail key
     _ -> scalarFail key
   where
-    scalarFail k = failApp ("Testlib.PG.execSql: config key " <> show k <> " of galley is missing or not a scalar")
+    scalarFail k = failApp ("Testlib.PG: config key " <> show k <> " of galley is missing or not a scalar")

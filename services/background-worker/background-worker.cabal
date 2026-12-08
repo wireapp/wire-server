@@ -25,6 +25,7 @@ library
     Wire.DeadUserNotificationWatcher
     Wire.Effects
     Wire.MeetingsCleanupWorker
+    Wire.NotificationsCleanupWorker
     Wire.PostgresMigrations
 
   hs-source-dirs:     src

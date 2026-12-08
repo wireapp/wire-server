@@ -23,12 +23,16 @@ import API.Brig
 import API.Common
 import API.Gundeck
 import API.GundeckInternal
+import qualified Data.Text as T
 import Data.Time (UTCTime)
+import Data.Time.Clock (addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Notifications
 import SetupHelpers
+import Testlib.PG (execSql, querySql)
 import Testlib.Prelude
 import UnliftIO (forConcurrently_)
+import UnliftIO.Concurrent (threadDelay)
 
 examplePush :: (MakesValue u) => u -> App Value
 examplePush u = do
@@ -222,3 +226,93 @@ testTargetClientPush = do
       -- Also check the notification stream
       lastNotif <- getLastNotification user def {client = Just cid} >>= getJSON 200
       lastNotif %. "payload" `shouldMatch` [object ["client" .= cid]]
+
+-- | The background-worker @notifications-cleanup@ cron job (every minute in
+-- the integration configuration) deletes expired rows of the PostgreSQL
+-- @notifications@ and @notification_payload@ tables, and keeps live rows,
+-- including the shared payload row that live fan-out notifications reference.
+testNotificationsCleanupDeletesOnlyExpiredRows :: (HasCallStack) => App ()
+testNotificationsCleanupDeletesOnlyExpiredRows = do
+  -- Pin the store (the integration configs default to it today). The dynamic
+  -- backend gives the job's table-wide delete a database of its own.
+  let pgNotifications = setField "postgresMigration.notifications" "postgresql"
+  startDynamicBackendsReturnResources [def {gundeckCfg = pgNotifications, backgroundWorkerCfg = pgNotifications}] $ \[backend] -> do
+    alice <- randomUserId backend.berDomain
+    bob <- randomUserId backend.berDomain
+    aliceId <- alice %. "id" & asString
+    bobId <- bob %. "id" & asString
+
+    -- Live rows: a fan-out to both users (stored once in
+    -- notification_payload, referenced via payload_ref) and a single-target
+    -- notification (inline payload).
+    ra <- recipient alice
+    rb <- recipient bob
+    let fanOutPayload = [object ["cleanup" .= "fan-out"]]
+        inlinePayload = [object ["cleanup" .= "inline"]]
+    postPush alice [object ["recipients" .= [ra, rb], "payload" .= fanOutPayload]] >>= assertSuccess
+    postPush alice [object ["recipients" .= [ra], "payload" .= inlinePayload]] >>= assertSuccess
+
+    let query = fmap T.unpack . querySql backend . T.pack
+        exec = execSql backend . T.pack
+        users = "('" <> aliceId <> "', '" <> bobId <> "')"
+        liveRefsSql = "SELECT count(DISTINCT payload_ref) FROM notifications WHERE user_id IN " <> users
+    query liveRefsSql `shouldMatch` "1"
+
+    -- Expired rows: an inline notification, a notification referencing an
+    -- expired payload, and that payload. Ids are freshly generated UUIDs.
+    expiredInline <- randomId
+    expiredRef <- randomId
+    expiredPayload <- randomId
+    exec
+      $ "INSERT INTO notification_payload (id, payload, occurred_at, expires_at) VALUES ('"
+      <> expiredPayload
+      <> "', '\\x5b5d', now() - interval '2 days', now() - interval '1 day')"
+    exec
+      $ "INSERT INTO notifications (user_id, id, payload, payload_ref, payload_ref_size, occurred_at, expires_at) VALUES ('"
+      <> aliceId
+      <> "', '"
+      <> expiredInline
+      <> "', '\\x5b5d', NULL, NULL, now() - interval '2 days', now() - interval '1 day'), ('"
+      <> aliceId
+      <> "', '"
+      <> expiredRef
+      <> "', NULL, '"
+      <> expiredPayload
+      <> "', 2, now() - interval '2 days', now() - interval '1 day')"
+
+    let expiredLeftSql =
+          "SELECT (SELECT count(*) FROM notifications WHERE id IN ('"
+            <> expiredInline
+            <> "', '"
+            <> expiredRef
+            <> "')) + (SELECT count(*) FROM notification_payload WHERE id = '"
+            <> expiredPayload
+            <> "')"
+
+    -- The job runs every minute; allow a few runs before giving up. Poll
+    -- once a second rather than via 'eventually' (every 100ms) to keep the
+    -- number of psql processes low.
+    deadline <- addUTCTime 180 <$> liftIO getCurrentTime
+    let waitForCleanup = do
+          left <- query expiredLeftSql
+          now <- liftIO getCurrentTime
+          when (left /= "0")
+            $ if now > deadline
+              then assertFailure ("expired notification rows not cleaned up, remaining: " <> left)
+              else threadDelay 1_000_000 >> waitForCleanup
+    waitForCleanup
+
+    -- Live rows and the payload they reference survive the cleanup.
+    query ("SELECT count(*) FROM notifications WHERE user_id IN " <> users) `shouldMatch` "3"
+    query liveRefsSql `shouldMatch` "1"
+    query
+      ( "SELECT count(*) FROM notifications n WHERE n.user_id IN "
+          <> users
+          <> " AND n.payload_ref IS NOT NULL"
+          <> " AND NOT EXISTS (SELECT 1 FROM notification_payload p WHERE p.id = n.payload_ref)"
+      )
+      `shouldMatch` "0"
+
+    let payloadsOf u = getNotifications u def >>= getJSON 200 >>= (%. "notifications") >>= asList >>= traverse (%. "payload")
+    payloadsOf alice `shouldMatch` [fanOutPayload, inlinePayload]
+    payloadsOf bob `shouldMatch` [fanOutPayload]

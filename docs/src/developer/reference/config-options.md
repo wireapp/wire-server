@@ -2491,8 +2491,7 @@ The current settings and their background-worker flags are:
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 
-`notifications` (gundeck NotificationStore) has no background-worker flag yet; its
-tables and migration arrive with the NotificationStore migration. Gundeck itself now
+Gundeck itself now
 requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` block
 (including `notifications`) to boot (strict config parsing).
 
