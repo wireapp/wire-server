@@ -1,0 +1,8 @@
+**MLS key rotation rollout.** When enabled, rotating an MLS signature key invalidates the client's previous key packages across all cipher suites.
+
+1. Apply the release's database migrations and finish upgrading every Brig replica with `brig.config.optSettings.publishMlsKeyRevisions` set to `false` (the default).
+2. Set `brig.config.optSettings.publishMlsKeyRevisions` to `true` and roll out the Brig configuration. For deployments that manage Brig's YAML directly, set `optSettings.publishMlsKeyRevisions` instead.
+
+Enabling publication while an old Brig replica is still serving can let it hand out packages that a rotation has invalidated. Revisioned packages use PostgreSQL. Existing packages stay in their configured backend, so this rollout requires no package backfill or change to the client or legacy package storage settings.
+
+After the first revision is published, roll back only to a Brig version that understands package revisions. Turning the flag off stops first publications for other clients. Clients that already have a revision continue to use revisioned packages.

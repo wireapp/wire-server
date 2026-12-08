@@ -59,19 +59,23 @@ validateUploadedKeyPackage ::
 validateUploadedKeyPackage identity kp =
   fst <$> validateUploadedKeyPackageWithCache identity Map.empty kp
 
--- | Validate all packages in one upload request, reusing the client's MLS
--- public key for packages that use the same signature scheme.
+-- | Validate an upload against the same snapshot used to scope its write.
 validateUploadedKeyPackages ::
-  (Member ClientStore r) =>
+  ClientStore.MLSKeySnapshot ->
   ClientIdentity ->
   [RawMLS KeyPackage] ->
   Handler r [(KeyPackageRef, CipherSuiteTag, KeyPackageData)]
-validateUploadedKeyPackages identity = go Map.empty
-  where
-    go _ [] = pure []
-    go keyCache (kp : kps) = do
-      (validated, keyCache') <- validateUploadedKeyPackageWithCache identity keyCache kp
-      (validated :) <$> go keyCache' kps
+validateUploadedKeyPackages snapshot identity =
+  traverse $ \kp -> do
+    (cs, lt) <- either mlsProtocolErrorFromValidationError pure $ validateKeyPackage (Just $ RegularClient identity) kp.value
+    validateLifetime lt
+    key <-
+      maybe (mlsProtocolError "No key associated to the given identity and signature scheme") pure $
+        Map.lookup (csSignatureScheme cs) snapshot.keys
+    when (key /= kp.value.leafNode.signatureKey) $
+      mlsProtocolError "Unrecognised signature key"
+    let kpd = KeyPackageData kp.raw
+    pure (kpRef cs kpd, cs, kpd)
 
 -- | Look up a value once per key, retaining missing values in the cache too.
 lookupWithCache :: (Monad m, Ord k) => (k -> m v) -> k -> Map.Map k v -> m (v, Map.Map k v)

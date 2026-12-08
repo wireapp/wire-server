@@ -78,7 +78,6 @@ import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), insertMlsKeyPac
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore
-import Wire.MockInterpreters.Random (runRandomPure)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
 import Wire.Sem.Concurrency.Sequential
@@ -159,7 +158,7 @@ runClientSubsystemTestWith now initialKeyPackages users action =
           . noopLogger
           . noFederationAPIAccess @_ @FederatorClient
           . runInputConst (toLocalUnsafe testDomain ())
-          . runInputConst (ClientSubsystemConfig 7 False Nothing)
+          . runInputConst (ClientSubsystemConfig 7 False Nothing True)
           . inMemoryDeleteQueueInterpreter
           . noopEmailSubsystemInterpreter
           . miniEventInterpreter
@@ -573,8 +572,8 @@ keyRotationSpec = describe "MLS key rotation" do
         oldKey = ed25519PublicKey fixture.oldKey
         testResult = runWithRotationClient fixture \uid cid -> do
           published <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (oldKey, fixture.newKey)) packages
-          rejected <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (fixture.newKey, "another-key")) packages
-          pure (published, rejected)
+          stalePublication <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (fixture.newKey, "another-key")) packages
+          pure (published, stalePublication)
     case testResult.result of
       Right (Just revision, Nothing) ->
         Map.filterWithKey (\(scope, _, _, _) _ -> isJust scope) testResult.keyPackages
@@ -636,7 +635,7 @@ keyRotationSpec = describe "MLS key rotation" do
         afterRetry `shouldBe` rotated
       Left failure -> expectationFailure (show failure)
 
-  it "replaces the key, stores the key package and deletes the key packages not signed with the new key" do
+  it "replaces the key and makes only the seed package available in the new revision" do
     fixture <- mkRotationFixture
     let testResult = runWithRotationClient fixture \uid cid -> do
           updateClient uid cid (rotationUpdate fixture)
@@ -650,8 +649,12 @@ keyRotationSpec = describe "MLS key rotation" do
         testResult = runWithRotationClient fixture \uid cid -> do
           insertMlsKeyPackages uid cid [(otherRef, otherSuite, fixture.staleKeyPackage)]
           updateClient uid cid (rotationUpdate fixture)
-    testResult.result `shouldSatisfy` isRight
-    Map.lookup (Nothing, fixture.user.id, fixture.clientId, otherSuite) testResult.keyPackages `shouldBe` Nothing
+          snapshot <- lookupMLSKeySnapshot uid cid
+          current <- lookupKeyPackagesBulk [(snapshot.revision, uid, cid, otherSuite)]
+          pure (snapshot.revision, current)
+    case testResult.result of
+      Right (Just _, current) -> current `shouldBe` mempty
+      _ -> expectationFailure "Expected rotation to publish a revision"
 
   it "accepts a retry" do
     fixture <- mkRotationFixture
@@ -666,10 +669,11 @@ keyRotationSpec = describe "MLS key rotation" do
     let testResult = runWithRotationClient fixture \uid cid -> do
           updateClient uid cid (rotationUpdate fixture)
           -- the key package of the rotation is claimed
-          deleteKeyPackages Nothing uid cid rotationSuite [rotationKeyPackageRef fixture]
+          snapshot <- lookupMLSKeySnapshot uid cid
+          deleteKeyPackages snapshot.revision uid cid rotationSuite [rotationKeyPackageRef fixture]
           updateClient uid cid (rotationUpdate fixture)
-    testResult.result `shouldSatisfy` isRight
-    storedKeyPackageRefs fixture testResult `shouldBe` Set.singleton (keyPackageRef fixture.newKeyPackage)
+          lookupKeyPackagesBulk [(snapshot.revision, uid, cid, rotationSuite)]
+    testResult.result `shouldSatisfy` either (const False) Map.null
 
   it "rejects a signature which is not made with the registered key, without updating the client" do
     fixture <- mkRotationFixture
@@ -732,12 +736,13 @@ keyRotationSpec = describe "MLS key rotation" do
       Left (ClientDataError (MLSKeyRotationError _)) -> True
       _ -> False
 
--- | The client is registered with the new key, has the key package of the
--- rotation, and the other key package signed with the new key.
+-- | The client is registered with the new key. Only the seed is in the
+-- published revision, even if a legacy row has the same signing key.
 shouldBeRotated :: RotationFixture -> ClientSubsystemTestResult (Maybe Client) -> Expectation
 shouldBeRotated fixture testResult = do
   (.clientMLSPublicKeys) <$> (join . hush) testResult.result `shouldBe` Just (Map.singleton Ed25519 fixture.newKey)
-  storedKeyPackageRefs fixture testResult `shouldBe` Set.fromList [rotationKeyPackageRef fixture, keyPackageRef fixture.newKeyPackage]
+  let published = Map.filterWithKey (\(revision, _, _, _) _ -> isJust revision) testResult.keyPackages
+  map (map fst) (Map.elems published) `shouldBe` [[rotationKeyPackageRef fixture]]
 
 data RotationFixture = RotationFixture
   { user :: StoredUser,

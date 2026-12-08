@@ -21,6 +21,7 @@ import Brig.Options
 import Data.Aeson (Value, eitherDecode, object, parseJSON, (.=))
 import Data.Aeson.Types (parseEither)
 import Data.Map.Strict qualified as Map
+import Data.Yaml qualified as Yaml
 import Imports
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -82,6 +83,10 @@ tests =
           testCase "accepts postgresql" $
             validatePropertiesStorage PostgresqlStorage @?= Right ()
         ],
+      testCase "local integration config enables publication of MLS key revisions" $
+        Yaml.decodeFileEither "brig.integration.yaml" >>= \case
+          Left err -> assertFailure (Yaml.prettyPrintParseException err)
+          Right (opts :: Opts) -> opts.settings.publishMlsKeyRevisions @?= Just True,
       testGroup
         "MLS key package storage validation"
         [ testCase "rejects migration-to-postgresql and explains existing data is not copied" $

@@ -10,6 +10,7 @@ license:            AGPL-3.0-only
 license-file:       LICENSE
 build-type:         Simple
 extra-source-files:
+  brig.integration.yaml
   docs/swagger-v0.json
   docs/swagger-v1.json
   docs/swagger-v2.json
@@ -524,3 +525,4 @@ test-suite brig-tests
     , uuid
     , wire-api
     , wire-subsystems
+    , yaml

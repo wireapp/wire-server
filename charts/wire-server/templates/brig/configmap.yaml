@@ -281,6 +281,7 @@ data:
 
     {{- with .optSettings }}
     optSettings:
+      publishMlsKeyRevisions: {{ .publishMlsKeyRevisions | default false }}
       setActivationTimeout: {{ .setActivationTimeout }}
       {{- if .setVerificationTimeout }}
       setVerificationTimeout: {{ .setVerificationTimeout }}
