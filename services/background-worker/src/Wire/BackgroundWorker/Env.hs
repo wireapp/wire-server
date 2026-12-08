@@ -202,6 +202,7 @@ mkEnv opts galleyOpts = do
       license = opts.license
   workerRunningGauge <- mkWorkerRunningGauge
   maybe (pure ()) error $ migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.teamStore" opts.postgresMigration.teamStore
+  maybe (pure ()) error $ migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.clients" opts.postgresMigration.clients
   hasqlPool <- initPostgresPool opts.postgresqlPool galleyOpts._postgresql galleyOpts._postgresqlPassword
   arbiterConnStr <- mkArbiterConnectionString galleyOpts._postgresql galleyOpts._postgresqlPassword
   Log.info logger $ Log.msg @Text "Opening RabbitMQ channel: background-worker-jobs-publisher..."

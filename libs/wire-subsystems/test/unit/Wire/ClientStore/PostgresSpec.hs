@@ -24,7 +24,8 @@ import Data.UUID qualified as UUID
 import Imports
 import Test.Hspec
 import Wire.API.MLS.CipherSuite (SignatureSchemeTag (..))
-import Wire.ClientStore.Postgres (groupMLSPublicKeysByUsers)
+import Wire.API.User.Client (mkUserClients)
+import Wire.ClientStore.Postgres (groupClientIdsByUser, groupMLSPublicKeysByUsers)
 import Wire.PostgresMigrationOpts (StorageLocation (..), migrationToPostgresqlUnsupported)
 
 uid1 :: UserId
@@ -46,6 +47,14 @@ normalize = Map.map (Map.map Set.fromList)
 
 spec :: Spec
 spec = do
+  describe "groupClientIdsByUser" $ do
+    it "groups clients across users and retains requested users with no rows" $ do
+      let uidWithoutClients = Id (UUID.fromWords 3 0 0 0)
+          requestedUsers = [uid1, uid2, uid1, uidWithoutClients]
+          rows = [(uid1, cid1), (uid2, cid1), (uid1, cid2)]
+      groupClientIdsByUser requestedUsers rows
+        `shouldBe` mkUserClients [(uid1, [cid1, cid2]), (uid2, [cid1]), (uidWithoutClients, [])]
+
   describe "groupMLSPublicKeysByUsers" $ do
     it "returns an empty map for empty input" $
       groupMLSPublicKeysByUsers [] `shouldBe` Map.empty

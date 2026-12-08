@@ -24,7 +24,6 @@ import Data.Id
 import Data.Proxy
 import Data.Qualified
 import Data.Range
-import Galley.Types.Clients (clientIds)
 import Galley.Types.Error
 import Imports
 import Network.AMQP qualified as Q
@@ -76,8 +75,8 @@ rmClient ::
   ClientId ->
   Sem r ()
 rmClient usr cid = do
-  clients <- E.getClients [usr]
-  if (cid `elem` clientIds usr clients)
+  shouldRemove <- E.shouldRemoveClient usr cid
+  if shouldRemove
     then do
       lusr <- qualifyLocal usr
       let nRange1000 = toRange (Proxy @1000) :: Range 1 1000 Int32

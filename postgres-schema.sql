@@ -1885,6 +1885,20 @@ CREATE TABLE public.team_member (
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
 
+
+--
+-- Name: user_client_index; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.user_client_index (
+    user_id uuid NOT NULL,
+    client_id text NOT NULL
+);
+
+
+ALTER TABLE public.user_client_index OWNER TO "wire-server";
+
+
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
 --
@@ -2427,6 +2441,14 @@ ALTER TABLE ONLY public.team_member
 
 ALTER TABLE ONLY public.team
     ADD CONSTRAINT team_pkey PRIMARY KEY (team);
+
+
+--
+-- Name: user_client_index user_client_index_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.user_client_index
+    ADD CONSTRAINT user_client_index_pkey PRIMARY KEY (user_id, client_id);
 
 
 --

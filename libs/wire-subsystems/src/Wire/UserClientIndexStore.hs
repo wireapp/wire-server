@@ -21,6 +21,7 @@ module Wire.UserClientIndexStore where
 
 import Data.Id
 import Galley.Types.Clients
+import Imports (Bool)
 import Polysemy
 
 data UserClientIndexStore m a where
@@ -28,5 +29,9 @@ data UserClientIndexStore m a where
   CreateClient :: UserId -> ClientId -> UserClientIndexStore m ()
   DeleteClient :: UserId -> ClientId -> UserClientIndexStore m ()
   DeleteClients :: UserId -> UserClientIndexStore m ()
+  -- | Whether 'Wire.ConversationSubsystem.Clients.rmClient' should remove the
+  -- client from conversations. Galley keeps the client in its index until
+  -- conversation cleanup completes, including when Brig has deleted its row.
+  ShouldRemoveClient :: UserId -> ClientId -> UserClientIndexStore m Bool
 
 makeSem ''UserClientIndexStore
