@@ -629,6 +629,7 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
             created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
             case created of
               -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
+              -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
               Right _ -> lift $ BrigAPIAccess.setHandle buid handle
               Left conflict -> do
                 -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.

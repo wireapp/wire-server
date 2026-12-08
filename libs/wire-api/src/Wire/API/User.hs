@@ -2009,6 +2009,7 @@ data NewUserScimInvitation = NewUserScimInvitation
     newUserScimInvRole :: Role,
     -- | Optional so that old spar (which doesn't send it) can talk to new brig.
     -- If missing, the handle is not claimed atomically with the account.
+    -- FUTUREWORK(WPB-30737): make this required again.
     newUserScimInvHandle :: Maybe Handle
   }
   deriving (Eq, Show, Generic)
