@@ -3,3 +3,5 @@
 PostgreSQL outages can interrupt invitation-backed SCIM creates. Losing reservations does not delete or corrupt existing Cassandra-backed accounts or invitations. Later SCIM creates can produce duplicate invitations, email addresses, and pending accounts, but not a second activated account for that address. Duplicate invitations can be revoked or left to expire.
 
 Brig runs a new background job that removes expired reservations. It runs as often as the pending-account cleanup, configured by `brig.config.optSettings.setExpiredUserCleanupTimeout` (default: 24 hours).
+
+Brig and spar can be upgraded in any order. Until both run the new version, two concurrent SCIM creates of users without SAML (email invitations) that use the same handle can both send an invitation, as before this release.

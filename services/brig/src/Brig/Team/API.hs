@@ -195,7 +195,7 @@ createInvitationViaScim ::
   NewUserScimInvitation ->
   Handler r User
 createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> invId)) _eid loc name email role handle) = do
-  when (isBlacklistedHandle handle) $ throwStd $ errorToWai @'InvalidHandle
+  when (any isBlacklistedHandle handle) $ throwStd $ errorToWai @'InvalidHandle
   env <- ask
   let inviteeRole = role
       fromEmail = env.emailSender

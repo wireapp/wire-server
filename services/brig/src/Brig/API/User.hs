@@ -651,7 +651,7 @@ createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _ hd
   createInvitation account
 
   lift . liftSem $ InvitationStore.insertPendingScimUser tid email uid
-  flip newStoredUserToUser (Just hdl) . Qualified account <$> viewFederationDomain
+  flip newStoredUserToUser hdl . Qualified account <$> viewFederationDomain
 
 -- | docs/reference/user/registration.md {#RefRestrictRegistration}.
 checkRestrictedUserCreation :: NewUser password -> ExceptT RegisterError (AppT r) ()

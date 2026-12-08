@@ -93,7 +93,15 @@ runTeamInvitationSubsystem cfg withPendingActivation = interpret $ \case
   InviteUser luid tid request -> runInputConst cfg $ inviteUserImpl luid tid request
   InternalCreateInvitation tid iid account handle role mbInviterUid inviterEmail invRequest -> do
     let createAccount expiresAt =
-          raise $ withPendingActivation (invitationIdToUserId iid) expiresAt (UserStore.createUserWithHandle account handle)
+          raise $
+            withPendingActivation
+              (invitationIdToUserId iid)
+              expiresAt
+              ( maybe
+                  (True <$ UserStore.createUser account Nothing)
+                  (UserStore.createUserWithHandle account)
+                  handle
+              )
     runInputConst cfg $ createInvitation' tid (Just (iid, createAccount)) role mbInviterUid inviterEmail invRequest
 
 data ScimInvitationState

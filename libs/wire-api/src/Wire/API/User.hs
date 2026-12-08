@@ -2007,7 +2007,9 @@ data NewUserScimInvitation = NewUserScimInvitation
     newUserScimInvName :: Name,
     newUserScimInvEmail :: EmailAddress,
     newUserScimInvRole :: Role,
-    newUserScimInvHandle :: Handle
+    -- | Optional so that old spar (which doesn't send it) can talk to new brig.
+    -- If missing, the handle is not claimed atomically with the account.
+    newUserScimInvHandle :: Maybe Handle
   }
   deriving (Eq, Show, Generic)
   deriving (Arbitrary) via (GenericUniform NewUserScimInvitation)
@@ -2024,7 +2026,7 @@ instance Schema.ToSchema NewUserScimInvitation where
         <*> newUserScimInvName Schema..= Schema.field "name" Schema.schema
         <*> newUserScimInvEmail Schema..= Schema.field "email" Schema.schema
         <*> newUserScimInvRole Schema..= Schema.field "role" Schema.schema
-        <*> newUserScimInvHandle Schema..= Schema.field "handle" Schema.schema
+        <*> newUserScimInvHandle Schema..= maybe_ (optField "handle" Schema.schema)
 
 -----------------------------------------------------------------------------
 -- SndFactorPasswordChallenge

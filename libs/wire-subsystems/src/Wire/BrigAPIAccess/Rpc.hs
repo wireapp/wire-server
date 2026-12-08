@@ -842,7 +842,7 @@ createNoSAML ::
   Handle ->
   Sem r (Either ScimInvitationConflict UserId)
 createNoSAML extId email uid teamid uname locale role handle = do
-  let newUser = NewUserScimInvitation teamid uid extId locale uname email role handle
+  let newUser = NewUserScimInvitation teamid uid extId locale uname email role (Just handle)
   resp <-
     brigRequest $
       method POST

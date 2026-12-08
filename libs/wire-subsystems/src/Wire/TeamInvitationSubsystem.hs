@@ -33,6 +33,6 @@ import Wire.StoredUser (NewStoredUser)
 data TeamInvitationSubsystem m a where
   InviteUser :: Local UserId -> TeamId -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationLocation)
   -- | Create the pending SCIM account with its handle before sending the invitation.
-  InternalCreateInvitation :: TeamId -> InvitationId -> NewStoredUser -> Handle -> Role -> Local (Maybe UserId) -> EmailAddress -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationCode)
+  InternalCreateInvitation :: TeamId -> InvitationId -> NewStoredUser -> Maybe Handle -> Role -> Local (Maybe UserId) -> EmailAddress -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationCode)
 
 makeSem ''TeamInvitationSubsystem
