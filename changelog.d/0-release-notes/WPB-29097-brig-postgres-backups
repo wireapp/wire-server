@@ -1,3 +1,5 @@
 **Action required for operators: back up Brig’s PostgreSQL database, even if you have not migrated any data from Cassandra.** Brig now stores SCIM invitation email reservations exclusively in PostgreSQL. There is no Cassandra copy. Make sure Brig’s PostgreSQL schema is up to date, and add this database to your regular backups and restore procedures alongside Cassandra.
 
-PostgreSQL outages can interrupt invitation-backed SCIM creates. Losing reservations does not delete or corrupt existing Cassandra-backed accounts or invitations. Later SCIM creates can produce a duplicate invitations, email addresses, and pending accounts, but not a second activated account for that address. Duplicate invitations can be revoked or left to expire.
+PostgreSQL outages can interrupt invitation-backed SCIM creates. Losing reservations does not delete or corrupt existing Cassandra-backed accounts or invitations. Later SCIM creates can produce duplicate invitations, email addresses, and pending accounts, but not a second activated account for that address. Duplicate invitations can be revoked or left to expire.
+
+Brig runs a new background job that removes expired reservations. It runs as often as the pending-account cleanup, configured by `brig.config.optSettings.setExpiredUserCleanupTimeout` (default: 24 hours).
