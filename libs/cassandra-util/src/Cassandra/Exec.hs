@@ -33,6 +33,8 @@ module Cassandra.Exec
     paginateWithStateC,
     paramsPagingState,
     pwsHasMore,
+    BatchQuery (..),
+    transBatch,
     module C,
   )
 where
@@ -41,12 +43,21 @@ import Cassandra.CQL (Consistency, R)
 import Control.Monad.Catch
 import Data.Conduit
 -- We only use these locally.
-import Database.CQL.IO (ProtocolError (UnexpectedResponse), RetrySettings, RunQ, defRetrySettings, eagerRetrySettings, getResult, hrHost, hrResponse, runQ)
+import Database.CQL.IO (ProtocolError (UnexpectedResponse), RetrySettings, RunQ, defRetrySettings, eagerRetrySettings, getResult, hrHost, hrResponse, request, runQ)
 -- Things we just import and re-export.
 import Database.CQL.IO as C (BatchM, Client, ClientState, MonadClient, Page (..), PrepQuery, Row, addPrepQuery, addQuery, adjustConsistency, adjustResponseTimeout, adjustSendTimeout, batch, emptyPage, init, liftClient, localState, paginate, prepared, query, query1, queryString, retry, runClient, schema, setConsistency, setSerialConsistency, setType, shutdown, trans, write)
-import Database.CQL.Protocol (Error, QueryParams (QueryParams), Tuple, pagingState)
+import Database.CQL.Protocol (BatchQuery (..), Error, QueryParams (QueryParams), SerialConsistency, Tuple, W, pagingState)
 import Database.CQL.Protocol qualified as Protocol
 import Imports hiding (init)
+
+-- | Execute a conditional batch within one table partition and return its
+-- applied rows. A failed request may have committed, so avoid automatic retries.
+transBatch :: (MonadClient m) => Consistency -> SerialConsistency -> [BatchQuery] -> m [Row]
+transBatch c sc qs = do
+  response <- request (Protocol.RqBatch (Protocol.Batch Protocol.BatchLogged qs c (Just sc)) :: Protocol.Request W () Row)
+  getResult response >>= \case
+    Protocol.RowsResult _ rows -> pure rows
+    _ -> throwM $ UnexpectedResponse (hrHost response) (hrResponse response)
 
 params :: Consistency -> a -> QueryParams a
 params c p = QueryParams c False p Nothing Nothing Nothing Nothing

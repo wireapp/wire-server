@@ -72,16 +72,19 @@ import Wire.FederationAPIAccess
 import Wire.FederationAPIAccess.Interpreter
 import Wire.GalleyAPIAccess hiding (newClient)
 import Wire.InternalEvent
+import Wire.MlsClientKeyStore
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore, claimKeyPackage, deleteAllKeyPackages, deleteKeyPackages, insertKeyPackages, lookupKeyPackagesBulk)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), insertMlsKeyPackages)
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore
+import Wire.MockInterpreters.Random (runRandomPure)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
 import Wire.Sem.Concurrency.Sequential
 import Wire.Sem.Logger
 import Wire.Sem.Now (Now)
+import Wire.Sem.Random (Random)
 import Wire.StoredUser
 import Wire.Util
 
@@ -95,7 +98,9 @@ data ClientSubsystemTestResult a = ClientSubsystemTestResult
   }
 
 type ClientSubsystemTestEffects =
-  [ ClientStore,
+  [ MlsClientKeyStore,
+    Random,
+    ClientStore,
     State ClientStoreState,
     MlsKeyPackageSubsystem,
     MlsKeyPackageStore,
@@ -165,6 +170,8 @@ runClientSubsystemTestWith now initialKeyPackages users action =
           . clientMlsKeyPackageSubsystem
           . evalState emptyClientStoreState
           . runInMemoryClientStoreInterpreterWithState
+          . runRandomPure
+          . interpretMlsClientKeyStore
           $ interpreted
    in ClientSubsystemTestResult {authState, result = fromRight (error "unexpected federation error") result, deletions, events, pushes, keyPackages}
 
@@ -558,6 +565,43 @@ instance Arbitrary FakeUpdateClient where
 
 keyRotationSpec :: Spec
 keyRotationSpec = describe "MLS key rotation" do
+  it "keeps staged packages only when publication succeeds" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        seed = KeyPackageData fixture.rotation.keyPackage.raw
+        packages = [(ref, rotationSuite, seed)]
+        oldKey = ed25519PublicKey fixture.oldKey
+        testResult = runWithRotationClient fixture \uid cid -> do
+          published <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (oldKey, fixture.newKey)) packages
+          rejected <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (fixture.newKey, "another-key")) packages
+          pure (published, rejected)
+    case testResult.result of
+      Right (Just revision, Nothing) ->
+        Map.filterWithKey (\(scope, _, _, _) _ -> isJust scope) testResult.keyPackages
+          `shouldBe` Map.singleton (Just revision, fixture.user.id, fixture.clientId, rotationSuite) [(ref, seed)]
+      _ -> expectationFailure "Expected one successful publication and one stale publication"
+
+  it "publishes all key changes together only for the expected revision and keys" do
+    fixture <- mkRotationFixture
+    let revision = Id (UUID.fromWords 0 0 0 10)
+        nextRevision = Id (UUID.fromWords 0 0 0 11)
+        oldKey = ed25519PublicKey fixture.oldKey
+        changes = Map.fromList [(Ed25519, (oldKey, fixture.newKey)), (Ecdsa_secp256r1_sha256, ("old", "new"))]
+        testResult = runWithRotationClient fixture \uid cid -> do
+          void $ addMLSPublicKeys uid cid [(Ecdsa_secp256r1_sha256, "old")]
+          rejectedKey <- publishMLSKeyRevision uid cid Nothing revision (Map.adjust (const ("wrong", "new")) Ecdsa_secp256r1_sha256 changes)
+          unchanged <- lookupMLSKeySnapshot uid cid
+          published <- publishMLSKeyRevision uid cid Nothing revision changes
+          rejectedRevision <- publishMLSKeyRevision uid cid Nothing nextRevision (Map.map (\(_, new) -> (new, "later")) changes)
+          current <- lookupMLSKeySnapshot uid cid
+          pure (rejectedKey, unchanged, published, rejectedRevision, current)
+    testResult.result
+      `shouldSatisfy` \case
+        Right (False, unchanged, True, False, current) ->
+          unchanged == MLSKeySnapshot Nothing (Map.map fst changes)
+            && current == MLSKeySnapshot (Just revision) (Map.map snd changes)
+        _ -> False
+
   it "isolates lookups, claims and cleanup between package revisions" do
     fixture <- mkRotationFixture
     let ref = keyPackageRef fixture.staleKeyPackage

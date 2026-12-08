@@ -427,6 +427,7 @@ library
     Wire.MeetingsSubsystem.Notification
     Wire.Migration
     Wire.MigrationLock
+    Wire.MlsClientKeyStore
     Wire.MlsKeyPackageStore
     Wire.MlsKeyPackageStore.Cassandra
     Wire.MlsKeyPackageStore.Postgres

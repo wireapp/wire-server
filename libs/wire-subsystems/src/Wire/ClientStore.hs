@@ -71,6 +71,17 @@ data ClientStore m a where
   AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
   LookupMLSKeySnapshot :: UserId -> ClientId -> ClientStore m MLSKeySnapshot
+  -- | Publish a fresh revision together with all changed signature keys.
+  -- False means the write was rejected. Storage errors can leave its outcome
+  -- unknown, so a caller must not discard staged packages on an exception.
+  PublishMLSKeyRevision ::
+    UserId ->
+    ClientId ->
+    Maybe MLSKeyRevision ->
+    MLSKeyRevision ->
+    -- | Expected and replacement keys, indexed by signature scheme.
+    Map SignatureSchemeTag (ByteString, ByteString) ->
+    ClientStore m Bool
   -- | Replace the expected MLS public key and advance the client's revision
   -- atomically if the key changes. Otherwise, return the registered key on
   -- a mismatch or succeed without advancing the revision for an identical key.
@@ -85,3 +96,7 @@ data ClientStore m a where
     ClientStore m (Either (Maybe ByteString) ())
 
 makeSem ''ClientStore
+
+canPublishMLSKeyRevision :: Maybe MLSKeyRevision -> MLSKeyRevision -> Map SignatureSchemeTag (ByteString, ByteString) -> Bool
+canPublishMLSKeyRevision expected fresh changes =
+  expected /= Just fresh && any (uncurry (/=)) changes
