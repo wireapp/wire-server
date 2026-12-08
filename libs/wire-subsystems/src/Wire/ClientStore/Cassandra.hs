@@ -61,13 +61,13 @@ interpretClientStoreCassandra ::
     Member (Final IO) r,
     Member Metrics r
   ) =>
-  ClientStoreCassandraEnv -> InterpreterFor ClientStore r
-interpretClientStoreCassandra env =
+  Bool -> ClientStoreCassandraEnv -> InterpreterFor ClientStore r
+interpretClientStoreCassandra publishRevisions env =
   interpret $
     runInputConst env . \case
       -- Lifecycle
       Upsert uid cid timestamp nc -> upsertImpl uid cid timestamp nc
-      Delete uid cid -> deleteImpl uid cid
+      Delete uid cid -> deleteImpl publishRevisions uid cid
       UpdateLabel uid cid lbl -> runCasClient $ updateLabelImpl uid cid lbl
       UpdateCapabilities uid cid caps -> runCasClient $ updateCapabilitiesImpl uid cid caps
       UpdateLastActive uid cid timestamp -> runCasClient $ updateLastActiveImpl uid cid timestamp
@@ -85,7 +85,7 @@ interpretClientStoreCassandra env =
       UpdatePrekeys uid cid prekeys -> runCasClient $ updatePrekeysImpl uid cid prekeys
       ClaimPrekey uid cid -> claimPrekeyImpl uid cid
       -- MLS
-      AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
+      AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl False uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
       LookupMLSKeySnapshot uid cid -> runCasClient $ lookupMLSKeySnapshotImpl uid cid
       PublishMLSKeyRevision uid cid expected fresh changes -> runCasClient $ publishMLSKeyRevisionImpl uid cid expected fresh changes
@@ -99,11 +99,13 @@ runCasClient action = do
 upsertImpl :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => UserId -> ClientId -> UTCTimeMillis -> NewClient -> Sem r (Maybe DuplicateMLSPublicKey)
 upsertImpl uid newId now c = do
   let keys = unpackLastPrekey (newClientLastKey c) : newClientPrekeys c
+  clientAlreadyExists <-
+    isJust <$> runCasClient (retry x1 (query1 selectClient (params LocalQuorum (uid, newId))))
   runCasClient $ do
     updatePrekeysImpl uid newId keys
     let prm = (uid, newId, now, newClientType c, newClientLabel c, newClientClass c, newClientCookie c, newClientModel c, C.Set . Set.toList . fromClientCapabilityList <$> newClientCapabilities c)
     retry x5 $ write insertClient (params LocalQuorum prm)
-  addMLSPublicKeysImpl uid newId (Map.assocs (newClientMLSPublicKeys c))
+  addMLSPublicKeysImpl (not clientAlreadyExists) uid newId (Map.assocs (newClientMLSPublicKeys c))
 
 lookupClientImpl :: (MonadClient m) => UserId -> ClientId -> m (Maybe Client)
 lookupClientImpl u c = do
@@ -181,17 +183,43 @@ getActivityTimestampsImpl uid = do
 
 deleteImpl ::
   (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) =>
+  Bool ->
   UserId ->
   ClientId ->
   Sem r ()
-deleteImpl u c = do
+deleteImpl publishRevisions u c = do
   runCasClient $ do
+    retireMLSClient publishRevisions u c
     retry x5 $ write removeClient (params LocalQuorum (u, c))
     retry x5 $ write removeClientKeys (params LocalQuorum (u, c))
   inputs (.prekeyLocking) >>= \case
     Left _ -> pure ()
     Right optLockEnv ->
       embedToFinal . runInputConst optLockEnv $ deleteOptLock u c
+
+-- Advance the package revision while retaining the public key rows. Keeping a
+-- regular row in this partition is necessary because 'mls_revisions' is static:
+-- deleting the final key row leaves a static-only partition, and Cassandra's
+-- LWT response for a subsequent insert contains a null 'client' value.
+retireMLSClient :: (MonadClient m) => Bool -> UserId -> ClientId -> m ()
+retireMLSClient publishRevisions u c = go (3 :: Int)
+  where
+    client = clientToText c
+    go retries = do
+      snapshot <- lookupMLSKeySnapshotImpl u c
+      unless (Map.null snapshot.keys) $ do
+        fresh <- if publishRevisions || isJust snapshot.revision then Just <$> randomId else pure Nothing
+        rows <-
+          transBatch LocalQuorum LocalSerialConsistency $
+            [BatchQuery retireMLSRevisionQuery (client, fresh, u, client, snapshot.revision)]
+        case rows of
+          row : _ | Right (Just True) <- C.fromRow 0 row -> pure ()
+          row : _ | Right (Just False) <- C.fromRow 0 row, retries > 0 -> go (retries - 1)
+          _ -> liftIO $ fail "Could not retire the MLS keys for this client"
+
+retireMLSRevisionQuery :: QueryString W (Text, Maybe MLSKeyRevision, UserId, Text, Maybe MLSKeyRevision) Row
+retireMLSRevisionQuery =
+  "UPDATE mls_public_keys SET mls_revisions[?] = ? WHERE user = ? IF mls_revisions[?] = ?"
 
 updateLabelImpl :: (MonadClient m) => UserId -> ClientId -> Maybe Text -> m ()
 updateLabelImpl u c l = retry x5 $ write updateClientLabelQuery (params LocalQuorum (l, u, c))
@@ -267,32 +295,41 @@ lookupMLSPublicKeyImpl ::
   SignatureSchemeTag ->
   m (Maybe LByteString)
 lookupMLSPublicKeyImpl u c ss =
-  (fromBlob . runIdentity) <$$> retry x1 (query1 selectMLSPublicKey (params LocalQuorum (u, c, ss)))
+  do
+    clientExists <- isJust <$> retry x1 (query1 selectClientPresence (params LocalQuorum (u, c)))
+    if clientExists
+      then (fromBlob . runIdentity) <$$> retry x1 (query1 selectMLSPublicKey (params LocalQuorum (u, c, ss)))
+      else pure Nothing
 
 lookupMLSKeySnapshotImpl :: (MonadClient m) => UserId -> ClientId -> m MLSKeySnapshot
-lookupMLSKeySnapshotImpl u c =
-  toMLSKeySnapshot . map (\(revision, scheme, publicKey) -> (revision, scheme, LBS.toStrict (fromBlob publicKey)))
-    <$> retry x1 (query selectMLSKeySnapshot (params LocalSerial (clientToText c, u, c)))
+lookupMLSKeySnapshotImpl u c = do
+  snapshot <-
+    toMLSKeySnapshot . map (\(revision, scheme, publicKey) -> (revision, scheme, LBS.toStrict (fromBlob publicKey)))
+      <$> retry x1 (query selectMLSKeySnapshot (params LocalSerial (clientToText c, u, c)))
+  clientExists <- isJust <$> retry x1 (query1 selectClientPresence (params LocalQuorum (u, c)))
+  pure $ if clientExists then snapshot else snapshot {keys = mempty}
 
 addMLSPublicKeysImpl ::
   (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) =>
+  Bool ->
   UserId ->
   ClientId ->
   [(SignatureSchemeTag, ByteString)] ->
   Sem r (Maybe DuplicateMLSPublicKey)
-addMLSPublicKeysImpl u c keys =
-  runError (traverse_ (uncurry (addMLSPublicKey u c)) keys) >>= \case
+addMLSPublicKeysImpl allowExisting u c keys =
+  runError (traverse_ (\(scheme, keyBytes) -> addMLSPublicKey allowExisting u c scheme keyBytes) keys) >>= \case
     Left e -> pure $ Just e
     Right () -> pure Nothing
 
 addMLSPublicKey ::
   (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r, Member (Error DuplicateMLSPublicKey) r) =>
+  Bool ->
   UserId ->
   ClientId ->
   SignatureSchemeTag ->
   ByteString ->
   Sem r ()
-addMLSPublicKey u c ss pk = do
+addMLSPublicKey allowExisting u c ss pk = do
   rows <-
     runCasClient $
       trans
@@ -305,8 +342,9 @@ addMLSPublicKey u c ss pk = do
           }
   case rows of
     [row]
-      | C.fromRow 0 row /= Right (Just True) ->
-          throw DuplicateMLSPublicKey
+      | C.fromRow 0 row /= Right (Just True) -> do
+          existing <- if allowExisting then runCasClient (lookupMLSPublicKeyImpl u c ss) else pure Nothing
+          unless (maybe False ((== pk) . LBS.toStrict) existing) $ throw DuplicateMLSPublicKey
     _ -> pure ()
 
 -- | A lightweight transaction, so that concurrent rotations cannot both
@@ -398,6 +436,9 @@ selectPubClients = "SELECT client, class from clients where user = ?"
 
 selectClient :: PrepQuery R (UserId, ClientId) (ClientId, ClientType, UTCTimeMillis, Maybe Text, Maybe ClientClass, Maybe CookieLabel, Maybe Text, Maybe (C.Set ClientCapability), Maybe UTCTime)
 selectClient = "SELECT client, type, tstamp, label, class, cookie, model, capabilities, last_active from clients where user = ? and client = ?"
+
+selectClientPresence :: PrepQuery R (UserId, ClientId) (Identity ClientId)
+selectClientPresence = "SELECT client from clients where user = ? and client = ?"
 
 insertClientKey :: PrepQuery W (UserId, ClientId, PrekeyId, Text) ()
 insertClientKey = "INSERT INTO prekeys (user, client, key, data) VALUES (?, ?, ?, ?)"

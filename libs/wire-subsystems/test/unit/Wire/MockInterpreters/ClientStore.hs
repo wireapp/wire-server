@@ -21,6 +21,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
+import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.State
@@ -35,12 +36,14 @@ data StoredClient = StoredClient
     mlsRevision :: Maybe MLSKeyRevision
   }
 
-newtype ClientStoreState = ClientStoreState
-  { byUser :: Map UserId (Map ClientId StoredClient)
+data ClientStoreState = ClientStoreState
+  { byUser :: Map UserId (Map ClientId StoredClient),
+    retirements :: Map (UserId, ClientId) MLSKeyRevision,
+    retirementCount :: Word64
   }
 
 emptyClientStoreState :: ClientStoreState
-emptyClientStoreState = ClientStoreState mempty
+emptyClientStoreState = ClientStoreState mempty mempty 0
 
 runInMemoryClientStoreInterpreter :: InterpreterFor ClientStore r
 runInMemoryClientStoreInterpreter =
@@ -52,6 +55,7 @@ runInMemoryClientStoreInterpreterWithState = interpret handleClientStore
 handleClientStore :: (Member (State ClientStoreState) r) => ClientStore m a -> Sem r a
 handleClientStore = \case
   Upsert uid cid now new -> do
+    initialRevision <- gets (Map.lookup (uid, cid) . (.retirements))
     let client =
           Client
             { clientId = cid,
@@ -69,7 +73,7 @@ handleClientStore = \case
           StoredClient
             { client,
               prekeys = unpackLastPrekey new.newClientLastKey : new.newClientPrekeys,
-              mlsRevision = Nothing
+              mlsRevision = initialRevision
             }
     modify \st ->
       st
@@ -81,7 +85,18 @@ handleClientStore = \case
         }
     pure Nothing
   Delete uid cid ->
-    modify \st -> st {byUser = Map.update (\clients -> Just $ Map.delete cid clients) uid st.byUser}
+    modify \st ->
+      let existing = Map.lookup uid st.byUser >>= Map.lookup cid
+          removed = st {byUser = Map.update (Just . Map.delete cid) uid st.byUser}
+       in case existing of
+            Just stored
+              | isJust stored.mlsRevision || not (Map.null stored.client.clientMLSPublicKeys) ->
+                  let generation = st.retirementCount + 1
+                   in removed
+                        { retirements = Map.insert (uid, cid) (Id (UUID.fromWords64 maxBound generation)) st.retirements,
+                          retirementCount = generation
+                        }
+            _ -> removed
   UpdateLabel uid cid label ->
     modifyStoredClient uid cid \stored ->
       stored {client = stored.client {clientLabel = label}}

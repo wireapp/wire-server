@@ -60,11 +60,11 @@ import Wire.Sem.Logger qualified as Log
 
 interpretClientStoreToPostgres ::
   (PGConstraints r, Member TinyLog r) =>
-  InterpreterFor ClientStore r
-interpretClientStoreToPostgres = interpret $ \case
+  Bool -> InterpreterFor ClientStore r
+interpretClientStoreToPostgres publishRevisions = interpret $ \case
   -- Lifecycle
   Upsert uid cid timestamp nc -> upsertImpl uid cid timestamp nc
-  Delete uid cid -> deleteImpl uid cid
+  Delete uid cid -> deleteImpl publishRevisions uid cid
   UpdateLabel uid cid lbl -> runStatement (lbl, uid, cid) updateClientLabelStatement
   UpdateCapabilities uid cid caps ->
     runStatement (clientCapsToVector <$> caps, uid, cid) updateClientCapabilitiesStatement
@@ -110,27 +110,34 @@ upsertImpl ::
   UTCTimeMillis ->
   NewClient ->
   Sem r (Maybe DuplicateMLSPublicKey)
-upsertImpl uid cid now c = do
-  let keys = unpackLastPrekey (newClientLastKey c) : newClientPrekeys c
-  updatePrekeysImpl uid cid keys
-  runStatement
-    ( uid,
-      cid,
-      now,
-      newClientType c,
-      newClientLabel c,
-      newClientClass c,
-      newClientCookie c,
-      newClientModel c,
-      clientCapsToVector <$> newClientCapabilities c
-    )
-    upsertClientStatement
-  addMLSPublicKeysImpl uid cid (Map.assocs (newClientMLSPublicKeys c))
-
-deleteImpl :: (PGConstraints r) => UserId -> ClientId -> Sem r ()
-deleteImpl uid cid =
+upsertImpl uid cid now c =
   runTransactionWithRetry ReadCommitted Write $ do
-    Transaction.statement (uid, cid) deleteClientStatement
+    void $ Transaction.statement (uid, cid) lockClientLifecycleStatement
+    let keys = unpackLastPrekey (newClientLastKey c) : newClientPrekeys c
+    Transaction.statement (uid, cid, V.fromList (map (postgresMarshall . prekeyId) keys), V.fromList (map prekeyKey keys)) upsertPrekeysStatement
+    Transaction.statement
+      ( uid,
+        cid,
+        now,
+        newClientType c,
+        newClientLabel c,
+        newClientClass c,
+        newClientCookie c,
+        newClientModel c,
+        clientCapsToVector <$> newClientCapabilities c
+      )
+      upsertClientStatement
+    addMLSPublicKeysWith Transaction.statement uid cid (Map.assocs (newClientMLSPublicKeys c))
+
+deleteImpl :: (PGConstraints r) => Bool -> UserId -> ClientId -> Sem r ()
+deleteImpl publishRevisions uid cid = do
+  fresh <- embed randomId
+  runTransactionWithRetry ReadCommitted Write $ do
+    void $ Transaction.statement (uid, cid) lockClientLifecycleStatement
+    deleted <- Transaction.statement (uid, cid) deleteClientStatement
+    for_ deleted $ \(revision, hasKeys) ->
+      when (isJust revision || (publishRevisions && hasKeys)) $
+        Transaction.statement (uid, cid, fresh) retireMLSClientStatement
     Transaction.statement (uid, cid) deletePrekeysStatement
     Transaction.statement (uid, cid) deleteMLSPublicKeysStatement
 
@@ -195,11 +202,20 @@ addMLSPublicKeysImpl ::
   ClientId ->
   [(SignatureSchemeTag, ByteString)] ->
   Sem r (Maybe DuplicateMLSPublicKey)
-addMLSPublicKeysImpl uid cid keys = go keys
+addMLSPublicKeysImpl = addMLSPublicKeysWith runStatement
+
+addMLSPublicKeysWith ::
+  (Monad m) =>
+  ((UserId, ClientId, SignatureSchemeTag, ByteString) -> Hasql.Statement (UserId, ClientId, SignatureSchemeTag, ByteString) (Vector Bool) -> m (Vector Bool)) ->
+  UserId ->
+  ClientId ->
+  [(SignatureSchemeTag, ByteString)] ->
+  m (Maybe DuplicateMLSPublicKey)
+addMLSPublicKeysWith execute uid cid keys = go keys
   where
     go [] = pure Nothing
     go ((ss, pk) : rest) = do
-      rows <- runStatement (uid, cid, ss, pk) insertMLSPublicKeyStatement
+      rows <- execute (uid, cid, ss, pk) insertMLSPublicKeyStatement
       if V.null rows
         then pure $ Just DuplicateMLSPublicKey
         else go rest
@@ -422,9 +438,10 @@ upsertClientStatement =
        Maybe (Vector Int32)
      )
     [resultlessStatement|INSERT INTO clients
-                           (user_id, client_id, tstamp, type, label, class, cookie, model, capabilities)
+                           (user_id, client_id, tstamp, type, label, class, cookie, model, capabilities, mls_key_revision)
                          VALUES
-                           ($1 :: uuid, $2 :: text, $3 :: timestamptz, $4 :: int, $5 :: text?, $6 :: int?, $7 :: text?, $8 :: text?, $9 :: int[]?)
+                           ($1 :: uuid, $2 :: text, $3 :: timestamptz, $4 :: int, $5 :: text?, $6 :: int?, $7 :: text?, $8 :: text?, $9 :: int[]?,
+                            (SELECT next_revision FROM mls_client_retirements WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)))
                          ON CONFLICT (user_id, client_id) DO UPDATE
                          SET tstamp = ($3 :: timestamptz),
                              type = ($4 :: int),
@@ -477,11 +494,29 @@ upsertPrekeysStatement =
                          SET data = EXCLUDED.data
                         |]
 
-deleteClientStatement :: Hasql.Statement (UserId, ClientId) ()
-deleteClientStatement =
+-- Serialize registration and deletion even when no client row exists.
+lockClientLifecycleStatement :: Hasql.Statement (UserId, ClientId) Bool
+lockClientLifecycleStatement =
   lmapPG
-    [resultlessStatement|DELETE FROM clients
-                         WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+    [singletonStatement|SELECT true :: bool
+                        FROM pg_advisory_xact_lock(hashtextextended(($1 :: uuid)::text || ':' || ($2 :: text), 0))
+                       |]
+
+deleteClientStatement :: Hasql.Statement (UserId, ClientId) (Maybe (Maybe MLSKeyRevision, Bool))
+deleteClientStatement =
+  dimapPG
+    [maybeStatement|DELETE FROM clients
+                    WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)
+                    RETURNING mls_key_revision :: uuid?,
+                              EXISTS (SELECT 1 FROM mls_public_keys WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text)) :: bool
+                   |]
+
+retireMLSClientStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision) ()
+retireMLSClientStatement =
+  lmapPG
+    [resultlessStatement|INSERT INTO mls_client_retirements (user_id, client_id, next_revision)
+                         VALUES ($1 :: uuid, $2 :: text, $3 :: uuid)
+                         ON CONFLICT (user_id, client_id) DO UPDATE SET next_revision = EXCLUDED.next_revision
                         |]
 
 -- | Delete all prekeys of a client directly, bypassing the 'ClientStore'
