@@ -461,6 +461,7 @@ library
     Wire.PropertySubsystem.Interpreter
     Wire.ProposalStore
     Wire.ProposalStore.Cassandra
+    Wire.ProposalStore.Postgres
     Wire.RateLimit
     Wire.RateLimit.Interpreter
     Wire.Reporter
@@ -734,6 +735,7 @@ test-suite wire-subsystems-tests
     Wire.MockInterpreters.VerificationCodeStore
     Wire.NotificationSubsystem.InterpreterSpec
     Wire.PropertySubsystem.InterpreterSpec
+    Wire.ProposalStore.PostgresSpec
     Wire.RateLimited.InterpreterSpec
     Wire.SAMLEmailSubsystem.InterpreterSpec
     Wire.ScimExternalIdStore.MemSpec

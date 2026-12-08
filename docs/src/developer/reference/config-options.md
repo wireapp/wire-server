@@ -2441,6 +2441,7 @@ galley:
       oauthAuthCode: postgresql
       properties: postgresql
       notifications: postgresql
+      proposals: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2490,6 +2491,7 @@ The current settings and their background-worker flags are:
 - `connections` -> `migrateConnections`
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
+- `proposals` -> none. There is no copy of pending MLS proposals (they are short-lived: the epoch they belong to moves on, and rows expire after 28 days), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Switching from `cassandra` to `postgresql` drops the pending backend proposals stored in Cassandra at that moment.
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Gundeck itself now
@@ -2523,6 +2525,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          connections: cassandra
          oauthAuthCode: cassandra
          notifications: cassandra
+         proposals: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2608,6 +2611,7 @@ requires the `postgresql`, `postgresqlPool`, and a complete `postgresMigration` 
          oauthAuthCode: postgresql
          properties: postgresql
          notifications: postgresql
+         proposals: cassandra
    background-worker:
      config:
        migrateConversations: false
