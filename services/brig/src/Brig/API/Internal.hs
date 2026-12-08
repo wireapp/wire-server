@@ -778,8 +778,8 @@ sendMeetingEmailsH ::
 sendMeetingEmailsH s = do
   let changeSummary = fromMaybe "" s.changeSummary
   lift . liftSem $ for_ s.recipients $ \rcpt -> case s.kind of
-    MeetingEmailInvitation -> sendMeetingInvitationEmail rcpt s.hostName s.hostEmail s.meeting s.locale
-    MeetingEmailUpdate -> sendMeetingUpdateEmail rcpt s.hostName s.hostEmail s.meeting changeSummary s.locale
+    MeetingEmailInvitation -> sendMeetingInvitationEmail rcpt s.inviterName s.hostName s.hostEmail s.meeting s.locale
+    MeetingEmailUpdate -> sendMeetingUpdateEmail rcpt s.hostName s.hostEmail s.meeting changeSummary s.previousMeeting s.locale
     MeetingEmailCancel -> sendMeetingCancelEmail rcpt s.hostName s.hostEmail s.meeting s.locale
 
 -- Historically, this end-point was two end-points with distinct matching routes

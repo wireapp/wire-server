@@ -21,6 +21,7 @@ import Data.Code
 import Data.Domain (Domain (..))
 import Data.Id
 import Data.Json.Util
+import Data.LanguageCodes (ISO639_1 (EN))
 import Data.Map qualified as Map
 import Data.Misc (HttpsUrl (..))
 import Data.Qualified (Qualified (..))
@@ -30,7 +31,7 @@ import Data.Text.Ascii (AsciiChars (validate), encodeBase64Url)
 import Data.Text.Ascii qualified as Ascii
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding (decodeUtf8)
-import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
+import Data.Time (UTCTime (..), addUTCTime, fromGregorian, secondsToDiffTime)
 import Data.Time.Zones.All (TZLabel (..))
 import Data.UUID qualified as UUID
 import Imports
@@ -40,7 +41,7 @@ import Polysemy.Output
 import Test.Hspec
 import URI.ByteString (parseURI, strictURIParserOptions)
 import Wire.API.Locale
-import Wire.API.Meeting (Meeting (..), MeetingType (..), TimeZone (..))
+import Wire.API.Meeting (Meeting (..), MeetingType (..), PreviousMeeting (..), TimeZone (..))
 import Wire.API.User (InvitationCode (InvitationCode, fromInvitationCode))
 import Wire.API.User.Activation
 import Wire.API.User.Client (Client (..), ClientCapabilityList (..), ClientType (..))
@@ -92,6 +93,9 @@ spec = do
           it "update" $ testMeetingUpdateEmail ts
           it "cancel" $ testMeetingCancelEmail ts
           it "ics escapes and folds text" $ testMeetingIcsEscapesAndFoldsText ts
+          -- The update-blocks test asserts the English wording.
+          when (loc == Locale (Language EN) Nothing) $ it "update renders updated and previous values" $ testMeetingUpdateBlocksEmail ts
+          it "invitation by a non-host member" $ testMeetingInvitationByMemberEmail ts
 
 meetingFixture :: Meeting
 meetingFixture =
@@ -119,14 +123,16 @@ joinUrlFixture = HttpsUrl (fromRight (error "invalid test join URL") (parseURI s
 testMeetingInvitationEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingInvitationEmail templates = do
   let tpl = templates.meetingInvitationEmail
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding Nothing
-      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl branding (Just hostEmail)
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl templates.meetingHostClause branding Nothing Nothing
+      (rtErrs, rtMail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meetingFixture tpl templates.meetingHostClause branding (Just hostEmail) Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   assertNoErrors rtErrs
   mail.mailFrom.addressEmail `shouldBe` fromEmail tpl.meetingEmailSender
   mail.mailTo `shouldBe` [Address Nothing "invitee@example.com"]
-  lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
+  -- The subject no longer names the meeting (it follows the QA design); it
+  -- is localized, so only check that it rendered to something.
+  lookup "Subject" mail.mailHeaders `shouldSatisfy` maybe False (not . T.null)
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingInvitation"
   -- No Reply-To header when unconfigured; present when given.
   lookup "Reply-To" mail.mailHeaders `shouldBe` Nothing
@@ -144,7 +150,72 @@ testMeetingInvitationEmail templates = do
   ics `shouldSatisfy` T.isInfixOf "ORGANIZER;CN=\"Alice Host\":mailto:host@example.com"
   ics `shouldSatisfy` T.isInfixOf "mailto:invitee@example.com"
   ics `shouldSatisfy` T.isInfixOf "URL:https://meet.example.com/join/"
+  ics `shouldSatisfy` T.isInfixOf "DESCRIPTION:Join the meeting on Wire: https://meet.example.com/join/"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CONFIRMED"
+
+-- | An invitation sent on behalf of a member who is not the host names the
+-- inviter, then the host through the localised host clause, and leaves no
+-- placeholder unrendered.
+testMeetingInvitationByMemberEmail :: (HasCallStack) => MeetingTemplates -> Expectation
+testMeetingInvitationByMemberEmail templates = do
+  let to = fromJust $ emailAddressText "invitee@example.com"
+      render inviter =
+        run . runOutputList @Text $
+          renderMeetingInvitationEmail to hostName hostEmail meetingFixture templates.meetingInvitationEmail templates.meetingHostClause branding Nothing inviter
+      (errs, mail) = render (Just "Bob Member")
+      (hostErrs, hostMail) = render Nothing
+  assertNoErrors errs
+  assertNoErrors hostErrs
+  for_ [plainTextOf mail, htmlTextOf mail] $ \body -> do
+    body `shouldContain` "Bob Member"
+    -- The (localised) host clause names the host.
+    body `shouldContain` T.unpack hostName
+    body `shouldNotContain` "${"
+  -- Sent by the host: no host clause; everything is still rendered.
+  for_ [plainTextOf hostMail, htmlTextOf hostMail] $ \body ->
+    body `shouldNotContain` "${"
+
+testMeetingUpdateBlocksEmail :: (HasCallStack) => MeetingTemplates -> Expectation
+testMeetingUpdateBlocksEmail templates = do
+  let tpl = templates.meetingUpdateEmail
+      meeting = meetingFixture
+      previous =
+        PreviousMeeting
+          { previousTitle = unsafeRange "Old title",
+            previousStartTime = addUTCTime (-3600) meeting.startTime,
+            previousEndTime = addUTCTime 5400 meeting.startTime,
+            previousTzid = meeting.tzid
+          }
+      (errs, mail) =
+        run $
+          runOutputList @Text $
+            renderMeetingUpdateEmail to hostName hostEmail meeting "" (Just previous) tpl templates.meetingUpdateBlocks branding Nothing
+      to = fromJust $ emailAddressText "invitee@example.com"
+  assertNoErrors errs
+  let txt = plainTextOf mail
+      summary = "Time zone changed\r\nRecurrence changed"
+      (summaryErrs, summaryMail) =
+        run $
+          runOutputList @Text $
+            renderMeetingUpdateEmail to hostName hostEmail meeting summary Nothing tpl templates.meetingUpdateBlocks branding Nothing
+  assertNoErrors summaryErrs
+  for_
+    [ "Updated time:",
+      "11:00 AM – 12:00 PM (CEST)",
+      "Previous time:",
+      "10:00 AM – 12:30 PM (CEST)",
+      "Updated name:",
+      "Previous name:",
+      "Old title\n"
+    ]
+    (txt `shouldContain`)
+  htmlTextOf mail `shouldContain` "Previous name:"
+  -- One change per line, in the text and in the HTML; CR never survives.
+  plainTextOf summaryMail `shouldContain` "Time zone changed\nRecurrence changed"
+  htmlTextOf summaryMail `shouldContain` "Time zone changed<br />Recurrence changed"
+  plainTextOf summaryMail `shouldNotContain` "Updated time:"
+  htmlTextOf summaryMail `shouldNotContain` "${"
+  lookup "Subject" mail.mailHeaders `shouldBe` Just "Updated: Quarterly Sync"
 
 testMeetingUpdateEmail :: (HasCallStack) => MeetingTemplates -> Expectation
 testMeetingUpdateEmail templates = do
@@ -153,7 +224,7 @@ testMeetingUpdateEmail templates = do
       -- The update email carries a strictly larger SEQUENCE than the
       -- invitation (same UID) because updatedAt has moved on.
       meeting = meetingFixture {updatedAt = UTCTime (fromGregorian 2026 10 1) (secondsToDiffTime 3600)}
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingUpdateEmail to hostName hostEmail meeting summary tpl branding Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingUpdateEmail to hostName hostEmail meeting summary Nothing tpl templates.meetingUpdateBlocks branding Nothing
       to = fromJust $ emailAddressText "invitee@example.com"
   assertNoErrors errs
   mail.mailFrom.addressEmail `shouldBe` fromEmail tpl.meetingEmailSender
@@ -161,7 +232,6 @@ testMeetingUpdateEmail templates = do
   lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingUpdate"
   plainTextOf mail `shouldContain` T.unpack summary
-  plainTextOf mail `shouldContain` "Monday, 12 October 2026"
   let ics = unfoldIcs (icsRaw mail)
   ics `shouldSatisfy` T.isInfixOf "METHOD:REQUEST"
   ics `shouldSatisfy` T.isInfixOf "DTSTAMP:20261001T010000Z"
@@ -177,7 +247,7 @@ testMeetingCancelEmail templates = do
   mail.mailTo `shouldBe` [Address Nothing "invitee@example.com"]
   lookup "Subject" mail.mailHeaders `shouldSatisfy` isSubjectOf "Quarterly Sync"
   lookup "X-Zeta-Purpose" mail.mailHeaders `shouldBe` Just "MeetingCancellation"
-  plainTextOf mail `shouldContain` "Monday, 12 October 2026"
+  plainTextOf mail `shouldContain` "Monday, Oct. 12, 2026"
   let ics = unfoldIcs (icsRaw mail)
   ics `shouldSatisfy` T.isInfixOf "METHOD:CANCEL"
   ics `shouldSatisfy` T.isInfixOf "STATUS:CANCELLED"
@@ -222,10 +292,10 @@ testMeetingIcsEscapesAndFoldsText templates = do
       crTitle = unsafeRange "Standup\rURL:http://evil.example\rEND:VEVENT\rBEGIN:VALARM"
       crHost = "Alice\rHost \"Injected\""
       to = fromJust $ emailAddressText "invitee@example.com"
-      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl branding Nothing
+      (errs, mail) = run $ runOutputList @Text $ renderMeetingInvitationEmail to hostName hostEmail meeting tpl templates.meetingHostClause branding Nothing Nothing
       (crErrs, crMail) =
         run . runOutputList @Text $
-          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl branding Nothing
+          renderMeetingInvitationEmail to crHost hostEmail (meetingFixture {title = crTitle}) tpl templates.meetingHostClause branding Nothing Nothing
   assertNoErrors errs
   assertNoErrors crErrs
   let ics = icsRaw mail
@@ -252,6 +322,16 @@ plainTextOf mail =
         fromMaybe (error "No text part found") $
           find (\p -> p.partType == "text/plain; charset=utf-8") (head mail.mailParts)
    in case textPart.partContent of
+        PartContent content -> TL.unpack (decodeUtf8 content)
+        NestedParts ns -> error $ "Unexpected NestedParts: " ++ show ns
+
+-- | The HTML part of the mail's first alternative group.
+htmlTextOf :: (HasCallStack) => Mail -> String
+htmlTextOf mail =
+  let htmlPart' =
+        fromMaybe (error "No HTML part found") $
+          find (\p -> "text/html" `T.isPrefixOf` p.partType) (head mail.mailParts)
+   in case htmlPart'.partContent of
         PartContent content -> TL.unpack (decodeUtf8 content)
         NestedParts ns -> error $ "Unexpected NestedParts: " ++ show ns
 

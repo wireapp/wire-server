@@ -10,9 +10,8 @@ ${url} [${url}]
 
 Report abusive invitation link [${support}]
 
-What is Wire? Wire is the most secure collaboration platform. Work with your
-team and external partners wherever you are through messages, video conferencing
-and file sharing – always secured with end-to-end-encryption.
+What is Wire? Secure messaging, video calls, and file sharing for organizations,
+end-to-end encrypted by default.
 Learn more [https://wire.com/].
 
 Any questions? Contact us [${support}]

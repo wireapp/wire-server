@@ -24,6 +24,7 @@ module Wire.EmailSubsystem.Interpreter where
 import Data.Code qualified as Code
 import Data.Id
 import Data.Json.Util
+import Data.List qualified as List
 import Data.Map as Map
 import Data.Misc (httpsUrlToText)
 import Data.Range (fromRange)
@@ -34,7 +35,7 @@ import Data.Text.Encoding qualified as T
 import Data.Text.Lazy (toStrict)
 import Data.Text.Lazy qualified as TL
 import Data.Text.Template
-import Data.Time (defaultTimeLocale, formatTime, timeZoneName, utcToZonedTime)
+import Data.Time (UTCTime, defaultTimeLocale, formatTime, timeZoneName, utcToZonedTime)
 import Data.Time.Zones (timeZoneForUTCTime)
 import Data.UUID (toText)
 import Data.X509.Extended
@@ -50,7 +51,7 @@ import SAML2.WebSSO
 import System.Logger (field, msg, val)
 import URI.ByteString (URI, serializeURIRef')
 import Wire.API.Locale
-import Wire.API.Meeting (Meeting (..), timeZoneTZ)
+import Wire.API.Meeting (Meeting (..), PreviousMeeting (..), TimeZone, timeZoneTZ)
 import Wire.API.User
 import Wire.API.User.Activation
 import Wire.API.User.Client (Client (..))
@@ -87,10 +88,10 @@ emailSubsystemInterpreter EmailTemplates {userTemplates = userTpls, teamTemplate
   SendNewTeamOwnerWelcomeEmail email tid teamName loc name -> sendNewTeamOwnerWelcomeEmailImpl teamTpls branding email tid teamName loc name
   SendSAMLIdPChanged email tid mbUid addedCerts removedCerts idPId oldIssuer oldEndpoint newIssuer newEndpoint mLocale ->
     sendSAMLIdPChangedImpl teamTpls branding email tid mbUid addedCerts removedCerts idPId oldIssuer oldEndpoint newIssuer newEndpoint mLocale
-  SendMeetingInvitationEmail email hostName hostEmail meeting mLocale ->
-    sendMeetingInvitationMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting mLocale
-  SendMeetingUpdateEmail email hostName hostEmail meeting changeSummary mLocale ->
-    sendMeetingUpdateMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting changeSummary mLocale
+  SendMeetingInvitationEmail email inviterName hostName hostEmail meeting mLocale ->
+    sendMeetingInvitationMailImpl meetingTpls branding meetingReplyTo email inviterName hostName hostEmail meeting mLocale
+  SendMeetingUpdateEmail email hostName hostEmail meeting changeSummary previous mLocale ->
+    sendMeetingUpdateMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting changeSummary previous mLocale
   SendMeetingCancelEmail email hostName hostEmail meeting mLocale ->
     sendMeetingCancelMailImpl meetingTpls branding meetingReplyTo email hostName hostEmail meeting mLocale
 
@@ -748,15 +749,18 @@ sendMeetingInvitationMailImpl ::
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
   EmailAddress ->
+  -- | Display name of the user who added the recipient; 'Nothing' means the
+  -- creator.
+  Maybe Text ->
   Text ->
   EmailAddress ->
   Meeting ->
   Maybe Locale ->
   Sem r ()
-sendMeetingInvitationMailImpl meetingTemplates branding replyTo email hostName hostEmail meeting mLocale = do
+sendMeetingInvitationMailImpl meetingTemplates branding replyTo email inviterName hostName hostEmail meeting mLocale = do
   let kind = "meeting invitation email"
-      tpl = meetingInvitationEmail . snd $ forLocale mLocale meetingTemplates
-  mail <- logEmailRenderErrors kind $ renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo
+      tpls = snd $ forLocale mLocale meetingTemplates
+  mail <- logEmailRenderErrors kind $ renderMeetingInvitationEmail email hostName hostEmail meeting tpls.meetingInvitationEmail tpls.meetingHostClause branding replyTo inviterName
   sendMeetingMailBestEffort kind email (sendMail mail)
 
 sendMeetingUpdateMailImpl ::
@@ -770,12 +774,19 @@ sendMeetingUpdateMailImpl ::
   EmailAddress ->
   Meeting ->
   Text ->
+  Maybe PreviousMeeting ->
   Maybe Locale ->
   Sem r ()
-sendMeetingUpdateMailImpl meetingTemplates branding replyTo email hostName hostEmail meeting changeSummary mLocale = do
+sendMeetingUpdateMailImpl meetingTemplates branding replyTo email hostName hostEmail meeting changeSummary previous mLocale = do
   let kind = "meeting update email"
-      tpl = meetingUpdateEmail . snd $ forLocale mLocale meetingTemplates
-  mail <- logEmailRenderErrors kind $ renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary tpl branding replyTo
+      -- A locale whose update email predates the change blocks gets the
+      -- default locale's, which shows the updated/previous values.
+      localized = snd (forLocale mLocale meetingTemplates)
+      ts =
+        if localized.meetingUpdateHasBlocks
+          then localized
+          else snd (locDefault meetingTemplates)
+  mail <- logEmailRenderErrors kind $ renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary previous ts.meetingUpdateEmail ts.meetingUpdateBlocks branding replyTo
   sendMeetingMailBestEffort kind email (sendMail mail)
 
 sendMeetingCancelMailImpl ::
@@ -796,60 +807,121 @@ sendMeetingCancelMailImpl meetingTemplates branding replyTo email hostName hostE
   mail <- logEmailRenderErrors kind $ renderMeetingCancelEmail email hostName hostEmail meeting tpl branding replyTo
   sendMeetingMailBestEffort kind email (sendMail mail)
 
+-- | What differs between two emails about the same meeting.
+data MeetingEmailContext = MeetingEmailContext
+  { -- | Display name and verified address of the meeting creator.
+    ctxHost :: !(Text, EmailAddress),
+    -- | Display name of the member who added the recipients when it is not
+    -- the creator; 'Nothing' means the creator.
+    ctxInviter :: !(Maybe Text),
+    -- | Lines describing changes other than title and times.
+    ctxChangeSummary :: !Text,
+    -- | The meeting before the update, when its title or times changed.
+    ctxPrevious :: !(Maybe PreviousMeeting),
+    -- | Rendered @${host_clause}@: the localised host clause when the inviter
+    -- is not the host, empty otherwise.
+    ctxHostClause :: !Text
+  }
+
+-- | Context of an email from the host with nothing else to tell.
+baseMeetingEmailContext :: (Text, EmailAddress) -> MeetingEmailContext
+baseMeetingEmailContext host =
+  MeetingEmailContext
+    { ctxHost = host,
+      ctxInviter = Nothing,
+      ctxChangeSummary = "",
+      ctxPrevious = Nothing,
+      ctxHostClause = ""
+    }
+
 -- | Replacement map shared by all meeting emails. Branding keys
 -- (brand_*/support/legal/misuse/copyright) come from the branding map itself;
 -- @join_url@ is rendered from the mandatory @link@ field. @ics_url@ is a @cid:@
 -- reference to the @text/calendar@ part attached to the same mail.
-meetingEmailReplace :: Meeting -> Text -> Text -> Text -> Map Text Text
-meetingEmailReplace meeting hostName hostEmail changeSummary =
+meetingEmailReplace :: Meeting -> MeetingEmailContext -> Map Text Text
+meetingEmailReplace meeting MeetingEmailContext {..} =
   brandingPlaceholders
-    -- meeting_title (user-controlled) and host_name flow into the Subject
-    -- header: strip CR/LF so they cannot inject headers.
+    -- meeting_title and host_name flow into the Subject header: strip
+    -- CR/LF so they cannot inject headers. The change summary keeps its line
+    -- breaks (one change per line); it never reaches a header.
     & Map.insert "meeting_title" (noCrLf (fromRange meeting.title))
     & Map.insert "host_name" (noCrLf hostName)
-    & Map.insert "host_email" hostEmail
-    & Map.insert "change_summary" (noCrLf changeSummary)
+    & Map.insert "host_email" (fromEmail hostEmail)
+    & Map.insert "inviter_name" (noCrLf (fromMaybe hostName ctxInviter))
+    & Map.insert "inviter_email_part" (maybe ("(" <> fromEmail hostEmail <> ") ") (const "") ctxInviter)
+    -- A translated clause wrapped over several lines stays one line.
+    & Map.insert "host_clause" (T.map (\c -> if c == '\r' || c == '\n' then ' ' else c) ctxHostClause)
+    & Map.insert "change_summary" (T.filter (/= '\r') ctxChangeSummary)
     & Map.insert "join_url" (httpsUrlToText meeting.link)
     & Map.insert "ics_url" icsCidUrl
+    & (`Map.union` foldMap previousPlaceholders ctxPrevious)
   where
+    (hostName, hostEmail) = ctxHost
     noCrLf = T.filter (\c -> c /= '\r' && c /= '\n')
-    zone t = timeZoneForUTCTime (timeZoneTZ meeting.tzid) t
-    zonedStart = utcToZonedTime (zone meeting.startTime) meeting.startTime
-    zonedEnd = utcToZonedTime (zone meeting.endTime) meeting.endTime
-    -- NOTE: English date/month names are used for all locales (deterministic
-    -- rendering); localizing formatted dates is a known limitation.
+    (date, timeRange, zone) = meetingSlot meeting.tzid meeting.startTime meeting.endTime
     brandingPlaceholders =
       Map.fromList
-        [ ("start_date", T.pack (formatTime defaultTimeLocale "%A, %d %B %Y" zonedStart)),
-          ("start_time", T.pack (formatTime defaultTimeLocale "%H:%M" zonedStart)),
-          ("end_time", T.pack (formatTime defaultTimeLocale "%H:%M" zonedEnd)),
-          ("timezone_short", T.pack (timeZoneName (zone meeting.startTime)))
+        [ ("start_date", date),
+          ("time_range", timeRange),
+          ("start_time", T.pack (formatTime defaultTimeLocale "%-I:%M %p" (zoned meeting.tzid meeting.startTime))),
+          ("end_time", T.pack (formatTime defaultTimeLocale "%-I:%M %p" (zoned meeting.tzid meeting.endTime))),
+          ("timezone_short", zone)
         ]
+    previousPlaceholders PreviousMeeting {..} =
+      let (pDate, pTimeRange, pZone) = meetingSlot previousTzid previousStartTime previousEndTime
+       in Map.fromList
+            [ ("previous_start_date", pDate),
+              ("previous_time_range", pTimeRange),
+              ("previous_timezone_short", pZone),
+              ("previous_title", noCrLf (fromRange previousTitle))
+            ]
+
+    zoned tzid t = utcToZonedTime (timeZoneForUTCTime (timeZoneTZ tzid) t) t
+
+    -- \| (date, time range, zone abbreviation) of a meeting slot in its time
+    -- zone, in the format of the email designs: @Tuesday, Sep. 12, 2025@,
+    -- @10:20 – 11:00 PM@ (the start keeps its meridiem when it differs from
+    -- the end's). English names are used for all locales (deterministic
+    -- rendering); localizing formatted dates is a known limitation.
+    meetingSlot :: TimeZone -> UTCTime -> UTCTime -> (Text, Text, Text)
+    meetingSlot tzid start end =
+      ( T.pack (formatTime defaultTimeLocale "%A, %b. %-d, %Y" zonedStart),
+        T.pack (formatTime defaultTimeLocale "%-I:%M" zonedStart)
+          <> startMeridiem
+          <> " – "
+          <> T.pack (formatTime defaultTimeLocale "%-I:%M %p" zonedEnd),
+        T.pack (timeZoneName (timeZoneForUTCTime (timeZoneTZ tzid) start))
+      )
+      where
+        zonedStart = zoned tzid start
+        zonedEnd = zoned tzid end
+        startMeridiem
+          | formatTime defaultTimeLocale "%p" zonedStart == formatTime defaultTimeLocale "%p" zonedEnd = ""
+          | otherwise = " " <> T.pack (formatTime defaultTimeLocale "%p" zonedStart)
 
 renderMeetingEmail ::
   (Member (Output Text) r) =>
   -- | recipient
   EmailAddress ->
-  -- | host name
-  Text ->
-  -- | host email
-  EmailAddress ->
   Meeting ->
-  -- | change summary; empty for non-update emails
-  Text ->
+  MeetingEmailContext ->
   -- | X-Zeta-Purpose header value
   Text ->
   -- | ICS method for the attached calendar part
   IcsMethod ->
   MeetingEmailTemplate ->
+  -- | Blocks for the @${update_blocks}@ placeholder ('Nothing' for the
+  -- other email kinds).
+  Maybe MeetingUpdateBlocks ->
   Branding ->
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
   Sem r Mail
-renderMeetingEmail email hostName hostEmail meeting changeSummary purpose icsMethod MeetingEmailTemplate {..} branding replyTo = do
-  let replace = meetingEmailReplace meeting hostName (fromEmail hostEmail) changeSummary `Map.union` branding
-  txt <- renderTextWithBrandingSem meetingEmailBodyText replace
-  html <- renderHtmlWithBrandingSem meetingEmailBodyHtml replace
+renderMeetingEmail email meeting ctx purpose icsMethod MeetingEmailTemplate {..} mBlocks branding replyTo = do
+  let replace = meetingEmailReplace meeting ctx `Map.union` branding
+  (txtBlocks, htmlBlocks) <- renderUpdateBlocks meeting mBlocks ctx replace
+  txt <- renderTextWithBrandingSem meetingEmailBodyText (Map.insert "update_blocks" (toStrict txtBlocks) replace)
+  html <- renderHtmlWithBrandingSemRaw ["update_blocks"] meetingEmailBodyHtml (Map.insert "update_blocks" (toStrict htmlBlocks) replace)
   subj <- renderTextWithBrandingSem meetingEmailSubject replace
   pure
     (emptyMail from)
@@ -859,11 +931,40 @@ renderMeetingEmail email hostName hostEmail meeting changeSummary purpose icsMet
             ++ [ ("Subject", toStrict subj),
                  ("X-Zeta-Purpose", purpose)
                ],
-        mailParts = [[plainPart txt, htmlPart html], [icsAttachment icsMethod meeting hostName hostEmail email]]
+        mailParts = [[plainPart txt, htmlPart html], [uncurry (icsAttachment icsMethod meeting) ctx.ctxHost email]]
       }
   where
     from = Address (Just meetingEmailSenderName) (fromEmail meetingEmailSender)
     to = Address Nothing (fromEmail email)
+
+-- | The @${update_blocks}@ placeholder: one block per kind of change.
+renderUpdateBlocks ::
+  (Member (Output Text) r) =>
+  Meeting ->
+  Maybe MeetingUpdateBlocks ->
+  MeetingEmailContext ->
+  Map Text Text ->
+  Sem r (TL.Text, TL.Text)
+renderUpdateBlocks _ Nothing _ _ = pure ("", "")
+renderUpdateBlocks meeting (Just MeetingUpdateBlocks {..}) MeetingEmailContext {..} replace = do
+  let titleChanged = maybe False (\p -> p.previousTitle /= meeting.title) ctxPrevious
+      timesChanged =
+        maybe
+          False
+          (\p -> p.previousStartTime /= meeting.startTime || p.previousEndTime /= meeting.endTime)
+          ctxPrevious
+      selected =
+        [updateBlockTime | timesChanged]
+          <> [updateBlockName | titleChanged]
+          <> [updateBlockSummary | not (T.null (T.strip ctxChangeSummary))]
+  txt <- mapM (\b -> renderTextWithBrandingSem (blockText b) replace) selected
+  html <- mapM (\b -> renderHtmlWithBrandingSemWith escapeHtmlLines (blockHtml b) replace) selected
+  -- The fragments carry no trailing newline; end the text blocks on a line
+  -- of their own so they do not run into the template's next line.
+  pure $
+    if List.null selected
+      then ("", "")
+      else (TL.intercalate "\n\n" txt <> "\n\n", TL.concat html)
 
 renderMeetingInvitationEmail ::
   (Member (Output Text) r) =>
@@ -875,12 +976,26 @@ renderMeetingInvitationEmail ::
   EmailAddress ->
   Meeting ->
   MeetingEmailTemplate ->
+  -- | Host clause, rendered into @${host_clause}@ when the inviter is not the
+  -- host.
+  MeetingBlockTemplate ->
   Branding ->
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
+  -- | Display name of the user who added the recipient; 'Nothing' means the
+  -- creator.
+  Maybe Text ->
   Sem r Mail
-renderMeetingInvitationEmail email hostName hostEmail meeting tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting "" "MeetingInvitation" IcsRequest tpl branding replyTo
+renderMeetingInvitationEmail email hostName hostEmail meeting tpl hostClauseTpl branding replyTo inviterName = do
+  let ctx = (baseMeetingEmailContext (hostName, hostEmail)) {ctxInviter = inviterName}
+  -- Rendered from the text variant only and inserted as a plain value: the
+  -- HTML template escapes it like any other placeholder (markup in the
+  -- fragment's HTML variant is not used). Only trailing whitespace is
+  -- dropped, as a leading space can be part of the translated clause.
+  hostClause <- case inviterName of
+    Nothing -> pure ""
+    Just _ -> T.dropWhileEnd isSpace . toStrict <$> renderTextWithBrandingSem hostClauseTpl.blockText (meetingEmailReplace meeting ctx `Map.union` branding)
+  renderMeetingEmail email meeting ctx {ctxHostClause = hostClause} "MeetingInvitation" IcsRequest tpl Nothing branding replyTo
 
 renderMeetingUpdateEmail ::
   (Member (Output Text) r) =>
@@ -893,13 +1008,16 @@ renderMeetingUpdateEmail ::
   Meeting ->
   -- | human-readable change summary
   Text ->
+  -- | The meeting before the update, when its title or times changed.
+  Maybe PreviousMeeting ->
   MeetingEmailTemplate ->
+  MeetingUpdateBlocks ->
   Branding ->
   -- | Optional Reply-To address.
   Maybe EmailAddress ->
   Sem r Mail
-renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting changeSummary "MeetingUpdate" IcsRequest tpl branding replyTo
+renderMeetingUpdateEmail email hostName hostEmail meeting changeSummary previous tpl blocks branding replyTo =
+  renderMeetingEmail email meeting (baseMeetingEmailContext (hostName, hostEmail)) {ctxChangeSummary = changeSummary, ctxPrevious = previous} "MeetingUpdate" IcsRequest tpl (Just blocks) branding replyTo
 
 renderMeetingCancelEmail ::
   (Member (Output Text) r) =>
@@ -916,7 +1034,7 @@ renderMeetingCancelEmail ::
   Maybe EmailAddress ->
   Sem r Mail
 renderMeetingCancelEmail email hostName hostEmail meeting tpl branding replyTo =
-  renderMeetingEmail email hostName hostEmail meeting "" "MeetingCancellation" IcsCancel tpl branding replyTo
+  renderMeetingEmail email meeting (baseMeetingEmailContext (hostName, hostEmail)) "MeetingCancellation" IcsCancel tpl Nothing branding replyTo
 
 -------------------------------------------------------------------------------
 -- MIME Conversions

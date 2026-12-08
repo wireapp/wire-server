@@ -15,6 +15,8 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
+-- | Interpreter for 'MeetingNotifier': pushes for meeting conversations and
+-- (when meeting emails are enabled) invitation emails on member-add.
 module Wire.MeetingNotifier.Interpreter
   ( interpretMeetingNotifier,
   )
@@ -22,34 +24,55 @@ where
 
 import Data.ByteString.Conversion (toByteString')
 import Data.Id
-import Data.Qualified (Local, Qualified (..), tDomain, tUnqualified)
+import Data.Qualified (Local, Qualified (..), qUnqualified, tDomain, tUnqualified)
 import Imports
 import Polysemy
+import Polysemy.Async (Async)
 import Polysemy.TinyLog (TinyLog)
 import Polysemy.TinyLog qualified as TinyLog
 import System.Logger qualified as Log
 import Wire.API.Event.Meeting qualified as MeetingEvent
+import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CodeStore (CodeStore)
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
+import Wire.Licensing.Effect (Licensing)
 import Wire.MeetingNotifier
 import Wire.MeetingsStore qualified as Store
+import Wire.MeetingsSubsystem.Email qualified as Email
 import Wire.MeetingsSubsystem.Notification
 import Wire.NotificationSubsystem
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now qualified as Now
 import Wire.StoredConversation (LocalMember)
 
--- | Interpret 'MeetingNotifier'.
+-- | Interpret 'MeetingNotifier': member-add pushes the event and emails an
+-- invitation to the registered users added (when meeting emails are enabled
+-- and the conversation's team has the meetings feature enabled).
 interpretMeetingNotifier ::
   ( Member Store.MeetingsStore r,
     Member NotificationSubsystem r,
     Member Now r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member CodeStore r,
+    Member BrigAPIAccess r,
+    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
+    Member Async r,
+    Member (Final IO) r
   ) =>
+  -- | Whether @settings.meetings.emailsEnabled@ is set
+  -- ('MeetingSystemConfig.emailsEnabled'); gates the invitation emails sent
+  -- on member-add and the cancellation emails sent on member-remove.
+  Bool ->
   InterpreterFor MeetingNotifier r
-interpretMeetingNotifier = interpret $ \case
-  NotifyMeetingMembersAdded qUser qConvId mTeamId users ->
+interpretMeetingNotifier emailsEnabled = interpret $ \case
+  NotifyMeetingMembersAdded qUser qConvId mTeamId users -> do
     notifyMeetingMembersAddedImpl qUser qConvId mTeamId users
-  NotifyMeetingMembersRemoved qUser qConvId mTeamId users ->
+    when emailsEnabled $ emailMeetingMembersAddedImpl qUser qConvId mTeamId users
+  NotifyMeetingMembersRemoved qUser qConvId mTeamId users -> do
     notifyMeetingMembersRemovedImpl qUser qConvId mTeamId users
+    when emailsEnabled $
+      Email.sendMeetingMembersRemovedEmailAsync (qDomain qConvId) qConvId mTeamId users (qUnqualified qUser)
   NotifyMeetingEvent lUser conn members qConvId mTeamId meetingType qMeetingId ->
     notifyMeetingEventImpl lUser conn members qConvId mTeamId meetingType qMeetingId
 
@@ -87,6 +110,37 @@ notifyMeetingMembersAddedImpl qUser qConvId mTeamId users = do
         mTeamId
         MeetingEvent.MemberAdd
         (Qualified meeting.id (qDomain qConvId))
+
+-- | Invitation emails for a member-add, one per alive meeting of the
+-- conversation. Only reached when meeting emails are enabled; every lookup
+-- happens in the detached child, see
+-- 'Email.sendMeetingMembersAddedEmailAsync'.
+emailMeetingMembersAddedImpl ::
+  ( Member Store.MeetingsStore r,
+    Member CodeStore r,
+    Member BrigAPIAccess r,
+    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
+    Member Async r,
+    Member (Final IO) r,
+    Member TinyLog r,
+    Member Now r
+  ) =>
+  Qualified UserId ->
+  Qualified ConvId ->
+  Maybe TeamId ->
+  [UserId] ->
+  Sem r ()
+emailMeetingMembersAddedImpl qUser qConvId mTeamId users =
+  -- The committer is never a recipient: a self-add is a join, not an
+  -- invitation (a pure external commit can list the committer among the
+  -- added users).
+  Email.sendMeetingMembersAddedEmailAsync
+    (qDomain qConvId)
+    qConvId
+    mTeamId
+    (filter (/= qUnqualified qUser) users)
+    (qUnqualified qUser)
 
 -- | Deliver @meeting.delete@ notifications fire-and-forget via 'pushNotificationAsync'. Resolve each alive meeting for the conversation and notify only the users removed by the successful membership commit, logging a warning when no alive meeting is found.
 notifyMeetingMembersRemovedImpl ::

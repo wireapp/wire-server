@@ -1,0 +1,5 @@
+Aktualisierte Name:
+${meeting_title}
+
+Vorheriger Name:
+${previous_title}
