@@ -18,9 +18,11 @@
 module Test.MLS.KeyRotation where
 
 import API.Brig
+import qualified API.BrigCommon as BrigCommon
 import qualified Crypto.PubKey.Ed25519 as Ed25519
 import MLS.Util
 import SetupHelpers
+import Testlib.Prekeys (getLastPrekey)
 import Testlib.Prelude
 
 -- | Key rotation is only supported for Ed25519 by the test helpers.
@@ -99,7 +101,9 @@ rotationInvalidatesEveryCipherSuite storage =
     $ \domain -> do
       let otherSuite = Ciphersuite "0x0002"
       alice <- randomUser domain def
-      alice1 <- createMLSClient def {ciphersuites = [rotationSuite, otherSuite], credType = X509CredentialType} alice
+      lastKey <- getLastPrekey
+      let registration = def {BrigCommon.lastPrekey = Just lastKey}
+      alice1 <- createMLSClient def {ciphersuites = [rotationSuite, otherSuite], credType = X509CredentialType, clientArgs = registration} alice
       void $ uploadNewKeyPackage otherSuite alice1
       (oldKeyPackage, _) <- generateKeyPackage alice1 rotationSuite
 
@@ -118,6 +122,14 @@ rotationInvalidatesEveryCipherSuite storage =
       alice1 `shouldHaveKeyPackages` 0
       void $ uploadNewKeyPackage rotationSuite alice1
       alice1 `shouldHaveKeyPackages` 1
+
+      deleteClient alice alice1.client >>= assertSuccess
+      recreated <- createWireClient alice registration
+      recreated.client `shouldMatch` alice1.client
+      updateClient recreated def {mlsPublicKeys = Just rotation.publicKeys} >>= assertSuccess
+      recreated `shouldHaveKeyPackages` 0
+      void $ uploadNewKeyPackage rotationSuite recreated
+      recreated `shouldHaveKeyPackages` 1
 
 testRotateMLSKeyRetry :: (HasCallStack) => App ()
 testRotateMLSKeyRetry = do

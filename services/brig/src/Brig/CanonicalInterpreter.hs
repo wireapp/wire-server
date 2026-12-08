@@ -421,12 +421,13 @@ runBrigToIO e (AppT ma) = do
                 e.randomPrekeyLocalLock,
             casClient = e.casClient
           }
+      publishRevisions = fromMaybe False e.settings.publishMlsKeyRevisions
       clientSubsystemConfig =
         ClientSubsystemConfig
           { userMaxPermClients = fromMaybe Opt.defUserMaxPermClients e.settings.userMaxPermClients,
             consumableNotificationsEnabled = e.settings.consumableNotifications,
             keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime,
-            publishMlsKeyRevisions = fromMaybe False e.settings.publishMlsKeyRevisions
+            publishMlsKeyRevisions = publishRevisions
           }
       backendNotificationQueueEnv =
         BackendNotificationQueueAccess.Env
@@ -452,8 +453,8 @@ runBrigToIO e (AppT ma) = do
       -- Clients have no dual-write interpreter; 'MigrationToPostgresql' is
       -- rejected at startup in 'Brig.App.newEnv'.
       clientStore = case e.postgresMigration.clients of
-        CassandraStorage -> interpretClientStoreCassandra clientStoreCassandraEnv
-        PostgresqlStorage -> interpretClientStoreToPostgres
+        CassandraStorage -> interpretClientStoreCassandra publishRevisions clientStoreCassandraEnv
+        PostgresqlStorage -> interpretClientStoreToPostgres publishRevisions
         MigrationToPostgresql ->
           error "brig.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
 

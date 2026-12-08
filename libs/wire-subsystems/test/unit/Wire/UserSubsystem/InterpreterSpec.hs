@@ -1808,8 +1808,9 @@ mkFakeBackend mlsFlag users =
     { serverMls = mlsFlag,
       storedUsers = fst <$> uniqueUsers,
       clientState =
-        ClientStoreState
-          (Map.fromList [(user.id, storedClients clients) | (user, clients) <- uniqueUsers]),
+        emptyClientStoreState
+          { byUser = Map.fromList [(user.id, storedClients clients) | (user, clients) <- uniqueUsers]
+          },
       keyPackages =
         S.fromList
           [ (user.id, cid, suite)

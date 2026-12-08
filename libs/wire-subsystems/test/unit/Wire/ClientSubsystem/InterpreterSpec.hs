@@ -564,6 +564,28 @@ instance Arbitrary FakeUpdateClient where
 
 keyRotationSpec :: Spec
 keyRotationSpec = describe "MLS key rotation" do
+  it "gives a recreated client a fresh package scope when its last prekey is reused" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        testResult = runWithRotationClient fixture \uid cid -> do
+          updateClient uid cid (rotationUpdate fixture)
+          previous <- lookupMLSKeySnapshot uid cid
+          delete uid cid
+          deleted <- lookupMLSKeySnapshot uid cid
+          let registration =
+                (newClient PermanentClientType fixture.lastKey)
+                  { newClientMLSPublicKeys = Map.singleton Ed25519 fixture.newKey
+                  }
+          recreated <- addClient (toLocalUnsafe testDomain uid) Nothing registration
+          current <- lookupMLSKeySnapshot uid recreated.clientId
+          packages <- lookupKeyPackagesBulk [(current.revision, uid, recreated.clientId, rotationSuite)]
+          previousPackages <- lookupKeyPackagesBulk [(previous.revision, uid, cid, rotationSuite)]
+          pure (cid == recreated.clientId, previous.revision, deleted.keys, current.revision, packages, map fst (concat (Map.elems previousPackages)))
+    testResult.result `shouldSatisfy` \case
+      Right (True, Just previous, deletedKeys, Just current, packages, oldRefs) ->
+        Map.null deletedKeys && previous /= current && Map.null packages && oldRefs == [ref]
+      _ -> False
+
   it "keeps staged packages only when publication succeeds" do
     fixture <- mkRotationFixture
     let ref = rotationKeyPackageRef fixture

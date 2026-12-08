@@ -1718,6 +1718,19 @@ CREATE TABLE public.mls_key_packages (
 ALTER TABLE public.mls_key_packages OWNER TO "wire-server";
 
 --
+-- Name: mls_client_retirements; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_client_retirements (
+    user_id uuid NOT NULL,
+    client_id text NOT NULL,
+    next_revision uuid NOT NULL
+);
+
+
+ALTER TABLE public.mls_client_retirements OWNER TO "wire-server";
+
+--
 -- Name: mls_key_packages_by_revision; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2399,6 +2412,13 @@ ALTER TABLE ONLY public.mls_public_keys
 ALTER TABLE ONLY public.mls_key_packages
     ADD CONSTRAINT mls_key_packages_pkey PRIMARY KEY (user_id, client, cipher_suite, ref);
 
+
+--
+-- Name: mls_client_retirements mls_client_retirements_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.mls_client_retirements
+    ADD CONSTRAINT mls_client_retirements_pkey PRIMARY KEY (user_id, client_id);
 
 --
 -- Name: mls_key_packages_by_revision mls_key_packages_by_revision_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
