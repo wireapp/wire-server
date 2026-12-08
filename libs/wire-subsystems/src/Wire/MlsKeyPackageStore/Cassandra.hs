@@ -15,9 +15,9 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreToCassandra) where
+module Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreWithCassandraLegacy) where
 
-import Cassandra as C hiding (Client)
+import Cassandra as C
 import Cassandra.Settings as C (SerialConsistency (LocalSerialConsistency), fromRow, serialConsistency)
 import Control.Error (atMay)
 import Control.Monad.Random (randomRIO)
@@ -27,71 +27,68 @@ import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Imports
 import Polysemy
-import Polysemy.Embed
 import UnliftIO.Async (pooledForConcurrentlyN_, pooledMapConcurrentlyN)
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage (KeyPackageData, KeyPackageRef)
 import Wire.MlsKeyPackageStore (KeyPackageScope, MlsKeyPackageStore (..))
+import Wire.MlsKeyPackageStore.Postgres (runMlsKeyPackageStorePostgres)
+import Wire.Postgres (PGConstraints)
 
-interpretMlsKeyPackageStoreToCassandra :: (Member (Embed IO) r) => ClientState -> InterpreterFor MlsKeyPackageStore r
-interpretMlsKeyPackageStoreToCassandra cas =
-  interpret $
-    runEmbedded (runClient cas) . \case
-      InsertKeyPackages revision u c ps -> embed $ insertKeyPackages revision u c ps
-      LookupKeyPackages revision u c s -> embed $ lookupKeyPackages revision u c s
-      LookupKeyPackagesBulk requests -> embed $ lookupKeyPackagesBulk requests
-      DeleteKeyPackages revision u c s rs -> embed $ deleteKeyPackages revision u c s rs
-      DeleteAllKeyPackages revision u c ss -> embed $ deleteAllKeyPackages revision u c ss
-      ClaimKeyPackage revision u c s candidates -> embed $ claimKeyPackage revision u c s candidates
+-- | Use Cassandra for legacy packages and PostgreSQL for every revision.
+-- A failure in either backend propagates to the caller.
+interpretMlsKeyPackageStoreWithCassandraLegacy :: forall r. (PGConstraints r) => ClientState -> InterpreterFor MlsKeyPackageStore r
+interpretMlsKeyPackageStoreWithCassandraLegacy cas = interpret $ \case
+  InsertKeyPackages Nothing u c ps -> runLegacy $ insertKeyPackages u c ps
+  LookupKeyPackages Nothing u c s -> runLegacy $ lookupKeyPackages u c s
+  DeleteKeyPackages Nothing u c s rs -> runLegacy $ deleteKeyPackages u c s rs
+  DeleteAllKeyPackages Nothing u c ss -> runLegacy $ deleteAllKeyPackages u c ss
+  ClaimKeyPackage Nothing u c s candidates -> runLegacy $ claimKeyPackage u c s candidates
+  LookupKeyPackagesBulk requests -> do
+    let (legacy, versioned) = partition (\(revision, _, _, _) -> isNothing revision) requests
+    legacyRows <- if null legacy then pure mempty else runLegacy $ lookupKeyPackagesBulk legacy
+    versionedRows <- runMlsKeyPackageStorePostgres (LookupKeyPackagesBulk versioned)
+    pure (legacyRows <> versionedRows)
+  request -> runMlsKeyPackageStorePostgres request
+  where
+    runLegacy :: C.Client a -> Sem r a
+    runLegacy action = embed (runClient cas action)
 
-insertKeyPackages :: (MonadClient m) => Maybe MLSKeyRevision -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> m ()
-insertKeyPackages _ _ _ [] = pure ()
-insertKeyPackages revision u c ps = retry x5 . batch $ do
+insertKeyPackages :: (MonadClient m) => UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> m ()
+insertKeyPackages _ _ [] = pure ()
+insertKeyPackages u c ps = retry x5 . batch $ do
   setType BatchLogged
   setConsistency LocalQuorum
-  for_ ps $ \(r, s, p) -> case revision of
-    Nothing -> addPrepQuery insertQuery (u, c, s, p, r)
-    Just rev -> addPrepQuery insertRevisionQuery (u, c, rev, s, p, r)
+  for_ ps $ \(r, s, p) -> addPrepQuery insertQuery (u, c, s, p, r)
 
-lookupKeyPackages :: (MonadClient m) => Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> m [(KeyPackageRef, KeyPackageData)]
-lookupKeyPackages revision u c s = retry x1 $ case revision of
-  Nothing -> query lookupQuery (params LocalQuorum (u, c, s))
-  Just rev -> query lookupRevisionQuery (params LocalQuorum (u, c, rev, s))
+lookupKeyPackages :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> m [(KeyPackageRef, KeyPackageData)]
+lookupKeyPackages u c s = retry x1 $ query lookupQuery (params LocalQuorum (u, c, s))
 
 lookupKeyPackagesBulk :: (MonadClient m, MonadUnliftIO m) => [KeyPackageScope] -> m (Map KeyPackageScope [(KeyPackageRef, KeyPackageData)])
 lookupKeyPackagesBulk requests =
   Map.fromListWith (<>) . concat
     <$> pooledMapConcurrentlyN 16 lookupClient (Map.toList grouped)
   where
-    grouped = Map.fromListWith Set.union [((revision, u, c), Set.singleton s) | (revision, u, c, s) <- requests]
+    grouped = Map.fromListWith Set.union [((u, c), Set.singleton s) | (_, u, c, s) <- requests]
 
-    lookupClient ((revision, u, c), suites) =
+    lookupClient ((u, c), suites) =
       fmap concat . for (chunksOf 8 (Set.toList suites)) $ \suiteChunk -> do
-        rows <- retry x1 $ case revision of
-          Nothing -> query lookupBulkQuery (params LocalQuorum (u, c, suiteChunk))
-          Just rev -> query lookupRevisionBulkQuery (params LocalQuorum (u, c, rev, suiteChunk))
-        pure [((revision, u, c, suite), [(ref, packageData)]) | (suite, ref, packageData) <- rows]
+        rows <- retry x1 $ query lookupBulkQuery (params LocalQuorum (u, c, suiteChunk))
+        pure [((Nothing, u, c, suite), [(ref, packageData)]) | (suite, ref, packageData) <- rows]
 
-deleteKeyPackages :: (MonadClient m) => Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> m ()
-deleteKeyPackages revision u c s rs = unless (null rs) $ retry x5 $ case revision of
-  Nothing -> write deleteQuery (params LocalQuorum (u, c, s, rs))
-  Just rev -> write deleteRevisionQuery (params LocalQuorum (u, c, rev, s, rs))
+deleteKeyPackages :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> m ()
+deleteKeyPackages u c s rs = unless (null rs) $ retry x5 $ write deleteQuery (params LocalQuorum (u, c, s, rs))
 
-deleteAllKeyPackages :: (MonadClient m, MonadUnliftIO m, Foldable f) => Maybe MLSKeyRevision -> UserId -> ClientId -> f CipherSuiteTag -> m ()
-deleteAllKeyPackages revision u c ss = pooledForConcurrentlyN_ 16 ss $ \s -> retry x5 $ case revision of
-  Nothing -> write deleteAllQuery (params LocalQuorum (u, c, s))
-  Just rev -> write deleteAllRevisionQuery (params LocalQuorum (u, c, rev, s))
+deleteAllKeyPackages :: (MonadClient m, MonadUnliftIO m, Foldable f) => UserId -> ClientId -> f CipherSuiteTag -> m ()
+deleteAllKeyPackages u c ss = pooledForConcurrentlyN_ 16 ss $ \s -> retry x5 $ write deleteAllQuery (params LocalQuorum (u, c, s))
 
 -- | Claim ownership with a conditional delete. The reference binds the package
 -- data, so a successful delete can return the data from the supplied candidate.
-claimKeyPackage :: (MonadClient m) => Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> m (Maybe (KeyPackageRef, KeyPackageData))
-claimKeyPackage revision u c s candidates =
+claimKeyPackage :: (MonadClient m) => UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> m (Maybe (KeyPackageRef, KeyPackageData))
+claimKeyPackage u c s candidates =
   pick candidates >>= \case
     Nothing -> pure Nothing
     Just kp@(r, _) -> do
-      rows <- case revision of
-        Nothing -> trans claimKeyPackageQuery (claimParams (u, c, s, r))
-        Just rev -> trans claimRevisionKeyPackageQuery (claimParams (u, c, rev, s, r))
+      rows <- trans claimKeyPackageQuery (claimParams (u, c, s, r))
       pure $ case rows of
         [row] | C.fromRow 0 row == Right (Just True) -> Just kp
         _ -> Nothing
@@ -119,21 +116,3 @@ deleteAllQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND
 
 claimKeyPackageQuery :: PrepQuery W (UserId, ClientId, CipherSuiteTag, KeyPackageRef) Row
 claimKeyPackageQuery = "DELETE FROM mls_key_packages WHERE user = ? AND client = ? AND cipher_suite = ? AND ref = ? IF EXISTS"
-
-insertRevisionQuery :: PrepQuery W (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, KeyPackageData, KeyPackageRef) ()
-insertRevisionQuery = "INSERT INTO mls_key_packages_by_revision (user, client, revision, cipher_suite, data, ref) VALUES (?, ?, ?, ?, ?, ?)"
-
-lookupRevisionQuery :: PrepQuery R (UserId, ClientId, MLSKeyRevision, CipherSuiteTag) (KeyPackageRef, KeyPackageData)
-lookupRevisionQuery = "SELECT ref, data FROM mls_key_packages_by_revision WHERE user = ? AND client = ? AND revision = ? AND cipher_suite = ?"
-
-lookupRevisionBulkQuery :: PrepQuery R (UserId, ClientId, MLSKeyRevision, [CipherSuiteTag]) (CipherSuiteTag, KeyPackageRef, KeyPackageData)
-lookupRevisionBulkQuery = "SELECT cipher_suite, ref, data FROM mls_key_packages_by_revision WHERE user = ? AND client = ? AND revision = ? AND cipher_suite IN ?"
-
-deleteRevisionQuery :: PrepQuery W (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, [KeyPackageRef]) ()
-deleteRevisionQuery = "DELETE FROM mls_key_packages_by_revision WHERE user = ? AND client = ? AND revision = ? AND cipher_suite = ? AND ref IN ?"
-
-deleteAllRevisionQuery :: PrepQuery W (UserId, ClientId, MLSKeyRevision, CipherSuiteTag) ()
-deleteAllRevisionQuery = "DELETE FROM mls_key_packages_by_revision WHERE user = ? AND client = ? AND revision = ? AND cipher_suite = ?"
-
-claimRevisionKeyPackageQuery :: PrepQuery W (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, KeyPackageRef) Row
-claimRevisionKeyPackageQuery = "DELETE FROM mls_key_packages_by_revision WHERE user = ? AND client = ? AND revision = ? AND cipher_suite = ? AND ref = ? IF EXISTS"

@@ -123,7 +123,7 @@ import Wire.InvitationStore.Postgres (interpretInvitationStore)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
-import Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreToCassandra)
+import Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreWithCassandraLegacy)
 import Wire.MlsKeyPackageStore.Postgres (interpretMlsKeyPackageStoreToPostgres)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem)
 import Wire.MlsKeyPackageSubsystem.Interpreter (interpretMlsKeyPackageSubsystem)
@@ -514,7 +514,7 @@ runBrigToIO e (AppT ma) = do
               . raiseUnder2
 
       mlsKeyPackageStore = case e.postgresMigration.mlsKeyPackages of
-        CassandraStorage -> interpretMlsKeyPackageStoreToCassandra e.casClient
+        CassandraStorage -> interpretMlsKeyPackageStoreWithCassandraLegacy e.casClient
         MigrationToPostgresql ->
           error "brig.yaml: postgresMigration.mlsKeyPackages: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
         PostgresqlStorage -> interpretMlsKeyPackageStoreToPostgres

@@ -17,6 +17,7 @@
 
 module Wire.MlsKeyPackageStore.Postgres
   ( interpretMlsKeyPackageStoreToPostgres,
+    runMlsKeyPackageStorePostgres,
     claimKeyPackageStatement,
   )
 where
@@ -39,7 +40,10 @@ import Wire.Postgres
 interpretMlsKeyPackageStoreToPostgres ::
   (PGConstraints r) =>
   InterpreterFor MlsKeyPackageStore r
-interpretMlsKeyPackageStoreToPostgres = interpret $ \case
+interpretMlsKeyPackageStoreToPostgres = interpret runMlsKeyPackageStorePostgres
+
+runMlsKeyPackageStorePostgres :: (PGConstraints r) => MlsKeyPackageStore m a -> Sem r a
+runMlsKeyPackageStorePostgres = \case
   InsertKeyPackages revision u c kps -> insertKeyPackagesPg revision u c kps
   LookupKeyPackages revision u c s ->
     toList <$> case revision of
