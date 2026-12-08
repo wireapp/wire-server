@@ -191,6 +191,7 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  teamNotifications: postgresql
 
 optSettings:
   setActivationTimeout: 4

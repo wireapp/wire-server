@@ -508,7 +508,8 @@ spec = do
                 oauthAuthCode = CassandraStorage,
                 properties = CassandraStorage,
                 teamStore = CassandraStorage,
-                notifications = CassandraStorage
+                notifications = CassandraStorage,
+                teamNotifications = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -585,7 +586,8 @@ spec = do
                 oauthAuthCode = CassandraStorage,
                 properties = CassandraStorage,
                 teamStore = CassandraStorage,
-                notifications = CassandraStorage
+                notifications = CassandraStorage,
+                teamNotifications = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
