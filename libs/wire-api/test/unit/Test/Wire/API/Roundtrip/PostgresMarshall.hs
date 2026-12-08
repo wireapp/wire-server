@@ -58,7 +58,9 @@ import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
 import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
 import Wire.API.Team.Permission (Permissions)
+import Wire.API.Team.Role
 import Wire.API.Team.SearchVisibility (TeamSearchVisibility)
+import Wire.API.User (InvitationCode)
 import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
 import Wire.Arbitrary qualified as Arbitrary ()
@@ -88,7 +90,9 @@ tests =
       testRoundTrip @Text @Icon,
       testRoundTrip @Int32 @TeamBinding,
       testRoundTrip @Int32 @TeamStatus,
-      testRoundTrip @Int32 @TeamSearchVisibility
+      testRoundTrip @Int32 @TeamSearchVisibility,
+      testRoundTrip @Int32 @Role,
+      testRoundTrip @Text @InvitationCode
     ]
 
 testRoundTrip ::

@@ -637,6 +637,19 @@ validatePropertiesStorage = \case
   CassandraStorage -> Right ()
   PostgresqlStorage -> Right ()
 
+-- | Invitations have no dual-write or data migration, so reject
+-- 'MigrationToPostgresql' at startup instead of silently selecting an empty
+-- Postgres store.
+validateInvitationStorage :: StorageLocation -> Either String ()
+validateInvitationStorage = \case
+  MigrationToPostgresql ->
+    Left $
+      "postgresMigration.invitations: 'migration-to-postgresql' is not supported "
+        <> "(no dual-write or data migration for invitations). Use 'cassandra'; "
+        <> "'postgresql' is only for fresh deployments, existing Cassandra invitations are not copied."
+  CassandraStorage -> Right ()
+  PostgresqlStorage -> Right ()
+
 newtype ImplicitNoFederationRestriction = ImplicitNoFederationRestriction
   {federationDomainConfig :: FederationDomainConfig}
   deriving (Show, Eq, Generic)

@@ -117,6 +117,7 @@ import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
 import Wire.InvitationStore.Cassandra (interpretInvitationStoreToCassandra)
+import Wire.InvitationStore.Postgres (interpretInvitationStoreToPostgres)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
@@ -551,6 +552,20 @@ runBrigToIO e (AppT ma) = do
               . interpretConnectionStoreToCassandraAndPostgres
               . raiseUnder2
 
+      -- Same slot consideration as passwordResetCodeStore above. Invitations
+      -- have no data migration: 'MigrationToPostgresql' is rejected at startup
+      -- by 'Brig.Options.validateInvitationStorage'.
+      invitationStoreInterpreter =
+        case e.postgresMigration.invitations of
+          CassandraStorage -> interpretInvitationStoreToCassandra e.casClient
+          MigrationToPostgresql ->
+            error "unreachable: validateInvitationStorage rejects this at startup"
+          PostgresqlStorage ->
+            runInputConst e.hasqlPool
+              . mapError postgresUsageErrorToHttpError
+              . interpretInvitationStoreToPostgres
+              . raiseUnder2
+
   ( either throwM pure
       <=< ( runFinal
               . unsafelyPerformConcurrency
@@ -595,7 +610,7 @@ runBrigToIO e (AppT ma) = do
               . connectionsStoreInterpreter
               . interpretSFT e.httpManager
               . propertyStoreInterpreter
-              . interpretInvitationStoreToCassandra e.casClient
+              . invitationStoreInterpreter
               . interpretActivationCodeStoreToCassandra e.casClient
               . interpretVerificationCodeStoreCassandra e.casClient
               . interpretPasswordStore e.casClient
