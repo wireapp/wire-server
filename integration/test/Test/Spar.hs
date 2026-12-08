@@ -54,6 +54,7 @@ import Testlib.ResourcePool (acquireResources)
 import qualified Text.XML.DSig as SAML
 import qualified Time.System as Hourglass
 import UnliftIO.Async (forConcurrently)
+import UnliftIO.Exception (catch)
 
 ----------------------------------------------------------------------
 -- scim stuff
@@ -133,8 +134,10 @@ testScimInvitationClaimCleanup = do
 
     let forTeam = "team = '" <> UUID.toString team <> "'"
         liveClaim = "invitation = '" <> UUID.toString liveInvitation <> "'"
+        -- 'execSql' fails with 'AppFailure', which 'eventually' does not retry.
         assertSql condition message =
           sql ("DO $$ BEGIN IF NOT (" <> condition <> ") THEN RAISE EXCEPTION '" <> message <> "'; END IF; END $$")
+            `catch` \(_ :: AppFailure) -> assertFailure message
         exists predicate = "EXISTS (SELECT 1 FROM scim_invitation_claim WHERE " <> forTeam <> " AND " <> predicate <> ")"
     assertSql
       (exists $ liveClaim <> " AND claim_status = 1 AND expires_at BETWEEN now() + interval '72 hours 55 minutes' AND now() + interval '73 hours'")
