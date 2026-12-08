@@ -1,3 +1,8 @@
-Federation API V5 is finalized and enabled by default; V6 is the new
-development version (disabled by default). Added a pinned V4 (wire-server
+Federation API `V5` is finalized and enabled by default; `V6` is the new
+development version (disabled by default). Added a pinned `V4` (wire-server
 release `5.36.0`) federation backend for local and CI compatibility tests.
+Federation endpoints for targeted and transient MLS messages
+(`send-mls-targeted-message`, `on-mls-targeted-message-sent`,
+`send-mls-transient-message`, `on-mls-transient-message-sent`) are only
+available from `V6`. They were shifted up from `V5`, because we don't consider
+them production ready, yet.
