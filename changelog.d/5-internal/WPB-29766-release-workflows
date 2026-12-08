@@ -1,0 +1,1 @@
+The release workflows of this branch match those of `develop`: wire-rm-actions v0.2.0, Quay pushes from the `quay-publication` environment, release manager URLs read from secrets, and a release finds its dev build by its commit. A dev build of this branch goes to Quay and to the release managers, not to wire-builds.

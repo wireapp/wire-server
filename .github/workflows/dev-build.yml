@@ -28,7 +28,6 @@ permissions: {}
 
 env:
   OCI_REPOSITORY: quay.io/wire/charts/dev
-  S3_REPOSITORY: charts-develop
   # The branch of wire-builds, not of wire-server.
   WIRE_BUILDS_BRANCH: dev
   # Quay deletes the dev charts after this delay, and the dev manifests say so
@@ -39,6 +38,8 @@ jobs:
   dev-build:
     name: Dev build
     if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: quay-publication
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -70,37 +71,50 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: ../ci/.github/scripts/dev-build-inputs.sh
 
+      - name: Check the release manager URLs
+        env:
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$RM_STAGING_URL" ]] || missing+=(RM_STAGING_URL)
+          [[ -n "$RM_PROD_URL" ]] || missing+=(RM_PROD_URL)
+          if ((${#missing[@]})); then
+            echo "::error::secrets not set in the quay-publication environment: ${missing[*]}. The dev build would not be declared to the release managers; nothing was published."
+            exit 1
+          fi
+
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
           version: v3.19.0
 
       - uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
 
-      - name: Package the charts
-        id: package
+      - name: Prepare the deployable charts
         working-directory: src
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
-          CHARTS: ${{ steps.inputs.outputs.charts }}
-          OUT_DIR: ${{ runner.temp }}/charts
+          CHARTS: ${{ steps.inputs.outputs.oci-charts }}
         run: ../ci/.github/scripts/package-charts.sh
 
       - name: Checkout the scripts of wire-rm-actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: wireapp/wire-rm-actions
-          ref: 9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+          ref: 1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
           path: rm-actions
           sparse-checkout: scripts
           persist-credentials: false
 
       - name: Login to quay.io with the OIDC token of the job
         id: quay
-        uses: wireapp/wire-rm-actions/quay-login@9ff2112f54a312a66c579f6c815614e736e9791b # dev (until v0.2.0)
+        uses: wireapp/wire-rm-actions/quay-login@1879eef853f3b9c5d55872c9fcfe04583db9d9bf # v0.2.0
         with:
           robot: wire+gha_wire-server
 
       - name: Publish the deployable charts to oci://quay.io/wire/charts/dev
+        id: publish_oci
         working-directory: src
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
@@ -116,9 +130,9 @@ jobs:
       - name: Declare the dev build to the release managers, one record per component
         working-directory: src
         env:
-          RM_STAGING_URL: ${{ vars.RM_STAGING_URL }}
+          RM_STAGING_URL: ${{ secrets.RM_STAGING_URL }}
           RM_STAGING_AUDIENCE: wire-release-manager-staging
-          RM_PROD_URL: ${{ vars.RM_PROD_URL }}
+          RM_PROD_URL: ${{ secrets.RM_PROD_URL }}
           RM_PROD_AUDIENCE: wire-release-manager-prod
           VERSION: ${{ steps.inputs.outputs.version }}
           COMMIT: ${{ steps.inputs.outputs.commit }}
@@ -132,24 +146,11 @@ jobs:
           SOURCE_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: ../ci/.github/scripts/declare-dev-build.sh
 
-      - name: Publish the charts to S3 charts-develop
-        if: vars.DEV_BUILD_PUBLISH_S3_WIRE_BUILDS == 'true'
+      - name: Pin the OCI charts in wire-builds dev
+        if: ${{ !cancelled() && steps.publish_oci.outcome == 'success' && steps.inputs.outputs.source-ref == 'develop' }}
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
-          CHARTS: ${{ steps.inputs.outputs.charts }}
-          CHART_DIR: ${{ steps.package.outputs.dir }}
-          ON_DIFFERENT_SHA256: skip
-          AWS_ACCESS_KEY_ID: ${{ secrets.S3_HELM_CHARTS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_HELM_CHARTS_AWS_SECRET_ACCESS_KEY }}
-        run: ci/.github/scripts/publish-charts-s3.sh
-
-      - name: Bump the charts in wire-builds dev
-        if: vars.DEV_BUILD_PUBLISH_S3_WIRE_BUILDS == 'true'
-        env:
-          VERSION: ${{ steps.inputs.outputs.version }}
-          CHARTS: ${{ steps.inputs.outputs.charts }}
-          COMMIT: ${{ steps.inputs.outputs.commit }}
-          SERVER_URL: ${{ github.server_url }}
-          REPOSITORY: ${{ github.repository }}
+          CHARTS: ${{ steps.inputs.outputs.oci-charts }}
+          DIGESTS_FILE: ${{ runner.temp }}/chart-digests.json
           WIRE_BUILDS_TOKEN: ${{ secrets.WIRE_BUILDS_WRITE_ACCESS_GH_TOKEN }}
         run: ci/.github/scripts/bump-wire-builds.sh
