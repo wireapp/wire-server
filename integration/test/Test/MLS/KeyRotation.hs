@@ -31,9 +31,6 @@ import Testlib.Prelude
 rotationSuite :: Ciphersuite
 rotationSuite = Ciphersuite "0x0001"
 
-createRotationClient :: (HasCallStack) => CredentialType -> Value -> App ClientIdentity
-createRotationClient credType = createMLSClient def {ciphersuites = [rotationSuite], credType}
-
 rotationUpdate :: MLSKeyRotation -> UpdateClient
 rotationUpdate rotation =
   def
@@ -62,7 +59,7 @@ shouldHaveKeyPackages cid n =
 testRotateMLSKey :: (HasCallStack) => App ()
 testRotateMLSKey = do
   alice <- randomUser OwnDomain def
-  alice1 <- createRotationClient X509CredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} alice
   replicateM_ 3 (uploadNewKeyPackage rotationSuite alice1)
   (oldKeyPackage, _) <- generateKeyPackage alice1 rotationSuite
 
@@ -89,7 +86,7 @@ testRotateMLSKey = do
 testRotationUpdatesMultipleConversations :: (HasCallStack) => App ()
 testRotationUpdatesMultipleConversations = do
   [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, OwnDomain, OwnDomain]
-  alice1 <- createRotationClient X509CredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} alice
   bob1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} bob
   charlie1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} charlie
   void $ uploadNewKeyPackage rotationSuite bob1
@@ -107,7 +104,7 @@ testRotationUpdatesMultipleConversations = do
   -- key. Core Crypto signs rotation commits with the sender's previous key.
   -- Check that Galley accepts each commit and delivers the next encrypted
   -- application message to the peer. The peer does not decrypt the message.
-  for_ [(firstConv, bob1), (secondConv, charlie1)] $ \(conv, peer) -> do
+  for_ [(firstConv, bob, bob1), (secondConv, charlie, charlie1)] $ \(conv, peerUser, peer) -> do
     void $ createSelfUpdateCommit alice1 conv >>= sendCommitBundle
     withWebSocket peer $ \ws -> do
       msg <- createApplicationMessage conv alice1 "hello after rotation"
@@ -121,6 +118,19 @@ testRotationUpdatesMultipleConversations = do
           )
           ws
       notif %. "payload.0.from" `shouldMatch` alice1.user
+
+    -- A second device can join using the updated GroupInfo from Galley.
+    -- Only Alice consumes the join commit here, since the original peer
+    -- still has its group state from before the rotation.
+    newPeer <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} peerUser
+    joinCommit <- createExternalCommit conv newPeer Nothing
+    void $ sendCommitBundle joinCommit
+    void $ mlsCliConsume conv rotationSuite alice1 joinCommit.message
+
+    withWebSocket newPeer $ \ws -> do
+      msg <- createApplicationMessage conv alice1 "hello to the new device"
+      void $ postMLSMessage msg.sender msg.message >>= getJSON 201
+      void $ consumeMessageNoExternal rotationSuite newPeer msg ws
 
 testRotationInvalidatesEveryCipherSuite :: (HasCallStack) => App ()
 testRotationInvalidatesEveryCipherSuite = rotationInvalidatesEveryCipherSuite "cassandra"
@@ -175,7 +185,7 @@ rotationInvalidatesEveryCipherSuite storage =
 testRotateMLSKeyRetry :: (HasCallStack) => App ()
 testRotateMLSKeyRetry = do
   alice <- randomUser OwnDomain def
-  alice1 <- createRotationClient X509CredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} alice
   replicateM_ 2 (uploadNewKeyPackage rotationSuite alice1)
 
   rotation <- rotateMLSKey rotationSuite alice1
@@ -187,7 +197,7 @@ testRotateMLSKeyRetry = do
 testRotateMLSKeyInvalidSignature :: (HasCallStack) => App ()
 testRotateMLSKeyInvalidSignature = do
   alice <- randomUser OwnDomain def
-  alice1 <- createRotationClient X509CredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} alice
   replicateM_ 2 (uploadNewKeyPackage rotationSuite alice1)
   registeredKeys <- getClient alice1 alice1.client >>= getJSON 200 >>= (%. "mls_public_keys")
 
@@ -201,7 +211,7 @@ testRotateMLSKeyInvalidSignature = do
 testRotateMLSKeyBasicCredential :: (HasCallStack) => App ()
 testRotateMLSKeyBasicCredential = do
   alice <- randomUser OwnDomain def
-  alice1 <- createRotationClient BasicCredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = BasicCredentialType} alice
 
   rotation <- rotateMLSKey rotationSuite alice1
   shouldFailRotation (updateClient alice1 (rotationUpdate rotation))
@@ -209,7 +219,7 @@ testRotateMLSKeyBasicCredential = do
 testRotateMLSKeyWithoutPublicKey :: (HasCallStack) => App ()
 testRotateMLSKeyWithoutPublicKey = do
   alice <- randomUser OwnDomain def
-  alice1 <- createRotationClient X509CredentialType alice
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} alice
 
   rotation <- rotateMLSKey rotationSuite alice1
   shouldFailRotation (updateClient alice1 def {mlsKeyRotations = Just rotation.rotations})
