@@ -7,16 +7,22 @@ rustPlatform.buildRustPackage rec {
   src = fetchFromGitHub {
     owner = "wireapp";
     repo = "mls-test-cli";
-    rev = "3df2defdfb2b4a66382d62cf4aa50f2c6c3c1700";
-    sha256 = "sha256-rmj2RjyXIEFq12mmXvhzdKZJVUg0YVaoNOsUwEc6s30=";
+    rev = "7e6dc2bc45ce052a64daf7c2110a286e8cb87c9c";
+    sha256 = "sha256-H3e/cKRewnl1Dr3QH9pO2zk5fqFGLkdaPZcFCu6FViQ=";
   };
   pname = "mls-test-cli";
-  version = "0.15.0";
+  version = "0.17.0";
   cargoLock = {
     lockFile = "${src}/Cargo.lock";
     outputHashes = {
-      "openmls-1.0.0" = "sha256-a3w/ZoIedcSmJLYvpo7pkCzxvPE9nwGx3owyj87h/Uo=";
+      "openmls-1.0.0" = "sha256-rEne2tG6YsnTNjkp+AeD6V37M2VEPgsv8qXctLoqcUg=";
     };
   };
+  # OpenMLS uses bool::ok_or, which is unstable on the pinned Rust compiler.
+  postPatch = ''
+    substituteInPlace "$cargoDepsCopy/openmls_traits-0.2.0/src/mldsa.rs" \
+      --replace-fail '.ok_or(CryptoError::InvalidSignature)' '.then_some(()).ok_or(CryptoError::InvalidSignature)' \
+      --replace-fail '.ok_or(CryptoError::MismatchKeypair)' '.then_some(()).ok_or(CryptoError::MismatchKeypair)'
+  '';
   doCheck = false;
 }
