@@ -111,7 +111,7 @@ claimMlsKeyPackage maxLifetime lock u c s =
         [] -> pure Nothing
         _ ->
           Store.claimKeyPackage snapshot.revision u c s candidates >>= \case
-            Nothing | retries > 0 -> retryClaim retries
+            Nothing -> retryClaim retries
             claimed -> do
               current <- lookupMLSKeySnapshot u c
               if current == snapshot
