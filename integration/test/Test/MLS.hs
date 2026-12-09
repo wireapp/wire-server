@@ -74,15 +74,15 @@ testSendMessageToRemoteConversationTimestamp = do
   ownerDomain <- make OtherDomain
   sendMessageToRemoteConversation True senderDomain ownerDomain
 
-testSendMessageFederationV3ToV5 :: (HasCallStack) => FedDomain 3 -> App ()
-testSendMessageFederationV3ToV5 legacyDomain = do
+testSendMessageFederationV3ToCurrent :: (HasCallStack) => FedDomain 3 -> App ()
+testSendMessageFederationV3ToCurrent legacyDomain = do
   currentDomain <- make OwnDomain
   legacy <- make legacyDomain
   -- The released V3 sender must accept the current owner's legacy response.
   sendMessageToRemoteConversation False legacy currentDomain
 
-testSendMessageFederationV5ToV3 :: (HasCallStack) => FedDomain 3 -> App ()
-testSendMessageFederationV5ToV3 legacyDomain = do
+testSendMessageFederationCurrentToV3 :: (HasCallStack) => FedDomain 3 -> App ()
+testSendMessageFederationCurrentToV3 legacyDomain = do
   currentDomain <- make OwnDomain
   legacy <- make legacyDomain
   -- V3 has no authoritative response timestamp; verify delivery through the

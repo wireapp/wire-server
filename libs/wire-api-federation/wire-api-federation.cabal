@@ -220,6 +220,7 @@ test-suite spec
     , imports
     , QuickCheck           >=2.13
     , raw-strings-qq
+    , servant-openapi3
     , singletons
     , time
     , types-common

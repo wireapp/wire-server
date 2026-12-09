@@ -63,6 +63,7 @@ Update all shared local-test wiring for the new version:
 - create its RabbitMQ vhost and queues;
 - add required DynamoDB, S3, SES, SNS, and SQS resources;
 - add DNS SRV records for the new version to every CoreDNS fixture;
+- add the domain to the federation domain list of `federation-v0/brig.yaml`;
 - add the backend and RabbitMQ settings to `services/integration.yaml`;
 - add `RABBITMQ_USERNAME_VN` and `RABBITMQ_PASSWORD_VN` to `.envrc` so local
   test cleanup can delete queues for the pinned backend;
@@ -77,16 +78,15 @@ variable, so tests can run against one pinned version or several versions.
 Run the following checks before running the integration tests:
 
 ```bash
+# Validate the base file together with all federation overlays (including the new one)
 docker compose \
   -f deploy/dockerephemeral/docker-compose.yaml \
-  -f deploy/dockerephemeral/federation-v0.yaml \
-  -f deploy/dockerephemeral/federation-v1.yaml \
-  -f deploy/dockerephemeral/federation-v2.yaml \
-  -f deploy/dockerephemeral/federation-vN.yaml \
+  $(printf -- '-f %s ' deploy/dockerephemeral/federation-v*.yaml) \
   config --quiet
 
 bash -n deploy/dockerephemeral/run.sh
-sh -n deploy/dockerephemeral/init.sh deploy/dockerephemeral/init_vhosts.sh
+sh -n deploy/dockerephemeral/init.sh
+sh -n deploy/dockerephemeral/init_vhosts.sh
 
 git diff --check
 ```

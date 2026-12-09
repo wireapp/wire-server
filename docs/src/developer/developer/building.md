@@ -181,18 +181,20 @@ export ENABLE_FEDERATION_V0=1
 export ENABLE_FEDERATION_V1=1
 export ENABLE_FEDERATION_V2=1
 export ENABLE_FEDERATION_V3=1
+export ENABLE_FEDERATION_V4=1
 ./deploy/dockerephemeral/run.sh
 ```
 
 The same variables must be set when running the integration tests. For
 example, after the containers are running, use the following command to build
-and run the integration package with all V0--V3 federation test cases enabled:
+and run the integration package with all V0--V4 federation test cases enabled:
 
 ```bash
 ENABLE_FEDERATION_V0=1 \
 ENABLE_FEDERATION_V1=1 \
 ENABLE_FEDERATION_V2=1 \
 ENABLE_FEDERATION_V3=1 \
+ENABLE_FEDERATION_V4=1 \
 make ci-safe package=integration
 ```
 

@@ -78,12 +78,12 @@ instance HasNotificationEndpoint 'OnMLSMessageSentTag where
 instance HasNotificationEndpoint 'OnMLSTransientMessageSentTag where
   type Payload 'OnMLSTransientMessageSentTag = RemoteMLSTransientMessage
   type NotificationPath 'OnMLSTransientMessageSentTag = "on-mls-transient-message-sent"
-  type NotificationMods 'OnMLSTransientMessageSentTag = '[From 'V5]
+  type NotificationMods 'OnMLSTransientMessageSentTag = '[From 'V6]
 
 instance HasNotificationEndpoint 'OnMLSTargetedMessageSentTag where
   type Payload 'OnMLSTargetedMessageSentTag = RemoteMLSTargetedMessage
   type NotificationPath 'OnMLSTargetedMessageSentTag = "on-mls-targeted-message-sent"
-  type NotificationMods 'OnMLSTargetedMessageSentTag = '[From 'V5]
+  type NotificationMods 'OnMLSTargetedMessageSentTag = '[From 'V6]
 
 -- used by the backend that owns a conversation to inform this backend of
 -- changes to the conversation

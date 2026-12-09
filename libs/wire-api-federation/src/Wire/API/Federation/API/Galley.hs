@@ -113,12 +113,12 @@ type GalleyApi =
            MLSMessageSendRequest
            MLSMessageResponseV5
     :<|> FedEndpointWithMods
-           '[From 'V5]
+           '[From 'V6]
            "send-mls-targeted-message"
            MLSMessageSendRequest
            MLSMessageResponseV5
     :<|> FedEndpointWithMods
-           '[From 'V5]
+           '[From 'V6]
            "send-mls-transient-message"
            MLSMessageSendRequest
            MLSMessageResponseV5
