@@ -1,0 +1,26 @@
+**[Only relevant if you run gundeck with its default Redis presence
+store]** Storing presence data in Redis is deprecated; PostgreSQL is
+now supported as gundeck's presence store and will become the default
+in a future release, at which point Redis support will be removed.
+
+To migrate: set the helm value `gundeck.presenceStore: postgresql`.
+Presences are then stored through gundeck's PostgreSQL connection
+(`gundeck.config.postgresql`, values in libpq format, plus
+`gundeck.config.postgresqlPool`; the password can be set via
+`gundeck.secrets.pgPassword`).  Gundeck creates the `presence` table on
+startup.
+
+For a migration in production, after configuring gundeck to use
+PostgreSQL and deploying it, please restart the cannon stateful set.  This
+will force clients to re-connect and their presence data will get added to
+PostgreSQL.  Same for a potential rollback: 1: configure and deploy
+gundeck with a given presence store.  2: restart cannons.
+
+After a successful migration, you can remove Redis (and the reaper if
+using `redis-ephemeral`).  Also, Redis TLS certificates and gundeck's
+`redis` settings become obsolete and can be removed.
+
+If you do nothing, gundeck keeps using Redis for now.
+
+See
+https://docs.wire.com/latest/how-to/install/infrastructure-configuration.html#gundeck-presence-store

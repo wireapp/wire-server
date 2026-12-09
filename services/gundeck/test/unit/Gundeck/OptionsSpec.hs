@@ -53,7 +53,15 @@ tests =
           other -> assertFailure ("expected PostgreSQL settings, got: " <> show (void <$> other)),
       testCase "postgresSettings rejects postgresql without postgresqlPool" $ do
         opts <- parseOpts (baseConfig <> take 1 postgresConfig)
-        assertBool "expected a configuration error" (isLeft (Opts.postgresSettings opts))
+        assertBool "expected a configuration error" (isLeft (Opts.postgresSettings opts)),
+      testCase "the redis presence store does not need PostgreSQL settings" $ do
+        assertBool "expected no PostgreSQL settings" (Opts.presenceStorePostgresSettings Opts.PresenceRedis (Right Nothing) == Right (Nothing @())),
+      testCase "the postgresql presence store rejects missing PostgreSQL settings" $ do
+        let settings = Opts.presenceStorePostgresSettings Opts.PresencePostgresql (Right (Nothing @()))
+        assertBool "expected a configuration error" (isLeft settings),
+      testCase "the postgresql presence store keeps the PostgreSQL settings and their errors" $ do
+        assertBool "expected the settings" (Opts.presenceStorePostgresSettings Opts.PresencePostgresql (Right (Just ())) == Right (Just ()))
+        assertBool "expected the settings error" (isLeft (Opts.presenceStorePostgresSettings Opts.PresencePostgresql (Left "pool" :: Either String (Maybe ()))))
     ]
 
 parseOpts :: [Aeson.Pair] -> IO Opts.Opts

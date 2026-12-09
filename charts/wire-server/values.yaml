@@ -732,6 +732,8 @@ cannon:
   tolerations: []
 
 gundeck:
+  # "redis" (default) or "postgresql"
+  presenceStore: redis
   replicaCount: 3
   image:
     repository: quay.io/wire/gundeck
@@ -772,7 +774,8 @@ gundeck:
       #   name: <secret-name>
       #   key: <ca-attribute>
 
-    # Postgres connection settings (optional)
+    # Postgres connection settings (optional; also used as presence store when
+    # `presenceStore` is "postgresql", which requires them to be set)
     #
     # When `postgresql` is not set, gundeck does not connect to PostgreSQL.
     # When it is set, `postgresqlPool` is required too.
@@ -855,6 +858,7 @@ gundeck:
     automountServiceAccountToken: true
 
   secrets: {}
+    # pgPassword: <postgres-password>
 
   podSecurityContext:
     allowPrivilegeEscalation: false

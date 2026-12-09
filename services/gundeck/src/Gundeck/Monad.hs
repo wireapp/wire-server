@@ -113,7 +113,7 @@ newtype WithDefaultRedis a = WithDefaultRedis {runWithDefaultRedis :: Gundeck a}
 
 instance Redis.MonadRedis WithDefaultRedis where
   liftRedis action = do
-    defaultConn <- view rstate
+    (defaultConn, _) <- requireRedis <$> view presenceBackend
     Redis.runRobust defaultConn action
 
 instance Redis.RedisCtx WithDefaultRedis (Either Redis.Reply) where
@@ -142,10 +142,9 @@ newtype WithAdditionalRedis a = WithAdditionalRedis {runWithAdditionalRedis :: G
 
 instance Redis.MonadRedis WithAdditionalRedis where
   liftRedis action = do
-    defaultConn <- view rstate
+    (defaultConn, mAdditionalRedisConn) <- requireRedis <$> view presenceBackend
     ret <- Redis.runRobust defaultConn action
 
-    mAdditionalRedisConn <- view rstateAdditionalWrite
     for_ mAdditionalRedisConn $ \additionalRedisConn ->
       -- We just fire and forget this call, as there is not much we can do if
       -- this fails.
@@ -156,6 +155,14 @@ instance Redis.MonadRedis WithAdditionalRedis where
 instance Redis.RedisCtx WithAdditionalRedis (Either Redis.Reply) where
   returnDecode :: (Redis.RedisResult a) => Redis.Reply -> WithAdditionalRedis (Either Redis.Reply a)
   returnDecode = Redis.liftRedis . Redis.returnDecode
+
+-- | The default and the optional additional-write Redis connections. Only
+-- presence operations use Redis, and they never run against the PostgreSQL
+-- presence store.
+requireRedis :: PresenceBackend -> (Redis.RobustConnection, Maybe Redis.RobustConnection)
+requireRedis = \case
+  PresenceBackendRedis c mAdd -> (c, mAdd)
+  PresenceBackendPostgres -> error "gundeck: redis not configured (presenceStore is postgresql)"
 
 instance Log.MonadLogger Gundeck where
   log l m = do

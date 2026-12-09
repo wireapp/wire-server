@@ -67,3 +67,6 @@ testObject_ConversationsJobPayload_AdminlessReminder_1 = AdminlessReminder testO
 
 testObject_ConversationsJobPayload_AdminlessSetup_1 :: ConversationsJobPayload
 testObject_ConversationsJobPayload_AdminlessSetup_1 = AdminlessSetup testObject_AdminlessSetupJob_1
+
+testObject_ExpirationsJobPayload_ExpirePresences_1 :: ExpirationsJobPayload
+testObject_ExpirationsJobPayload_ExpirePresences_1 = ExpirePresences
