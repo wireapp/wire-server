@@ -85,7 +85,8 @@ docker compose \
   config --quiet
 
 bash -n deploy/dockerephemeral/run.sh
-sh -n deploy/dockerephemeral/init.sh deploy/dockerephemeral/init_vhosts.sh
+sh -n deploy/dockerephemeral/init.sh
+sh -n deploy/dockerephemeral/init_vhosts.sh
 
 git diff --check
 ```

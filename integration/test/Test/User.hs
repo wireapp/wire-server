@@ -37,7 +37,7 @@ import Testlib.VersionedFed
 -- fed-v0 is excluded: its brig serves the supported-protocols endpoints only
 -- from client API V5, but the testsuite talks to it with V4 (see
 -- 'apiVersionByDomain').
-testSupportedProtocols :: (HasCallStack) => OneOf Domain (OneOf (FedDomain 1) (OneOf (FedDomain 2) (FedDomain 3))) -> App ()
+testSupportedProtocols :: (HasCallStack) => OneOf Domain (OneOf (FedDomain 1) (OneOf (FedDomain 2) (OneOf (FedDomain 3) (FedDomain 4)))) -> App ()
 testSupportedProtocols bobDomain = do
   alice <- randomUser OwnDomain def
   alice %. "supported_protocols" `shouldMatchSet` ["proteus"]

@@ -187,7 +187,7 @@ export ENABLE_FEDERATION_V4=1
 
 The same variables must be set when running the integration tests. For
 example, after the containers are running, use the following command to build
-and run the integration package with all V0--V3 federation test cases enabled:
+and run the integration package with all V0--V4 federation test cases enabled:
 
 ```bash
 ENABLE_FEDERATION_V0=1 \
