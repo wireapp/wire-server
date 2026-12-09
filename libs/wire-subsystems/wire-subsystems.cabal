@@ -427,12 +427,12 @@ library
     Wire.MeetingsSubsystem.Notification
     Wire.Migration
     Wire.MigrationLock
-    Wire.MlsClientKeyStore
     Wire.MlsKeyPackageStore
     Wire.MlsKeyPackageStore.Cassandra
     Wire.MlsKeyPackageStore.Postgres
     Wire.MlsKeyPackageSubsystem
     Wire.MlsKeyPackageSubsystem.Interpreter
+    Wire.MlsKeyRotationSubsystem
     Wire.NonceStore
     Wire.NonceStore.Cassandra
     Wire.NonceStore.DualWrite

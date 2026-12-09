@@ -17,7 +17,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Wire.MlsClientKeyStore where
+module Wire.MlsKeyRotationSubsystem where
 
 import Data.Id
 import Data.Set qualified as Set
@@ -29,7 +29,7 @@ import Wire.ClientStore qualified as Client
 import Wire.MlsKeyPackageStore qualified as Package
 import Wire.Sem.Random qualified as Random
 
-data MlsClientKeyStore m a where
+data MlsKeyRotationSubsystem m a where
   -- | Stage validated packages and publish a new revision. 'Nothing' means
   -- publication was rejected or there were no key changes.
   PublishMLSKeyRotation ::
@@ -38,14 +38,14 @@ data MlsClientKeyStore m a where
     Maybe MLSKeyRevision ->
     Map SignatureSchemeTag (ByteString, ByteString) ->
     [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] ->
-    MlsClientKeyStore m (Maybe MLSKeyRevision)
+    MlsKeyRotationSubsystem m (Maybe MLSKeyRevision)
 
-makeSem ''MlsClientKeyStore
+makeSem ''MlsKeyRotationSubsystem
 
-interpretMlsClientKeyStore ::
+interpretMlsKeyRotationSubsystem ::
   (Members '[Client.ClientStore, Package.MlsKeyPackageStore, Random.Random] r) =>
-  InterpreterFor MlsClientKeyStore r
-interpretMlsClientKeyStore = interpret $ \case
+  InterpreterFor MlsKeyRotationSubsystem r
+interpretMlsKeyRotationSubsystem = interpret $ \case
   PublishMLSKeyRotation user client expected changes packages -> do
     fresh <- Random.newId
     if Client.canPublishMLSKeyRevision expected fresh changes
