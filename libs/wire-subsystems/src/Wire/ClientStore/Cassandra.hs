@@ -317,7 +317,7 @@ addMLSPublicKeysImpl ::
   [(SignatureSchemeTag, ByteString)] ->
   Sem r (Maybe DuplicateMLSPublicKey)
 addMLSPublicKeysImpl allowExisting u c keys =
-  runError (traverse_ (\(scheme, keyBytes) -> addMLSPublicKey allowExisting u c scheme keyBytes) keys) >>= \case
+  runError (traverse_ (uncurry (addMLSPublicKey allowExisting u c)) keys) >>= \case
     Left e -> pure $ Just e
     Right () -> pure Nothing
 
