@@ -112,11 +112,13 @@ runAllMigrations pool logger = do
       pure migRes
 
 -- | pg_cron jobs that earlier releases scheduled in SQL migrations and that
--- background-worker now runs. @expire-user-cookies@ was scheduled by
--- @20261110121000-user-cookies-ttl-cleanup.sql@, whose indexes stay in use.
--- They are unscheduled from Haskell, not a PL/pgSQL block (see AGENTS.md).
+-- background-worker now runs: @expire-user-cookies@ (from
+-- @20261110121000-user-cookies-ttl-cleanup.sql@, whose indexes stay in use)
+-- and @expire-oauth-auth-code@ (from
+-- @20261127110318-oauth-auth-code-ttl-cleanup.sql@). They are unscheduled
+-- from Haskell, not a PL/pgSQL block (see AGENTS.md).
 obsoletePgCronJobs :: [Text]
-obsoletePgCronJobs = ["expire-user-cookies"]
+obsoletePgCronJobs = ["expire-user-cookies", "expire-oauth-auth-code"]
 
 -- | Remove the jobs of 'obsoletePgCronJobs' scheduled by the migrating role in
 -- this database; jobs of other roles or of other databases sharing the pg_cron

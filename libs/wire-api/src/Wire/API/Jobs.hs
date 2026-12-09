@@ -51,8 +51,8 @@ conversationsQueueName :: Text
 conversationsQueueName = Text.pack $ symbolVal (Proxy @ConversationsQueueName)
 
 -- | The queue/table for periodic jobs deleting expired rows from PostgreSQL
--- tables that used to rely on Cassandra TTLs. Its payload is @()@: the queue
--- has a single job today and its cron schedule carries all context.
+-- tables that used to rely on Cassandra TTLs. Its payload is @()@: a job is
+-- identified by its group key, the name of the cron job that enqueued it.
 type ExpirationsQueueName = "expirations"
 
 expirationsQueueName :: Text
