@@ -60,6 +60,7 @@ postgresMigration:
   properties: cassandra
   teamStore: cassandra
   notifications: cassandra
+  clients: cassandra
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"
