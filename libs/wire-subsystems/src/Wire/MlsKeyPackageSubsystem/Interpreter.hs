@@ -105,9 +105,9 @@ claimMlsKeyPackage ::
   CipherSuiteTag ->
   Sem r (Maybe (KeyPackageRef, KeyPackageData))
 claimMlsKeyPackage maxLifetime lock u c s =
-  bracket (embed $ C.takeMVar lock) (embed . C.putMVar lock) (const claim)
+  bracket (embed $ C.takeMVar lock) (embed . C.putMVar lock) (const $ claimWithRetries maxRetries)
   where
-    claim = claimWithRetries (3 :: Int)
+    maxRetries = 3 :: Int
 
     -- Candidates taken by concurrent claims can no longer be returned.
     -- Refresh the candidate list if none could be claimed.
@@ -118,12 +118,16 @@ claimMlsKeyPackage maxLifetime lock u c s =
         [] -> pure Nothing
         _ ->
           Store.claimKeyPackage snapshot.revision u c s candidates >>= \case
-            Nothing | retries > 0 -> claimWithRetries (retries - 1)
+            Nothing | retries > 0 -> retryClaim retries
             claimed -> do
               current <- lookupMLSKeySnapshot u c
               if current == snapshot
                 then pure claimed
-                else if retries > 0 then claimWithRetries (retries - 1) else pure Nothing
+                else retryClaim retries
+
+    retryClaim retries
+      | retries > 0 = claimWithRetries (retries - 1)
+      | otherwise = pure Nothing
 
 countMlsKeyPackages ::
   (Members '[ClientStore, Store.MlsKeyPackageStore, Embed IO] r) =>
