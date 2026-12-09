@@ -80,7 +80,7 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     teamStore :: StorageLocation,
     notifications :: StorageLocation,
     clients :: StorageLocation,
-    providerPassword :: StorageLocation,
+    providerPassword :: StorageLocation
   }
   deriving (Show)
 

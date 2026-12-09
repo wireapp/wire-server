@@ -510,7 +510,7 @@ spec = do
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
-                providerPassword = CassandraStorage,
+                providerPassword = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -589,7 +589,7 @@ spec = do
                 teamStore = CassandraStorage,
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
-                providerPassword = CassandraStorage,
+                providerPassword = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
