@@ -452,19 +452,20 @@ updateClient uid cid req = do
     unless (client.clientCapabilities.fromClientCapabilityList `Set.isSubsetOf` caps.fromClientCapabilityList) $
       throw ClientCapabilitiesCannotBeRemoved
 
-  snapshot <-
+  rotationSnapshot <-
     if Map.null req.updateClientMLSKeyRotations
-      then pure (ClientStore.MLSKeySnapshot Nothing client.clientMLSPublicKeys)
-      else ClientStore.lookupMLSKeySnapshot uid cid
-  let newKeys =
+      then pure Nothing
+      else Just <$> ClientStore.lookupMLSKeySnapshot uid cid
+  let registeredKeys = maybe client.clientMLSPublicKeys (.keys) rotationSnapshot
+      newKeys =
         Map.differenceWith
           (\key registered -> key <$ guard (key /= registered))
           (req.updateClientMLSPublicKeys `Map.difference` req.updateClientMLSKeyRotations)
-          snapshot.keys
-  unless (Map.null (Map.intersection newKeys snapshot.keys)) $
+          registeredKeys
+  unless (Map.null (Map.intersection newKeys registeredKeys)) $
     throw (ClientDataError MLSPublicKeyDuplicate)
 
-  unless (Map.null req.updateClientMLSKeyRotations) $ do
+  for_ rotationSnapshot $ \snapshot -> do
     rotations <- validateKeyRotations conf.keyPackageMaximumLifetime uid (client {clientMLSPublicKeys = snapshot.keys}) req
     if conf.publishMlsKeyRevisions || isJust snapshot.revision
       then publishRotations uid cid snapshot.revision rotations
