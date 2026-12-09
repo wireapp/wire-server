@@ -429,15 +429,11 @@ publishMLSKeyRevisionImpl u c expected fresh changes
   where
     client = clientToText c
     blob = Blob . LBS.fromStrict
-    revisionChange = BatchQuery publishMLSKeyRevisionQuery (client, fresh, u, client, expected)
+    revisionChange = BatchQuery changeMLSRevisionQuery (client, Just fresh, u, client, expected)
     keyChanges =
       [ BatchQuery publishMLSPublicKeyQuery (blob new, u, c, scheme, blob old)
       | (scheme, (old, new)) <- Map.toList changes
       ]
-
-publishMLSKeyRevisionQuery :: QueryString W (Text, MLSKeyRevision, UserId, Text, Maybe MLSKeyRevision) Row
-publishMLSKeyRevisionQuery =
-  "UPDATE mls_public_keys SET mls_revisions[?] = ? WHERE user = ? IF mls_revisions[?] = ?"
 
 publishMLSPublicKeyQuery :: QueryString W (Blob, UserId, ClientId, SignatureSchemeTag, Blob) Row
 publishMLSPublicKeyQuery =
