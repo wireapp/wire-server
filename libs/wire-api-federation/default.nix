@@ -98,6 +98,7 @@ mkDerivation {
     imports
     QuickCheck
     raw-strings-qq
+    servant-openapi3
     singletons
     time
     types-common
