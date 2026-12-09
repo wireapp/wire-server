@@ -50,6 +50,13 @@ type ConversationsQueueName = "conversations"
 conversationsQueueName :: Text
 conversationsQueueName = Text.pack $ symbolVal (Proxy @ConversationsQueueName)
 
+-- | The queue/table for periodic jobs deleting expired rows from PostgreSQL
+-- tables that used to rely on Cassandra TTLs.
+type ExpirationsQueueName = "expirations"
+
+expirationsQueueName :: Text
+expirationsQueueName = Text.pack $ symbolVal (Proxy @ExpirationsQueueName)
+
 -- | Empty payload because the schedule itself carries all execution context.
 data MeetingsCleanupJob = MeetingsCleanupJob
   deriving stock (Eq, Generic, Show)
@@ -135,18 +142,6 @@ instance ToSchema AdminlessSetupJob where
         <*> (.adminlessSetupJobOrigUserId) .= maybe_ (optField "orig_user_id" schema)
         <*> (.adminlessSetupJobRequestId) .= field "request_id" schema
 
--- | Payload of the periodic job deleting expired gundeck presences. It is
--- empty: the schedule itself carries all execution context.
-data PresenceExpireJob = PresenceExpireJob
-  deriving stock (Eq, Generic, Show)
-  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema PresenceExpireJob)
-
-instance ToSchema PresenceExpireJob where
-  schema = object $ pure PresenceExpireJob
-
-instance Arbitrary PresenceExpireJob where
-  arbitrary = pure PresenceExpireJob
-
 -- | Common representation for all queue payload envelopes.
 -- The queue-specific sum supplies the type tag and its associated data schema,
 -- while this helper guarantees the stable {"type": ..., "data": ...} shape.
@@ -211,14 +206,12 @@ data ConversationsJobPayload
   = AdminlessSetup AdminlessSetupJob
   | AdminlessDeletion AdminlessDeletionJob
   | AdminlessReminder AdminlessReminderJob
-  | PresenceExpire PresenceExpireJob
   deriving stock (Eq, Generic, Show)
 
 data ConversationsJobPayloadTag
   = AdminlessSetupTag
   | AdminlessReminderTag
   | AdminlessDeletionTag
-  | PresenceExpireTag
   deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
   deriving (Arbitrary) via GenericUniform ConversationsJobPayloadTag
 
@@ -228,8 +221,7 @@ instance ToSchema ConversationsJobPayloadTag where
       mconcat
         [ element "adminless_setup" AdminlessSetupTag,
           element "adminless_deletion" AdminlessDeletionTag,
-          element "adminless_reminder" AdminlessReminderTag,
-          element "presence_expire" PresenceExpireTag
+          element "adminless_reminder" AdminlessReminderTag
         ]
 
 makePrisms ''ConversationsJobPayload
@@ -243,14 +235,12 @@ conversationsJobPayloadObjectSchema = taggedJobPayloadObjectSchema toTag toSchem
         AdminlessSetup {} -> AdminlessSetupTag
         AdminlessDeletion {} -> AdminlessDeletionTag
         AdminlessReminder {} -> AdminlessReminderTag
-        PresenceExpire {} -> PresenceExpireTag
 
     toSchema :: ConversationsJobPayloadTag -> ObjectSchema SwaggerDoc ConversationsJobPayload
     toSchema = \case
       AdminlessSetupTag -> tag _AdminlessSetup (field "data" schema)
       AdminlessDeletionTag -> tag _AdminlessDeletion (field "data" schema)
       AdminlessReminderTag -> tag _AdminlessReminder (field "data" schema)
-      PresenceExpireTag -> tag _PresenceExpire (field "data" schema)
 
 instance ToSchema ConversationsJobPayload where
   schema = object conversationsJobPayloadObjectSchema
@@ -262,10 +252,28 @@ deriving via (Schema ConversationsJobPayload) instance ToJSON ConversationsJobPa
 deriving via (Schema ConversationsJobPayload) instance S.ToSchema ConversationsJobPayload
 
 instance Arbitrary ConversationsJobPayload where
-  arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary, PresenceExpire <$> arbitrary]
+  arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary]
+
+-- | Payload persisted in the expirations queue: which table to clean up. The
+-- schedule carries all other execution context. Keep the type tags stable when
+-- adding tables.
+data ExpirationsJobPayload
+  = ExpirePresences
+  deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
+  deriving (Arbitrary) via GenericUniform ExpirationsJobPayload
+  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema ExpirationsJobPayload)
+
+instance ToSchema ExpirationsJobPayload where
+  schema =
+    object $
+      field "type" tagSchema
+    where
+      tagSchema :: ValueSchema NamedSwaggerDoc ExpirationsJobPayload
+      tagSchema = namedEnum @Text "ExpirationsJobPayloadTag" $ element "expire_presences" ExpirePresences
 
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =
   '[ Queue MeetingsQueueName MeetingsJobPayload,
-     Queue ConversationsQueueName ConversationsJobPayload
+     Queue ConversationsQueueName ConversationsJobPayload,
+     Queue ExpirationsQueueName ExpirationsJobPayload
    ]

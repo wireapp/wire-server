@@ -376,6 +376,69 @@ $$;
 ALTER FUNCTION arbiter.maintain_conversations_groups_update() OWNER TO "wire-server";
 
 --
+-- Name: maintain_expirations_groups_delete(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
+--
+
+CREATE FUNCTION arbiter.maintain_expirations_groups_delete() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM old_table WHERE group_key IS NOT NULL LIMIT 1) THEN
+    RETURN NULL;
+  END IF;
+
+  PERFORM 1 FROM "arbiter"."expirations_groups" g
+  WHERE g.group_key IN (SELECT group_key FROM old_table WHERE group_key IS NOT NULL)
+  ORDER BY g.group_key FOR UPDATE;
+  WITH t AS (
+    SELECT g0.group_key,
+      CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.job_count + d.count_delta) END AS job_count,
+      CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.ready_count + d.ready_delta) END AS ready_count,
+      COALESCE(hp.priority, 0) AS min_priority,
+      COALESCE(hp.id, 0) AS min_id,
+      nd.not_visible_until AS next_due,
+      fi.not_visible_until AS in_flight_until
+    FROM (
+      SELECT group_key, (-COUNT(*))::int AS count_delta,
+        (-COUNT(*) FILTER (WHERE not_visible_until IS NULL AND NOT suspended))::int AS ready_delta
+      FROM old_table WHERE group_key IS NOT NULL GROUP BY group_key
+    ) d
+    JOIN "arbiter"."expirations_groups" g0 ON g0.group_key = d.group_key
+    LEFT JOIN LATERAL (
+      SELECT q.priority, q.id FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key
+      ORDER BY q.priority ASC, q.id ASC LIMIT 1
+    ) hp ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT q.not_visible_until FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key AND q.not_visible_until IS NOT NULL AND NOT q.suspended
+      ORDER BY q.not_visible_until ASC LIMIT 1
+    ) nd ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT q.not_visible_until FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key AND q.not_visible_until > NOW() AND NOT q.suspended AND (q.attempts > 0 OR q.throttled_until > NOW())
+      ORDER BY q.not_visible_until DESC NULLS LAST LIMIT 1
+    ) fi ON TRUE
+  )
+  UPDATE "arbiter"."expirations_groups" g
+  SET job_count = t.job_count,
+    ready_count = t.ready_count,
+    min_priority = t.min_priority,
+    min_id = t.min_id,
+    next_due = t.next_due,
+    in_flight_until = t.in_flight_until
+  FROM t
+  WHERE g.group_key = t.group_key
+    AND (g.job_count, g.ready_count, g.min_priority, g.min_id, g.next_due, g.in_flight_until)
+        IS DISTINCT FROM (t.job_count, t.ready_count, t.min_priority, t.min_id, t.next_due, t.in_flight_until);
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION arbiter.maintain_expirations_groups_delete() OWNER TO "wire-server";
+
+--
 -- Name: maintain_meetings_groups_delete(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
 --
 
@@ -439,6 +502,51 @@ $$;
 ALTER FUNCTION arbiter.maintain_meetings_groups_delete() OWNER TO "wire-server";
 
 --
+-- Name: maintain_expirations_groups_insert(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
+--
+
+CREATE FUNCTION arbiter.maintain_expirations_groups_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM new_table WHERE group_key IS NOT NULL LIMIT 1) THEN
+    RETURN NULL;
+  END IF;
+
+  PERFORM 1 FROM "arbiter"."expirations_groups" g
+  WHERE g.group_key IN (SELECT group_key FROM new_table WHERE group_key IS NOT NULL)
+  ORDER BY g.group_key FOR UPDATE;
+
+  INSERT INTO "arbiter"."expirations_groups" (group_key, min_priority, min_id, job_count, ready_count, next_due)
+  SELECT group_key,
+    MIN(priority) AS min_priority,
+    (MIN(ARRAY[priority::bigint, id]))[2] AS min_id,
+    COUNT(*) AS job_count,
+    COUNT(*) FILTER (WHERE not_visible_until IS NULL AND NOT suspended) AS ready_count,
+    MIN(not_visible_until) FILTER (WHERE not_visible_until IS NOT NULL AND NOT suspended) AS next_due
+  FROM new_table
+  WHERE group_key IS NOT NULL
+  GROUP BY group_key
+  ORDER BY group_key
+  ON CONFLICT (group_key) DO UPDATE SET
+    min_priority = CASE WHEN "arbiter"."expirations_groups".job_count = 0 OR (EXCLUDED.min_priority, EXCLUDED.min_id) < ("arbiter"."expirations_groups".min_priority, "arbiter"."expirations_groups".min_id) THEN EXCLUDED.min_priority
+      ELSE "arbiter"."expirations_groups".min_priority END,
+    min_id = CASE WHEN "arbiter"."expirations_groups".job_count = 0 OR (EXCLUDED.min_priority, EXCLUDED.min_id) < ("arbiter"."expirations_groups".min_priority, "arbiter"."expirations_groups".min_id) THEN EXCLUDED.min_id
+      ELSE "arbiter"."expirations_groups".min_id END,
+    job_count = "arbiter"."expirations_groups".job_count + EXCLUDED.job_count,
+    ready_count = "arbiter"."expirations_groups".ready_count + EXCLUDED.ready_count,
+    next_due = LEAST("arbiter"."expirations_groups".next_due, EXCLUDED.next_due),
+    in_flight_until = CASE WHEN "arbiter"."expirations_groups".in_flight_until <= NOW()
+      THEN NULL ELSE "arbiter"."expirations_groups".in_flight_until END;
+
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION arbiter.maintain_expirations_groups_insert() OWNER TO "wire-server";
+
+--
 -- Name: maintain_meetings_groups_insert(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
 --
 
@@ -482,6 +590,198 @@ $$;
 
 
 ALTER FUNCTION arbiter.maintain_meetings_groups_insert() OWNER TO "wire-server";
+
+--
+-- Name: maintain_expirations_groups_update(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
+--
+
+CREATE FUNCTION arbiter.maintain_expirations_groups_update() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM new_table WHERE group_key IS NOT NULL LIMIT 1)
+     AND NOT EXISTS (SELECT 1 FROM old_table WHERE group_key IS NOT NULL LIMIT 1) THEN
+    RETURN NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM new_table n JOIN old_table o ON o.id = n.id
+    WHERE (n.group_key IS NOT NULL OR o.group_key IS NOT NULL)
+      AND (n.group_key IS DISTINCT FROM o.group_key OR n.priority IS DISTINCT FROM o.priority OR n.not_visible_until IS DISTINCT FROM o.not_visible_until OR n.suspended IS DISTINCT FROM o.suspended OR n.attempts IS DISTINCT FROM o.attempts OR n.throttled_until IS DISTINCT FROM o.throttled_until)
+    LIMIT 1
+  ) THEN
+    RETURN NULL;
+  END IF;
+
+  PERFORM 1 FROM "arbiter"."expirations_groups" g
+  WHERE g.group_key IN (SELECT group_key
+  FROM new_table
+  WHERE group_key IS NOT NULL
+  UNION
+  SELECT group_key
+  FROM old_table
+  WHERE group_key IS NOT NULL)
+  ORDER BY g.group_key FOR UPDATE;
+  IF EXISTS (
+    SELECT 1 FROM new_table n JOIN old_table o ON o.id = n.id
+    WHERE o.group_key IS DISTINCT FROM n.group_key LIMIT 1
+  ) THEN
+    WITH t AS (
+      SELECT g0.group_key,
+        CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.job_count + d.count_delta) END AS job_count,
+        CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.ready_count + d.ready_delta) END AS ready_count,
+        COALESCE(hp.priority, 0) AS min_priority,
+        COALESCE(hp.id, 0) AS min_id,
+        nd.not_visible_until AS next_due,
+        fi.not_visible_until AS in_flight_until
+      FROM (
+        SELECT o.group_key, (-COUNT(*))::int AS count_delta,
+          (-COUNT(*) FILTER (WHERE o.not_visible_until IS NULL AND NOT o.suspended))::int AS ready_delta
+        FROM old_table o JOIN new_table n ON n.id = o.id
+        WHERE o.group_key IS NOT NULL AND o.group_key IS DISTINCT FROM n.group_key
+        GROUP BY o.group_key
+      ) d
+      JOIN "arbiter"."expirations_groups" g0 ON g0.group_key = d.group_key
+      LEFT JOIN LATERAL (
+        SELECT q.priority, q.id FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key
+        ORDER BY q.priority ASC, q.id ASC LIMIT 1
+      ) hp ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT q.not_visible_until FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key AND q.not_visible_until IS NOT NULL AND NOT q.suspended
+        ORDER BY q.not_visible_until ASC LIMIT 1
+      ) nd ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT q.not_visible_until FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key AND q.not_visible_until > NOW() AND NOT q.suspended AND (q.attempts > 0 OR q.throttled_until > NOW())
+        ORDER BY q.not_visible_until DESC NULLS LAST LIMIT 1
+      ) fi ON TRUE
+    )
+    UPDATE "arbiter"."expirations_groups" g
+    SET job_count = t.job_count,
+      ready_count = t.ready_count,
+      min_priority = t.min_priority,
+      min_id = t.min_id,
+      next_due = t.next_due,
+      in_flight_until = t.in_flight_until
+    FROM t
+    WHERE g.group_key = t.group_key
+      AND (g.job_count, g.ready_count, g.min_priority, g.min_id, g.next_due, g.in_flight_until)
+          IS DISTINCT FROM (t.job_count, t.ready_count, t.min_priority, t.min_id, t.next_due, t.in_flight_until);
+
+    INSERT INTO "arbiter"."expirations_groups" (group_key, min_priority, min_id, job_count, ready_count, next_due)
+    SELECT n.group_key,
+      MIN(n.priority) AS min_priority,
+      (MIN(ARRAY[n.priority::bigint, n.id]))[2] AS min_id,
+      COUNT(*) AS job_count,
+      COUNT(*) FILTER (WHERE n.not_visible_until IS NULL AND NOT n.suspended) AS ready_count,
+      MIN(n.not_visible_until) FILTER (WHERE n.not_visible_until IS NOT NULL AND NOT n.suspended) AS next_due
+    FROM new_table n JOIN old_table o ON o.id = n.id
+    WHERE n.group_key IS NOT NULL AND o.group_key IS DISTINCT FROM n.group_key
+    GROUP BY n.group_key ORDER BY n.group_key
+    ON CONFLICT (group_key) DO UPDATE SET min_priority = CASE WHEN "arbiter"."expirations_groups".job_count = 0 OR (EXCLUDED.min_priority, EXCLUDED.min_id) < ("arbiter"."expirations_groups".min_priority, "arbiter"."expirations_groups".min_id) THEN EXCLUDED.min_priority
+      ELSE "arbiter"."expirations_groups".min_priority END,
+    min_id = CASE WHEN "arbiter"."expirations_groups".job_count = 0 OR (EXCLUDED.min_priority, EXCLUDED.min_id) < ("arbiter"."expirations_groups".min_priority, "arbiter"."expirations_groups".min_id) THEN EXCLUDED.min_id
+      ELSE "arbiter"."expirations_groups".min_id END,
+    job_count = "arbiter"."expirations_groups".job_count + EXCLUDED.job_count,
+    ready_count = "arbiter"."expirations_groups".ready_count + EXCLUDED.ready_count,
+    next_due = LEAST("arbiter"."expirations_groups".next_due, EXCLUDED.next_due);
+
+    WITH t AS (
+      SELECT g0.group_key,
+        CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.job_count + d.count_delta) END AS job_count,
+        CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.ready_count + d.ready_delta) END AS ready_count,
+        COALESCE(hp.priority, 0) AS min_priority,
+        COALESCE(hp.id, 0) AS min_id,
+        nd.not_visible_until AS next_due,
+        fi.not_visible_until AS in_flight_until
+      FROM (
+        SELECT n.group_key, 0 AS count_delta, 0 AS ready_delta
+        FROM new_table n JOIN old_table o ON o.id = n.id
+        WHERE n.group_key IS NOT NULL AND o.group_key IS DISTINCT FROM n.group_key
+        GROUP BY n.group_key
+      ) d
+      JOIN "arbiter"."expirations_groups" g0 ON g0.group_key = d.group_key
+      LEFT JOIN LATERAL (
+        SELECT q.priority, q.id FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key
+        ORDER BY q.priority ASC, q.id ASC LIMIT 1
+      ) hp ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT q.not_visible_until FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key AND q.not_visible_until IS NOT NULL AND NOT q.suspended
+        ORDER BY q.not_visible_until ASC LIMIT 1
+      ) nd ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT q.not_visible_until FROM "arbiter"."expirations" q
+        WHERE q.group_key = d.group_key AND q.not_visible_until > NOW() AND NOT q.suspended AND (q.attempts > 0 OR q.throttled_until > NOW())
+        ORDER BY q.not_visible_until DESC NULLS LAST LIMIT 1
+      ) fi ON TRUE
+    )
+    UPDATE "arbiter"."expirations_groups" g
+    SET job_count = t.job_count,
+      ready_count = t.ready_count,
+      min_priority = t.min_priority,
+      min_id = t.min_id,
+      next_due = t.next_due,
+      in_flight_until = t.in_flight_until
+    FROM t
+    WHERE g.group_key = t.group_key
+      AND (g.job_count, g.ready_count, g.min_priority, g.min_id, g.next_due, g.in_flight_until)
+          IS DISTINCT FROM (t.job_count, t.ready_count, t.min_priority, t.min_id, t.next_due, t.in_flight_until);
+  END IF;
+  WITH t AS (
+    SELECT g0.group_key,
+      CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.job_count + d.count_delta) END AS job_count,
+      CASE WHEN hp.priority IS NULL THEN 0 ELSE GREATEST(0, g0.ready_count + d.ready_delta) END AS ready_count,
+      COALESCE(hp.priority, 0) AS min_priority,
+      COALESCE(hp.id, 0) AS min_id,
+      nd.not_visible_until AS next_due,
+      fi.not_visible_until AS in_flight_until
+    FROM (
+      SELECT n.group_key, 0 AS count_delta,
+        SUM((n.not_visible_until IS NULL AND NOT n.suspended)::int - (o.not_visible_until IS NULL AND NOT o.suspended)::int)::int AS ready_delta
+      FROM new_table n JOIN old_table o ON o.id = n.id
+      WHERE n.group_key IS NOT NULL
+        AND n.group_key IS NOT DISTINCT FROM o.group_key
+        AND (n.priority IS DISTINCT FROM o.priority OR n.not_visible_until IS DISTINCT FROM o.not_visible_until OR n.suspended IS DISTINCT FROM o.suspended OR n.attempts IS DISTINCT FROM o.attempts OR n.throttled_until IS DISTINCT FROM o.throttled_until)
+      GROUP BY n.group_key
+    ) d
+    JOIN "arbiter"."expirations_groups" g0 ON g0.group_key = d.group_key
+    LEFT JOIN LATERAL (
+      SELECT q.priority, q.id FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key
+      ORDER BY q.priority ASC, q.id ASC LIMIT 1
+    ) hp ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT q.not_visible_until FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key AND q.not_visible_until IS NOT NULL AND NOT q.suspended
+      ORDER BY q.not_visible_until ASC LIMIT 1
+    ) nd ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT q.not_visible_until FROM "arbiter"."expirations" q
+      WHERE q.group_key = d.group_key AND q.not_visible_until > NOW() AND NOT q.suspended AND (q.attempts > 0 OR q.throttled_until > NOW())
+      ORDER BY q.not_visible_until DESC NULLS LAST LIMIT 1
+    ) fi ON TRUE
+  )
+  UPDATE "arbiter"."expirations_groups" g
+  SET job_count = t.job_count,
+    ready_count = t.ready_count,
+    min_priority = t.min_priority,
+    min_id = t.min_id,
+    next_due = t.next_due,
+    in_flight_until = t.in_flight_until
+  FROM t
+  WHERE g.group_key = t.group_key
+    AND (g.job_count, g.ready_count, g.min_priority, g.min_id, g.next_due, g.in_flight_until)
+        IS DISTINCT FROM (t.job_count, t.ready_count, t.min_priority, t.min_id, t.next_due, t.in_flight_until);
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION arbiter.maintain_expirations_groups_update() OWNER TO "wire-server";
 
 --
 -- Name: maintain_meetings_groups_update(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
@@ -701,6 +1001,24 @@ COMMENT ON FUNCTION arbiter.notify_conversations_created() IS 'arbiter:notify:v1
 
 
 --
+-- Name: notify_expirations_created(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
+--
+
+CREATE FUNCTION arbiter.notify_expirations_created() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM new_table) THEN
+    PERFORM pg_notify('expirations_created', '');
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION arbiter.notify_expirations_created() OWNER TO "wire-server";
+
+--
 -- Name: notify_meetings_created(); Type: FUNCTION; Schema: arbiter; Owner: wire-server
 --
 
@@ -717,6 +1035,13 @@ $$;
 
 
 ALTER FUNCTION arbiter.notify_meetings_created() OWNER TO "wire-server";
+
+--
+-- Name: FUNCTION notify_expirations_created(); Type: COMMENT; Schema: arbiter; Owner: wire-server
+--
+
+COMMENT ON FUNCTION arbiter.notify_expirations_created() IS 'arbiter:notify:v1';
+
 
 --
 -- Name: FUNCTION notify_meetings_created(); Type: COMMENT; Schema: arbiter; Owner: wire-server
@@ -1102,6 +1427,46 @@ CREATE TABLE arbiter.cron_schedules (
 ALTER TABLE arbiter.cron_schedules OWNER TO "wire-server";
 
 --
+-- Name: expirations; Type: TABLE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TABLE arbiter.expirations (
+    id bigint NOT NULL,
+    payload jsonb NOT NULL,
+    group_key text,
+    inserted_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    last_attempted_at timestamp with time zone,
+    not_visible_until timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    priority integer DEFAULT 0 NOT NULL,
+    dedup_key text,
+    dedup_strategy text,
+    max_attempts integer DEFAULT 10,
+    parent_id bigint,
+    parent_state jsonb,
+    suspended boolean DEFAULT false NOT NULL,
+    claimed_by uuid,
+    rate_limit_key text,
+    rate_limit_prefix text,
+    throttled_until timestamp with time zone,
+    concurrency_key text,
+    concurrency_prefix text,
+    rate_limit_cost double precision DEFAULT 1 NOT NULL,
+    cancel_requested_at timestamp with time zone,
+    archive_for integer,
+    traceparent text,
+    tracestate text,
+    claim_seq bigint DEFAULT 0 NOT NULL,
+    kind text
+)
+WITH (fillfactor='100');
+
+
+ALTER TABLE arbiter.expirations OWNER TO "wire-server";
+
+--
 -- Name: meetings; Type: TABLE; Schema: arbiter; Owner: wire-server
 --
 
@@ -1140,6 +1505,47 @@ WITH (fillfactor='100');
 
 
 ALTER TABLE arbiter.meetings OWNER TO "wire-server";
+
+--
+-- Name: expirations_archive; Type: TABLE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TABLE arbiter.expirations_archive (
+    id bigint NOT NULL,
+    completed_at timestamp with time zone DEFAULT now() NOT NULL,
+    archive_expires_at timestamp with time zone NOT NULL,
+    job_id bigint NOT NULL,
+    claimed_by uuid,
+    archive_for integer,
+    rate_limit_key text,
+    rate_limit_prefix text,
+    rate_limit_cost double precision,
+    concurrency_key text,
+    concurrency_prefix text,
+    result jsonb,
+    payload jsonb NOT NULL,
+    group_key text,
+    inserted_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    last_attempted_at timestamp with time zone,
+    not_visible_until timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    priority integer DEFAULT 0 NOT NULL,
+    dedup_key text,
+    dedup_strategy text,
+    max_attempts integer,
+    parent_id bigint,
+    parent_state jsonb,
+    suspended boolean DEFAULT false NOT NULL,
+    traceparent text,
+    tracestate text,
+    claim_seq bigint DEFAULT 0 NOT NULL,
+    kind text
+);
+
+
+ALTER TABLE arbiter.expirations_archive OWNER TO "wire-server";
 
 --
 -- Name: meetings_archive; Type: TABLE; Schema: arbiter; Owner: wire-server
@@ -1183,6 +1589,20 @@ CREATE TABLE arbiter.meetings_archive (
 ALTER TABLE arbiter.meetings_archive OWNER TO "wire-server";
 
 --
+-- Name: expirations_archive_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE SEQUENCE arbiter.expirations_archive_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE arbiter.expirations_archive_id_seq OWNER TO "wire-server";
+
+--
 -- Name: meetings_archive_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
 --
 
@@ -1197,11 +1617,57 @@ CREATE SEQUENCE arbiter.meetings_archive_id_seq
 ALTER SEQUENCE arbiter.meetings_archive_id_seq OWNER TO "wire-server";
 
 --
+-- Name: expirations_archive_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
+--
+
+ALTER SEQUENCE arbiter.expirations_archive_id_seq OWNED BY arbiter.expirations_archive.id;
+
+
+--
 -- Name: meetings_archive_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
 --
 
 ALTER SEQUENCE arbiter.meetings_archive_id_seq OWNED BY arbiter.meetings_archive.id;
 
+
+--
+-- Name: expirations_dlq; Type: TABLE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TABLE arbiter.expirations_dlq (
+    id bigint NOT NULL,
+    failed_at timestamp with time zone DEFAULT now() NOT NULL,
+    job_id bigint NOT NULL,
+    payload jsonb NOT NULL,
+    group_key text,
+    inserted_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone,
+    last_attempted_at timestamp with time zone,
+    not_visible_until timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    priority integer DEFAULT 0 NOT NULL,
+    dedup_key text,
+    dedup_strategy text,
+    max_attempts integer,
+    parent_id bigint,
+    parent_state jsonb,
+    suspended boolean DEFAULT false NOT NULL,
+    claimed_by uuid,
+    rate_limit_key text,
+    rate_limit_prefix text,
+    concurrency_key text,
+    concurrency_prefix text,
+    rate_limit_cost double precision DEFAULT 1 NOT NULL,
+    archive_for integer,
+    traceparent text,
+    tracestate text,
+    claim_seq bigint DEFAULT 0 NOT NULL,
+    kind text
+);
+
+
+ALTER TABLE arbiter.expirations_dlq OWNER TO "wire-server";
 
 --
 -- Name: meetings_dlq; Type: TABLE; Schema: arbiter; Owner: wire-server
@@ -1243,6 +1709,20 @@ CREATE TABLE arbiter.meetings_dlq (
 ALTER TABLE arbiter.meetings_dlq OWNER TO "wire-server";
 
 --
+-- Name: expirations_dlq_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE SEQUENCE arbiter.expirations_dlq_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE arbiter.expirations_dlq_id_seq OWNER TO "wire-server";
+
+--
 -- Name: meetings_dlq_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
 --
 
@@ -1257,11 +1737,35 @@ CREATE SEQUENCE arbiter.meetings_dlq_id_seq
 ALTER SEQUENCE arbiter.meetings_dlq_id_seq OWNER TO "wire-server";
 
 --
+-- Name: expirations_dlq_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
+--
+
+ALTER SEQUENCE arbiter.expirations_dlq_id_seq OWNED BY arbiter.expirations_dlq.id;
+
+
+--
 -- Name: meetings_dlq_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
 --
 
 ALTER SEQUENCE arbiter.meetings_dlq_id_seq OWNED BY arbiter.meetings_dlq.id;
 
+
+--
+-- Name: expirations_groups; Type: TABLE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TABLE arbiter.expirations_groups (
+    group_key text NOT NULL,
+    min_priority integer DEFAULT 0 NOT NULL,
+    min_id bigint DEFAULT 0 NOT NULL,
+    job_count integer DEFAULT 0 NOT NULL,
+    in_flight_until timestamp with time zone,
+    ready_count integer DEFAULT 0 NOT NULL,
+    next_due timestamp with time zone
+);
+
+
+ALTER TABLE arbiter.expirations_groups OWNER TO "wire-server";
 
 --
 -- Name: meetings_groups; Type: TABLE; Schema: arbiter; Owner: wire-server
@@ -1281,6 +1785,20 @@ CREATE TABLE arbiter.meetings_groups (
 ALTER TABLE arbiter.meetings_groups OWNER TO "wire-server";
 
 --
+-- Name: expirations_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE SEQUENCE arbiter.expirations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE arbiter.expirations_id_seq OWNER TO "wire-server";
+
+--
 -- Name: meetings_id_seq; Type: SEQUENCE; Schema: arbiter; Owner: wire-server
 --
 
@@ -1295,11 +1813,31 @@ CREATE SEQUENCE arbiter.meetings_id_seq
 ALTER SEQUENCE arbiter.meetings_id_seq OWNER TO "wire-server";
 
 --
+-- Name: expirations_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
+--
+
+ALTER SEQUENCE arbiter.expirations_id_seq OWNED BY arbiter.expirations.id;
+
+
+--
 -- Name: meetings_id_seq; Type: SEQUENCE OWNED BY; Schema: arbiter; Owner: wire-server
 --
 
 ALTER SEQUENCE arbiter.meetings_id_seq OWNED BY arbiter.meetings.id;
 
+
+--
+-- Name: expirations_results; Type: TABLE; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TABLE arbiter.expirations_results (
+    parent_id bigint NOT NULL,
+    child_id bigint NOT NULL,
+    result jsonb NOT NULL
+);
+
+
+ALTER TABLE arbiter.expirations_results OWNER TO "wire-server";
 
 --
 -- Name: meetings_results; Type: TABLE; Schema: arbiter; Owner: wire-server
@@ -2042,6 +2580,13 @@ ALTER TABLE ONLY arbiter.conversations_dlq ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: expirations id; Type: DEFAULT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations ALTER COLUMN id SET DEFAULT nextval('arbiter.expirations_id_seq'::regclass);
+
+
+--
 -- Name: meetings id; Type: DEFAULT; Schema: arbiter; Owner: wire-server
 --
 
@@ -2049,10 +2594,24 @@ ALTER TABLE ONLY arbiter.meetings ALTER COLUMN id SET DEFAULT nextval('arbiter.m
 
 
 --
+-- Name: expirations_archive id; Type: DEFAULT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_archive ALTER COLUMN id SET DEFAULT nextval('arbiter.expirations_archive_id_seq'::regclass);
+
+
+--
 -- Name: meetings_archive id; Type: DEFAULT; Schema: arbiter; Owner: wire-server
 --
 
 ALTER TABLE ONLY arbiter.meetings_archive ALTER COLUMN id SET DEFAULT nextval('arbiter.meetings_archive_id_seq'::regclass);
+
+
+--
+-- Name: expirations_dlq id; Type: DEFAULT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_dlq ALTER COLUMN id SET DEFAULT nextval('arbiter.expirations_dlq_id_seq'::regclass);
 
 
 --
@@ -2167,11 +2726,27 @@ ALTER TABLE ONLY arbiter.cron_schedules
 
 
 --
+-- Name: expirations_archive expirations_archive_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_archive
+    ADD CONSTRAINT expirations_archive_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: meetings_archive meetings_archive_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
 --
 
 ALTER TABLE ONLY arbiter.meetings_archive
     ADD CONSTRAINT meetings_archive_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: expirations_dlq expirations_dlq_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_dlq
+    ADD CONSTRAINT expirations_dlq_pkey PRIMARY KEY (id);
 
 
 --
@@ -2183,6 +2758,14 @@ ALTER TABLE ONLY arbiter.meetings_dlq
 
 
 --
+-- Name: expirations_groups expirations_groups_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_groups
+    ADD CONSTRAINT expirations_groups_pkey PRIMARY KEY (group_key);
+
+
+--
 -- Name: meetings_groups meetings_groups_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
 --
 
@@ -2191,11 +2774,27 @@ ALTER TABLE ONLY arbiter.meetings_groups
 
 
 --
+-- Name: expirations expirations_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations
+    ADD CONSTRAINT expirations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: meetings meetings_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
 --
 
 ALTER TABLE ONLY arbiter.meetings
     ADD CONSTRAINT meetings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: expirations_results expirations_results_pkey; Type: CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_results
+    ADD CONSTRAINT expirations_results_pkey PRIMARY KEY (parent_id, child_id);
 
 
 --
@@ -2701,10 +3300,24 @@ CREATE INDEX idx_conversations_ungrouped_ready_ranking ON arbiter.conversations 
 
 
 --
+-- Name: idx_expirations_archive_completed_at; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_archive_completed_at ON arbiter.expirations_archive USING btree (completed_at DESC);
+
+
+--
 -- Name: idx_meetings_archive_completed_at; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_archive_completed_at ON arbiter.meetings_archive USING btree (completed_at DESC);
+
+
+--
+-- Name: idx_expirations_archive_expires_at; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_archive_expires_at ON arbiter.expirations_archive USING btree (archive_expires_at);
 
 
 --
@@ -2715,10 +3328,24 @@ CREATE INDEX idx_meetings_archive_expires_at ON arbiter.meetings_archive USING b
 
 
 --
+-- Name: idx_expirations_archive_group_key; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_archive_group_key ON arbiter.expirations_archive USING btree (group_key);
+
+
+--
 -- Name: idx_meetings_archive_group_key; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_archive_group_key ON arbiter.meetings_archive USING btree (group_key);
+
+
+--
+-- Name: idx_expirations_archive_job_id; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_archive_job_id ON arbiter.expirations_archive USING btree (job_id);
 
 
 --
@@ -2729,10 +3356,24 @@ CREATE INDEX idx_meetings_archive_job_id ON arbiter.meetings_archive USING btree
 
 
 --
+-- Name: idx_expirations_archive_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_archive_parent_id ON arbiter.expirations_archive USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_archive_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_archive_parent_id ON arbiter.meetings_archive USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_cancel_requested; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_cancel_requested ON arbiter.expirations USING btree (id) WHERE (cancel_requested_at IS NOT NULL);
 
 
 --
@@ -2743,10 +3384,24 @@ CREATE INDEX idx_meetings_cancel_requested ON arbiter.meetings USING btree (id) 
 
 
 --
+-- Name: idx_expirations_concurrency; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_concurrency ON arbiter.expirations USING btree (concurrency_key) WHERE (concurrency_key IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_concurrency; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_concurrency ON arbiter.meetings USING btree (concurrency_key) WHERE (concurrency_key IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_dedup_key; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE UNIQUE INDEX idx_expirations_dedup_key ON arbiter.expirations USING btree (dedup_key) WHERE (dedup_key IS NOT NULL);
 
 
 --
@@ -2757,10 +3412,24 @@ CREATE UNIQUE INDEX idx_meetings_dedup_key ON arbiter.meetings USING btree (dedu
 
 
 --
+-- Name: idx_expirations_dlq_failed_at; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_dlq_failed_at ON arbiter.expirations_dlq USING btree (failed_at DESC);
+
+
+--
 -- Name: idx_meetings_dlq_failed_at; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_dlq_failed_at ON arbiter.meetings_dlq USING btree (failed_at DESC);
+
+
+--
+-- Name: idx_expirations_dlq_group_key; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_dlq_group_key ON arbiter.expirations_dlq USING btree (group_key);
 
 
 --
@@ -2771,10 +3440,24 @@ CREATE INDEX idx_meetings_dlq_group_key ON arbiter.meetings_dlq USING btree (gro
 
 
 --
+-- Name: idx_expirations_dlq_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_dlq_parent_id ON arbiter.expirations_dlq USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_dlq_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_dlq_parent_id ON arbiter.meetings_dlq USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_group_in_flight; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_group_in_flight ON arbiter.expirations USING btree (group_key, not_visible_until DESC NULLS LAST) WHERE ((group_key IS NOT NULL) AND (not_visible_until IS NOT NULL) AND (NOT suspended) AND ((attempts > 0) OR (throttled_until IS NOT NULL)));
 
 
 --
@@ -2785,10 +3468,24 @@ CREATE INDEX idx_meetings_group_in_flight ON arbiter.meetings USING btree (group
 
 
 --
+-- Name: idx_expirations_group_key; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_group_key ON arbiter.expirations USING btree (group_key, priority, id) WHERE (group_key IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_group_key; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_group_key ON arbiter.meetings USING btree (group_key, priority, id) WHERE (group_key IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_group_retried; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_group_retried ON arbiter.expirations USING btree (group_key, attempts DESC, priority, id) WHERE ((group_key IS NOT NULL) AND (attempts > 0));
 
 
 --
@@ -2799,10 +3496,24 @@ CREATE INDEX idx_meetings_group_retried ON arbiter.meetings USING btree (group_k
 
 
 --
+-- Name: idx_expirations_grouped_due; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_grouped_due ON arbiter.expirations USING btree (group_key, not_visible_until) WHERE ((group_key IS NOT NULL) AND (not_visible_until IS NOT NULL) AND (NOT suspended));
+
+
+--
 -- Name: idx_meetings_grouped_due; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_grouped_due ON arbiter.meetings USING btree (group_key, not_visible_until) WHERE ((group_key IS NOT NULL) AND (not_visible_until IS NOT NULL) AND (NOT suspended));
+
+
+--
+-- Name: idx_expirations_groups_emptied; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_groups_emptied ON arbiter.expirations_groups USING btree (group_key) WHERE (job_count = 0);
 
 
 --
@@ -2813,10 +3524,24 @@ CREATE INDEX idx_meetings_groups_emptied ON arbiter.meetings_groups USING btree 
 
 
 --
+-- Name: idx_expirations_groups_next_due; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_groups_next_due ON arbiter.expirations_groups USING btree (next_due) WHERE (next_due IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_groups_next_due; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_groups_next_due ON arbiter.meetings_groups USING btree (next_due) WHERE (next_due IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_groups_ranking; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_groups_ranking ON arbiter.expirations_groups USING btree (min_priority, min_id) WHERE ((ready_count > 0) AND (in_flight_until IS NULL));
 
 
 --
@@ -2827,10 +3552,24 @@ CREATE INDEX idx_meetings_groups_ranking ON arbiter.meetings_groups USING btree 
 
 
 --
+-- Name: idx_expirations_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_parent_id ON arbiter.expirations USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
 -- Name: idx_meetings_parent_id; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_parent_id ON arbiter.meetings USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+
+
+--
+-- Name: idx_expirations_throttled; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_throttled ON arbiter.expirations USING btree (rate_limit_prefix, rate_limit_key) WHERE (throttled_until IS NOT NULL);
 
 
 --
@@ -2841,10 +3580,24 @@ CREATE INDEX idx_meetings_throttled ON arbiter.meetings USING btree (rate_limit_
 
 
 --
+-- Name: idx_expirations_ungrouped_due; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_ungrouped_due ON arbiter.expirations USING btree (not_visible_until) WHERE ((group_key IS NULL) AND (not_visible_until IS NOT NULL) AND (NOT suspended));
+
+
+--
 -- Name: idx_meetings_ungrouped_due; Type: INDEX; Schema: arbiter; Owner: wire-server
 --
 
 CREATE INDEX idx_meetings_ungrouped_due ON arbiter.meetings USING btree (not_visible_until) WHERE ((group_key IS NULL) AND (not_visible_until IS NOT NULL) AND (NOT suspended));
+
+
+--
+-- Name: idx_expirations_ungrouped_ready_ranking; Type: INDEX; Schema: arbiter; Owner: wire-server
+--
+
+CREATE INDEX idx_expirations_ungrouped_ready_ranking ON arbiter.expirations USING btree (priority, id) WHERE ((group_key IS NULL) AND (not_visible_until IS NULL) AND (NOT suspended));
 
 
 --
@@ -3107,10 +3860,24 @@ CREATE TRIGGER maintain_conversations_groups_update AFTER UPDATE ON arbiter.conv
 
 
 --
+-- Name: expirations maintain_expirations_groups_delete; Type: TRIGGER; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TRIGGER maintain_expirations_groups_delete AFTER DELETE ON arbiter.expirations REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.maintain_expirations_groups_delete();
+
+
+--
 -- Name: meetings maintain_meetings_groups_delete; Type: TRIGGER; Schema: arbiter; Owner: wire-server
 --
 
 CREATE TRIGGER maintain_meetings_groups_delete AFTER DELETE ON arbiter.meetings REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.maintain_meetings_groups_delete();
+
+
+--
+-- Name: expirations maintain_expirations_groups_insert; Type: TRIGGER; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TRIGGER maintain_expirations_groups_insert AFTER INSERT ON arbiter.expirations REFERENCING NEW TABLE AS new_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.maintain_expirations_groups_insert();
 
 
 --
@@ -3121,6 +3888,13 @@ CREATE TRIGGER maintain_meetings_groups_insert AFTER INSERT ON arbiter.meetings 
 
 
 --
+-- Name: expirations maintain_expirations_groups_update; Type: TRIGGER; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TRIGGER maintain_expirations_groups_update AFTER UPDATE ON arbiter.expirations REFERENCING OLD TABLE AS old_table NEW TABLE AS new_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.maintain_expirations_groups_update();
+
+
+--
 -- Name: meetings maintain_meetings_groups_update; Type: TRIGGER; Schema: arbiter; Owner: wire-server
 --
 
@@ -3128,10 +3902,24 @@ CREATE TRIGGER maintain_meetings_groups_update AFTER UPDATE ON arbiter.meetings 
 
 
 --
+-- Name: expirations expirations_notify_trigger; Type: TRIGGER; Schema: arbiter; Owner: wire-server
+--
+
+CREATE TRIGGER expirations_notify_trigger AFTER INSERT ON arbiter.expirations REFERENCING NEW TABLE AS new_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.notify_expirations_created();
+
+
+--
 -- Name: meetings meetings_notify_trigger; Type: TRIGGER; Schema: arbiter; Owner: wire-server
 --
 
 CREATE TRIGGER meetings_notify_trigger AFTER INSERT ON arbiter.meetings REFERENCING NEW TABLE AS new_table FOR EACH STATEMENT EXECUTE FUNCTION arbiter.notify_meetings_created();
+
+
+--
+-- Name: TRIGGER expirations_notify_trigger ON expirations; Type: COMMENT; Schema: arbiter; Owner: wire-server
+--
+
+COMMENT ON TRIGGER expirations_notify_trigger ON arbiter.expirations IS 'arbiter:notify:v1';
 
 
 --
@@ -3154,6 +3942,14 @@ CREATE TRIGGER update_user_updated_at BEFORE UPDATE ON public.wire_user FOR EACH
 
 ALTER TABLE ONLY arbiter.conversations_results
     ADD CONSTRAINT conversations_results_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES arbiter.conversations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: expirations_results expirations_results_parent_id_fkey; Type: FK CONSTRAINT; Schema: arbiter; Owner: wire-server
+--
+
+ALTER TABLE ONLY arbiter.expirations_results
+    ADD CONSTRAINT expirations_results_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES arbiter.expirations(id) ON DELETE CASCADE;
 
 
 --

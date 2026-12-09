@@ -33,6 +33,7 @@ library
     Gundeck.Options
     Gundeck.Presence
     Gundeck.Presence.Data
+    Gundeck.Presence.DbError
     Gundeck.Push
     Gundeck.Push.Data
     Gundeck.Push.Metrics
@@ -136,6 +137,7 @@ library
     , extra                                 >=1.1
     , foldl
     , hasql
+    , hasql-resource-pool
     , hasql-th
     , hedis                                 >=0.14.0
     , hs-opentelemetry-instrumentation-wai
@@ -482,6 +484,7 @@ test-suite gundeck-tests
     DelayQueue
     Gundeck.Notification.MetricsSpec
     Gundeck.OptionsSpec
+    Gundeck.Presence.DbErrorSpec
     Gundeck.Push.MetricsSpec
     Gundeck.Push.WebsocketSpec
     Json
@@ -553,6 +556,8 @@ test-suite gundeck-tests
     , containers
     , exceptions
     , gundeck
+    , hasql
+    , hasql-resource-pool
     , HsOpenSSL
     , imports
     , lens

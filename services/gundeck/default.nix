@@ -30,6 +30,7 @@
 , extra
 , foldl
 , hasql
+, hasql-resource-pool
 , hasql-th
 , hedis
 , hs-opentelemetry-instrumentation-wai
@@ -122,6 +123,7 @@ mkDerivation {
     extra
     foldl
     hasql
+    hasql-resource-pool
     hasql-th
     hedis
     hs-opentelemetry-instrumentation-wai
@@ -215,6 +217,8 @@ mkDerivation {
     bytestring-conversion
     containers
     exceptions
+    hasql
+    hasql-resource-pool
     HsOpenSSL
     imports
     lens

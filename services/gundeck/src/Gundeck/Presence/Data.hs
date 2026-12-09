@@ -35,7 +35,7 @@ import Data.Id
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Misc (Milliseconds (..))
-import Data.Text (pack, unpack)
+import Data.Text (unpack)
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -44,6 +44,7 @@ import Data.Vector qualified as Vector
 import Database.Redis
 import Gundeck.Env (PresenceBackend (..), hasqlPool, presenceBackend)
 import Gundeck.Monad (Gundeck, posixTime, runWithAdditionalRedis, runWithDefaultRedis)
+import Gundeck.Presence.DbError (presenceDbError, renderPresenceDbError)
 import Gundeck.Util.Redis
 import Hasql.Session (Session, statement)
 import Hasql.Statement (Statement)
@@ -258,14 +259,20 @@ msToUtc p = posixSecondsToUTCTime (fromRational (fromIntegral p / 1000 :: Ration
 utcToMs :: UTCTime -> Int64
 utcToMs = floor . (* 1000) . utcTimeToPOSIXSeconds
 
-newtype PresenceDbError = PresenceDbError Text deriving (Show)
-
-instance Exception PresenceDbError
-
+-- | Run a presence query. A failure is logged and thrown as its detail-free
+-- 'PresenceDbError' category: the 'Hasql.Pool.UsageError' itself can carry
+-- connection details and the query parameters.
 runPool :: Session a -> Gundeck a
 runPool sess = do
   pool <- fromMaybe (error "gundeck: PostgreSQL is not configured") <$> view hasqlPool
-  liftIO (Postgres.useWithResetAndRetry pool sess) >>= either (throwM . PresenceDbError . pack . show) pure
+  liftIO (Postgres.useWithResetAndRetry pool sess) >>= \case
+    Right a -> pure a
+    Left usageError -> do
+      let err = presenceDbError usageError
+      Log.err $
+        Log.msg (Log.val "Presence database query failed")
+          . Log.field "error" (renderPresenceDbError err)
+      throwM err
 
 connIdText :: ConnId -> Text
 connIdText = decodeUtf8 . fromConnId

@@ -37,7 +37,6 @@ import Network.HTTP.Client (responseTimeoutMicro)
 import Network.HTTP.Client.TLS
 import OpenSSL (withOpenSSL)
 import Options.Applicative
-import System.IO.Unsafe (unsafePerformIO)
 import System.Logger qualified as Logger
 import Test.Tasty
 import Test.Tasty.Ingredients
@@ -92,16 +91,17 @@ runTests run = defaultMainWithIngredients ings $
         : defaultIngredients
 
 main :: IO ()
-main = withOpenSSL $ runTests go
+main = withOpenSSL $ do
+  store <- fromMaybe PresenceRedis <$> presenceStoreFromEnv
+  runTests (go store)
   where
-    go g i =
-      let store = unsafePerformIO (fromMaybe PresenceRedis <$> presenceStoreFromEnv)
-       in withResource (getOpts g i) releaseOpts $ \opts ->
-            testGroup
-              "Gundeck"
-              [ API.tests store opts,
-                Metrics.tests opts
-              ]
+    go store g i =
+      withResource (getOpts g i) releaseOpts $ \opts ->
+        testGroup
+          "Gundeck"
+          [ API.tests store opts,
+            Metrics.tests opts
+          ]
     getOpts :: FilePath -> FilePath -> IO TestSetup
     getOpts gFile iFile = do
       m <-

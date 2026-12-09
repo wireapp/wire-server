@@ -858,7 +858,7 @@ gundeck:
     automountServiceAccountToken: true
 
   secrets: {}
-  # pgPassword: <postgres-password>
+    # pgPassword: <postgres-password>
 
   podSecurityContext:
     allowPrivilegeEscalation: false
