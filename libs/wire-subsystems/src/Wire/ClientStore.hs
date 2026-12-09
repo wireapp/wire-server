@@ -71,6 +71,8 @@ data ClientStore m a where
   AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
   LookupMLSKeySnapshot :: UserId -> ClientId -> ClientStore m MLSKeySnapshot
+  -- | Return snapshots only for requested clients with usable snapshot keys.
+  LookupMLSKeySnapshotsBulk :: [(UserId, ClientId)] -> ClientStore m (Map (UserId, ClientId) MLSKeySnapshot)
   -- | Publish a fresh revision together with all changed signature keys.
   -- False means the write was rejected. Storage errors can leave its outcome
   -- unknown, so a caller must not discard staged packages on an exception.

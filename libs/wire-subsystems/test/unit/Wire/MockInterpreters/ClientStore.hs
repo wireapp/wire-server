@@ -178,6 +178,9 @@ handleClientStore = \case
         . Map.lookup cid
         . Map.findWithDefault mempty uid
         . (.byUser)
+  LookupMLSKeySnapshotsBulk pairs -> do
+    snapshots <- for pairs $ \pair@(uid, cid) -> (pair,) <$> handleClientStore (LookupMLSKeySnapshot uid cid)
+    pure $ Map.fromList [(pair, snapshot) | (pair, snapshot) <- snapshots, not (Map.null snapshot.keys)]
   PublishMLSKeyRevision uid cid expected fresh changes -> do
     snapshot <- handleClientStore (LookupMLSKeySnapshot uid cid)
     if canPublishMLSKeyRevision expected fresh changes
