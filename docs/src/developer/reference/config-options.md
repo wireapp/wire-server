@@ -2321,6 +2321,54 @@ gundeck:
       insecureSkipVerifyTls: true
 ```
 
+
+## Configure the gundeck presence store
+
+Gundeck stores user presences either in Redis (default) or in PostgreSQL.  The
+backend is selected with the chart value `gundeck.presenceStore`
+(`"redis"` or `"postgresql"`); alternatively the environment variable
+`GUNDECK_PRESENCE_STORE` (same values) overrides the config file, which is how
+integration tests switch backends without touching YAML.
+
+Gundeck connects to PostgreSQL only when `postgresql` is configured (see
+[Configure PostgreSQL](#configure-postgresql) below).  Selecting `postgresql`
+as presence store requires `postgresql` and `postgresqlPool` to be set (the
+chart refuses to render otherwise, and gundeck fails to start without them);
+presences are then stored through that same connection, configured like this:
+
+```yaml
+gundeck:
+  config:
+    postgresql:
+      host: postgresql # DNS name without protocol
+      port: "5432"
+      user: wire-server
+      dbname: wire-server
+    postgresqlPool:
+      size: 100
+      acquisitionTimeout: 10s
+      idlenessTimeout: 10m
+  secrets:
+    pgPassword: <postgres-password> # mounted at /etc/wire/gundeck/secrets/pgPassword
+```
+
+Besides the password file (`postgresqlPassword`), the fields correspond to
+[libpq-connect parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
+Gundeck runs its PostgreSQL migrations at startup, so the `presence` table is
+created automatically.  When presences are stored in PostgreSQL, the
+`redis-ephemeral` chart (and its TLS certificates/reaper) are unnecessary.
+
+Like with Redis, all presences of a user expire 7 days after the user's most
+recent presence registration.  Expired presences are ignored on read and
+deleted by gundeck when their user registers a new presence.  Expired
+presences of users that never come back are deleted hourly by the
+background-worker job `presence-expire`, an Arbiter cron job in the shared
+`expirations` queue that deletes expired rows in batches of 10000 until none
+are left.  This job uses the background-worker's PostgreSQL settings, so
+gundeck must store presences in the same database.  During a rolling upgrade,
+background-worker replicas of a version without the `expirations` queue do not
+run this job; the replicas of the new version do.
+
 ## Configure RabbitMQ
 
 RabbitMQ authentication must be configured on brig, galley and background-worker. For example:
@@ -2518,6 +2566,10 @@ gundeck neither connects to PostgreSQL nor runs schema migrations. When it is
 set, `gundeck.config.postgresqlPool` is required as well. The chart ships no
 default for either. A `postgresMigration` block, if present, must be complete
 (including `notifications`).
+
+The exception is the PostgreSQL presence store: when `gundeck.presenceStore`
+is `postgresql`, `gundeck.config.postgresql` and `postgresqlPool` are required
+(see [Configure the gundeck presence store](#configure-the-gundeck-presence-store)).
 
 **Reconciling pre-existing client-store tables**
 

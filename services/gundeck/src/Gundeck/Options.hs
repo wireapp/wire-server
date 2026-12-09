@@ -21,7 +21,9 @@
 module Gundeck.Options where
 
 import Control.Lens hiding (Level)
+import Data.Aeson qualified as Aeson
 import Data.Aeson.TH
+import Data.Text qualified as Text
 import Data.Yaml (FromJSON)
 import Gundeck.Aws.Arn
 import Hasql.Pool.Extended (PoolConfig)
@@ -128,6 +130,27 @@ deriveFromJSON toOptionFieldName ''RedisEndpoint
 
 makeLenses ''RedisEndpoint
 
+data PresenceStore = PresenceRedis | PresencePostgresql
+  deriving (Eq, Show, Generic)
+
+-- | Hand-written (not derived): the JSON encoding must be "redis" /
+-- "postgresql" -- what the chart emits and 'presenceStoreFromEnv' accepts.
+instance FromJSON PresenceStore where
+  parseJSON = Aeson.withText "PresenceStore" $ \case
+    "redis" -> pure PresenceRedis
+    "postgresql" -> pure PresencePostgresql
+    other -> fail ("unknown presenceStore, expected \"redis\" or \"postgresql\": " <> Text.unpack other)
+
+-- | Resolve the presence store from the @GUNDECK_PRESENCE_STORE@ environment
+-- variable ("redis" or "postgresql").  Absent variable means "use the config".
+presenceStoreFromEnv :: IO (Maybe PresenceStore)
+presenceStoreFromEnv =
+  lookupEnv "GUNDECK_PRESENCE_STORE" >>= \case
+    Nothing -> pure Nothing
+    Just "redis" -> pure (Just PresenceRedis)
+    Just "postgresql" -> pure (Just PresencePostgresql)
+    Just other -> error $ "GUNDECK_PRESENCE_STORE must be \"redis\" or \"postgresql\", got: " <> filter isPrint (take 64 other)
+
 makeLenses ''Settings
 
 deriveFromJSON toOptionFieldName ''Settings
@@ -137,8 +160,10 @@ data Opts = Opts
     _gundeck :: !Endpoint,
     _brig :: !Endpoint,
     _cassandra :: !CassandraOpts,
-    _redis :: !RedisEndpoint,
+    _redis :: !(Maybe RedisEndpoint),
     _redisAdditionalWrite :: !(Maybe RedisEndpoint),
+    -- | Presence store backend; absent key means Redis (the default).
+    _presenceStore :: !(Maybe PresenceStore),
     _postgresql :: !(Maybe (Map Text Text)),
     _postgresqlPassword :: !(Maybe FilePathSecrets),
     _postgresqlPool :: !(Maybe PoolConfig),
@@ -163,12 +188,25 @@ deriveFromJSON toOptionFieldName ''Opts
 makeLenses ''Opts
 
 -- | PostgreSQL is optional: 'Nothing' when 'postgresql' is not configured.
--- 'postgresqlPool' is required whenever 'postgresql' is set.
+-- 'postgresqlPool' is required whenever 'postgresql' is set. The PostgreSQL
+-- presence store needs the settings, see 'presenceStorePostgresSettings'.
 postgresSettings :: Opts -> Either String (Maybe (Map Text Text, PoolConfig))
 postgresSettings o = case (o ^. postgresql, o ^. postgresqlPool) of
   (Nothing, _) -> Right Nothing
   (Just _, Nothing) -> Left "Invalid configuration: postgresqlPool is required when postgresql is set"
   (Just pgConfig, Just poolConfig) -> Right (Just (pgConfig, poolConfig))
+
+-- | The PostgreSQL presence store needs a PostgreSQL database, so the settings
+-- it requires must be present whenever that store is selected.
+presenceStorePostgresSettings ::
+  PresenceStore -> Either String (Maybe pgSettings) -> Either String (Maybe pgSettings)
+presenceStorePostgresSettings = \case
+  PresenceRedis -> id
+  PresencePostgresql ->
+    (>>= maybe (Left "Invalid configuration: postgresql and postgresqlPool are required when presenceStore is postgresql") (Right . Just))
+
+effectivePresenceStore :: Opts -> PresenceStore
+effectivePresenceStore = fromMaybe PresenceRedis . view presenceStore
 
 defSqsThrottleMillis :: Int
 defSqsThrottleMillis = 500

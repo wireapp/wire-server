@@ -29,6 +29,8 @@
 , extended
 , extra
 , foldl
+, hasql
+, hasql-th
 , hedis
 , hs-opentelemetry-instrumentation-wai
 , hs-opentelemetry-sdk
@@ -79,6 +81,7 @@
 , unliftio
 , unordered-containers
 , uuid
+, vector
 , wai
 , wai-extra
 , wai-middleware-gunzip
@@ -118,6 +121,8 @@ mkDerivation {
     extended
     extra
     foldl
+    hasql
+    hasql-th
     hedis
     hs-opentelemetry-instrumentation-wai
     hs-opentelemetry-sdk
@@ -149,6 +154,7 @@ mkDerivation {
     unliftio
     unordered-containers
     uuid
+    vector
     wai
     wai-extra
     wai-middleware-gunzip

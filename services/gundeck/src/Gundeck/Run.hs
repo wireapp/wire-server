@@ -111,8 +111,11 @@ run opts = withTracer \tracer -> do
     Async.cancel wCollectAuth
     forM_ wtbs Async.cancel
     forM_ rThreads Async.cancel
-    Redis.disconnect =<< takeMVar (env ^. rstate)
-    whenJust (env ^. rstateAdditionalWrite) $ (=<<) Redis.disconnect . takeMVar
+    case env ^. presenceBackend of
+      PresenceBackendRedis r mAdd -> do
+        Redis.disconnect =<< takeMVar r
+        whenJust mAdd $ (=<<) Redis.disconnect . takeMVar
+      PresenceBackendPostgres -> pure ()
     Log.close (env ^. applog)
   where
     setUpRabbitMqExchangesAndQueues :: Gundeck ()

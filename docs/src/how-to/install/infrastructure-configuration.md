@@ -424,6 +424,22 @@ For further higher-availability:
   (3 nodes each)
 - use 3 instead of 1 replica of each wire-server chart
 
+## Gundeck presence store
+
+Gundeck can keep its presence data in Redis (the default) or in PostgreSQL.
+Set the helm value `gundeck.presenceStore: postgresql` (or export
+`GUNDECK_PRESENCE_STORE=postgresql`, e.g. for integration tests).  Presences
+are then stored through gundeck's regular PostgreSQL connection
+(`gundeck.config.postgresql` and `postgresqlPool`, configured as for brig).
+
+Gundeck runs its postgres migrations at startup, so the `presence` table is
+created automatically.  With the PostgreSQL store, the `redis-ephemeral`
+release, its certificates and the reaper are no longer needed.
+
+Presences are only registered when clients connect: after deploying gundeck
+with a new store (in either direction), restart the cannon stateful set so
+that clients re-connect and register their presences in the new store.
+
 ## Security
 
 For a production deployment, you should, as a minimum:
