@@ -230,9 +230,8 @@ addMLSPublicKeysWith execute uid cid keys = go keys
         then pure $ Just DuplicateMLSPublicKey
         else go rest
 
--- | Mirrors the Cassandra 'replaceMLSPublicKeyImpl': the registered key is
--- locked, and replaced only if it is still the expected one. Otherwise the
--- registered key is returned.
+-- | Lock the client row to serialize key replacement with revision publication
+-- and deletion. Replace the registered key only if it still matches.
 replaceMLSPublicKeyImpl ::
   (PGConstraints r) =>
   UserId ->
@@ -247,8 +246,8 @@ replaceMLSPublicKeyImpl uid cid scheme expected new =
     case mClient of
       Nothing -> pure (Left Nothing)
       Just _ -> do
-        mKey <- Transaction.statement (uid, cid, scheme) selectMLSPublicKeyForUpdateStatement
         snapshot <- toMLSKeySnapshot . V.toList <$> Transaction.statement (uid, cid) selectMLSKeySnapshotStatement
+        let mKey = Map.lookup scheme snapshot.keys
         case mKey of
           Just current
             | current == expected && isNothing snapshot.revision -> do
@@ -591,16 +590,6 @@ insertMLSPublicKeyStatement =
                      ON CONFLICT (user_id, client_id, sig_scheme) DO NOTHING
                      RETURNING true :: boolean
                     |]
-
-selectMLSPublicKeyForUpdateStatement ::
-  Hasql.Statement (UserId, ClientId, SignatureSchemeTag) (Maybe ByteString)
-selectMLSPublicKeyForUpdateStatement =
-  lmapPG
-    [maybeStatement|SELECT key :: bytea
-                    FROM mls_public_keys
-                    WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text) AND sig_scheme = ($3 :: text)
-                    FOR UPDATE
-                   |]
 
 lockMLSClientStatement :: Hasql.Statement (UserId, ClientId) (Maybe Bool)
 lockMLSClientStatement =
