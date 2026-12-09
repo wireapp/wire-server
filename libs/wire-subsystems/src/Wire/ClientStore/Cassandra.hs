@@ -26,6 +26,7 @@ import Cassandra qualified as C
 import Cassandra.Settings as C hiding (Client)
 import Control.Error (atMay)
 import Control.Monad.Random (randomRIO)
+import Data.Bits ((.&.), (.|.))
 import Data.ByteString.Conversion (toByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Id
@@ -33,6 +34,7 @@ import Data.Json.Util
 import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Data.Time
+import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.Embed
@@ -99,12 +101,19 @@ runCasClient action = do
 upsertImpl :: (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) => UserId -> ClientId -> UTCTimeMillis -> NewClient -> Sem r (Maybe DuplicateMLSPublicKey)
 upsertImpl uid newId now c = do
   let keys = unpackLastPrekey (newClientLastKey c) : newClientPrekeys c
-  clientAlreadyExists <-
-    isJust <$> runCasClient (retry x1 (query1 selectClient (params LocalQuorum (uid, newId))))
-  runCasClient $ do
+  clientAlreadyExists <- runCasClient $ do
+    snapshot <- lookupStoredMLSKeySnapshot uid newId
+    exists <- isJust <$> retry x1 (query1 selectClient (params LocalQuorum (uid, newId)))
+    -- Read the retirement token before checking for absence. A change
+    -- of the token after that check must invalidate this activation attempt.
+    when (not exists && maybe False isRetiredMLSRevision snapshot.revision) $ do
+      fresh <- randomId
+      applied <- changeMLSRevision uid newId snapshot.revision (Just fresh)
+      unless applied $ liftIO $ fail "Could not reactivate the MLS keys for this client"
     updatePrekeysImpl uid newId keys
     let prm = (uid, newId, now, newClientType c, newClientLabel c, newClientClass c, newClientCookie c, newClientModel c, C.Set . Set.toList . fromClientCapabilityList <$> newClientCapabilities c)
     retry x5 $ write insertClient (params LocalQuorum prm)
+    pure exists
   addMLSPublicKeysImpl (not clientAlreadyExists) uid newId (Map.assocs (newClientMLSPublicKeys c))
 
 lookupClientImpl :: (MonadClient m) => UserId -> ClientId -> m (Maybe Client)
@@ -204,21 +213,38 @@ deleteImpl publishRevisions u c = do
 retireMLSClient :: (MonadClient m) => Bool -> UserId -> ClientId -> m ()
 retireMLSClient publishRevisions u c = go (3 :: Int)
   where
-    client = clientToText c
     go retries = do
-      snapshot <- lookupMLSKeySnapshotImpl u c
-      unless (Map.null snapshot.keys) $ do
-        fresh <- if publishRevisions || isJust snapshot.revision then Just <$> randomId else pure Nothing
-        rows <-
-          transBatch LocalQuorum LocalSerialConsistency $
-            [BatchQuery retireMLSRevisionQuery (client, fresh, u, client, snapshot.revision)]
-        case rows of
-          row : _ | Right (Just True) <- C.fromRow 0 row -> pure ()
-          row : _ | Right (Just False) <- C.fromRow 0 row, retries > 0 -> go (retries - 1)
-          _ -> liftIO $ fail "Could not retire the MLS keys for this client"
+      snapshot <- lookupStoredMLSKeySnapshot u c
+      unless (Map.null snapshot.keys || maybe False isRetiredMLSRevision snapshot.revision) $ do
+        fresh <- if publishRevisions || isJust snapshot.revision then Just . retireMLSRevision <$> randomId else pure Nothing
+        applied <- changeMLSRevision u c snapshot.revision fresh
+        unless applied $
+          if retries > 0
+            then go (retries - 1)
+            else liftIO $ fail "Could not retire the MLS keys for this client"
 
-retireMLSRevisionQuery :: QueryString W (Text, Maybe MLSKeyRevision, UserId, Text, Maybe MLSKeyRevision) Row
-retireMLSRevisionQuery =
+-- Active revisions are random UUIDv4 values. Reserve version 8 for retired
+-- revisions, preserving the random bits so each retirement has its own token.
+retireMLSRevision :: MLSKeyRevision -> MLSKeyRevision
+retireMLSRevision (Id uuid) =
+  case UUID.toWords uuid of
+    (a, b, c, d) -> Id $ UUID.fromWords a ((b .&. 0xffff0fff) .|. 0x8000) c d
+
+isRetiredMLSRevision :: MLSKeyRevision -> Bool
+isRetiredMLSRevision (Id uuid) =
+  case UUID.toWords uuid of
+    (_, b, _, _) -> b .&. 0xf000 == 0x8000
+
+changeMLSRevision :: (MonadClient m) => UserId -> ClientId -> Maybe MLSKeyRevision -> Maybe MLSKeyRevision -> m Bool
+changeMLSRevision u c expected fresh = do
+  let client = clientToText c
+  rows <- transBatch LocalQuorum LocalSerialConsistency [BatchQuery changeMLSRevisionQuery (client, fresh, u, client, expected)]
+  case rows of
+    row : _ | Right (Just applied) <- C.fromRow 0 row -> pure applied
+    _ -> liftIO $ fail "Missing applied status for MLS key revision change"
+
+changeMLSRevisionQuery :: QueryString W (Text, Maybe MLSKeyRevision, UserId, Text, Maybe MLSKeyRevision) Row
+changeMLSRevisionQuery =
   "UPDATE mls_public_keys SET mls_revisions[?] = ? WHERE user = ? IF mls_revisions[?] = ?"
 
 updateLabelImpl :: (MonadClient m) => UserId -> ClientId -> Maybe Text -> m ()
@@ -303,11 +329,14 @@ lookupMLSPublicKeyImpl u c ss =
 
 lookupMLSKeySnapshotImpl :: (MonadClient m) => UserId -> ClientId -> m MLSKeySnapshot
 lookupMLSKeySnapshotImpl u c = do
-  snapshot <-
-    toMLSKeySnapshot . map (\(revision, scheme, publicKey) -> (revision, scheme, LBS.toStrict (fromBlob publicKey)))
-      <$> retry x1 (query selectMLSKeySnapshot (params LocalSerial (clientToText c, u, c)))
+  snapshot <- lookupStoredMLSKeySnapshot u c
   clientExists <- isJust <$> retry x1 (query1 selectClientPresence (params LocalQuorum (u, c)))
-  pure $ if clientExists then snapshot else snapshot {keys = mempty}
+  pure $ if clientExists && not (maybe False isRetiredMLSRevision snapshot.revision) then snapshot else snapshot {keys = mempty}
+
+lookupStoredMLSKeySnapshot :: (MonadClient m) => UserId -> ClientId -> m MLSKeySnapshot
+lookupStoredMLSKeySnapshot u c =
+  toMLSKeySnapshot . map (\(revision, scheme, publicKey) -> (revision, scheme, LBS.toStrict (fromBlob publicKey)))
+    <$> retry x1 (query selectMLSKeySnapshot (params LocalSerial (clientToText c, u, c)))
 
 addMLSPublicKeysImpl ::
   (Member (Input ClientStoreCassandraEnv) r, Member (Final IO) r) =>
@@ -388,6 +417,7 @@ publishMLSKeyRevisionImpl ::
   m Bool
 publishMLSKeyRevisionImpl u c expected fresh changes
   | not (canPublishMLSKeyRevision expected fresh changes) = pure False
+  | maybe False isRetiredMLSRevision expected || isRetiredMLSRevision fresh = pure False
   | otherwise = do
       rows <- transBatch LocalQuorum LocalSerialConsistency (revisionChange : keyChanges)
       case rows of
