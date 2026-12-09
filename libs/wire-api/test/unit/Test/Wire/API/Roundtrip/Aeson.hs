@@ -171,7 +171,6 @@ tests =
       testRoundTripWithSwagger @Jobs.AdminlessReminderJob,
       testRoundTripWithSwagger @Jobs.AdminlessSetupJob,
       testRoundTrip @Jobs.MeetingsJobPayload,
-      testRoundTrip @Jobs.ExpirationsJobPayload,
       testRoundTrip @Jobs.ConversationsJobPayload,
       testRoundTrip @EJPD.EJPDContact,
       testRoundTrip @Event.Conversation.Event,

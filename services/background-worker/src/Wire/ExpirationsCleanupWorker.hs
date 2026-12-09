@@ -16,10 +16,8 @@
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
 module Wire.ExpirationsCleanupWorker
-  ( expirationsCleanupBatchSize,
-    expirationsJobName,
-    expirationsJobSchedule,
-    deleteInBatches,
+  ( expireUserCookiesJobName,
+    expireUserCookiesSchedule,
     runExpirationsCleanup,
   )
 where
@@ -32,60 +30,42 @@ import Polysemy.Error (runError)
 import Polysemy.Input (runInputConst)
 import System.IO.Error (userError)
 import System.Logger qualified as Log
-import Wire.API.Jobs (ExpirationsJobPayload (..))
 import Wire.BackgroundWorker.Env (AppT, Env (..))
 import Wire.SessionStore.Postgres (deleteExpiredCookies)
 
--- | Maximum number of rows deleted per statement, so that a single
--- transaction never holds many row locks.
-expirationsCleanupBatchSize :: Int32
+-- | Rows deleted per job run. One run is one statement, hence one short
+-- transaction that never holds many row locks.
+expirationsCleanupBatchSize :: Word32
 expirationsCleanupBatchSize = 10000
 
--- | Name of the Arbiter cron job (and job group) for a cleanup.
-expirationsJobName :: ExpirationsJobPayload -> Text
-expirationsJobName = \case
-  ExpireUserCookies -> "expire-user-cookies"
+-- | Name of the Arbiter cron job (and job group).
+expireUserCookiesJobName :: Text
+expireUserCookiesJobName = "expire-user-cookies"
 
--- | Cron schedule of a cleanup. Runs with nothing to delete are a cheap index
--- lookup. Session cookies keep the schedule of the pg_cron job they replace:
--- hourly at minute 5 (sessions are auth-relevant).
-expirationsJobSchedule :: ExpirationsJobPayload -> Text
-expirationsJobSchedule = \case
-  ExpireUserCookies -> "5 * * * *"
+-- | Cron schedule of the job (5-field, UTC). One run deletes one batch and
+-- returns, so a backlog is drained by the following runs; runs with nothing to
+-- delete are a cheap index lookup.
+expireUserCookiesSchedule :: Text
+expireUserCookiesSchedule = "*/5 * * * *"
 
--- | Run a batched delete until a batch deletes fewer rows than the batch size
--- (i.e. nothing expired is left) and return the total number of deleted rows.
--- A non-positive batch size deletes nothing.
-deleteInBatches :: (Monad m) => Int32 -> (Int32 -> m Int64) -> m Int64
-deleteInBatches batchSize deleteBatch
-  | batchSize <= 0 = pure 0
-  | otherwise = go 0
-  where
-    go !total = do
-      deleted <- deleteBatch batchSize
-      let total' = total + deleted
-      if deleted >= fromIntegral batchSize
-        then go total'
-        else pure total'
-
--- | Delete all expired rows of the table the payload refers to.
-runExpirationsCleanup :: ExpirationsJobPayload -> AppT IO ()
-runExpirationsCleanup payload = do
+-- | Delete one batch of expired @user_cookies@ rows. The next batch is left to
+-- the next run of the cron schedule.
+runExpirationsCleanup :: AppT IO ()
+runExpirationsCleanup = do
   env <- ask
   result <-
     liftIO . runM . runError @UsageError . runInputConst env.hasqlPool $
-      deleteInBatches expirationsCleanupBatchSize $ case payload of
-        ExpireUserCookies -> deleteExpiredCookies
+      deleteExpiredCookies expirationsCleanupBatchSize
   case result of
     Left err -> do
       Log.err env.logger $
         Log.msg (Log.val "Failed to delete expired rows")
-          . Log.field "job" (expirationsJobName payload)
+          . Log.field "job" expireUserCookiesJobName
           . Log.field "error" (show err)
       -- Rethrow so that Arbiter records the failure and retries the job.
       liftIO . throwIO . userError $ "Failed to delete expired rows: " <> show err
-    Right total ->
+    Right deleted ->
       Log.info env.logger $
         Log.msg (Log.val "Deleted expired rows")
-          . Log.field "job" (expirationsJobName payload)
-          . Log.field "total_deleted" total
+          . Log.field "job" expireUserCookiesJobName
+          . Log.field "deleted" deleted

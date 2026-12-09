@@ -51,7 +51,8 @@ conversationsQueueName :: Text
 conversationsQueueName = Text.pack $ symbolVal (Proxy @ConversationsQueueName)
 
 -- | The queue/table for periodic jobs deleting expired rows from PostgreSQL
--- tables that used to rely on Cassandra TTLs.
+-- tables that used to rely on Cassandra TTLs. Its payload is @()@: the queue
+-- has a single job today and its cron schedule carries all context.
 type ExpirationsQueueName = "expirations"
 
 expirationsQueueName :: Text
@@ -254,30 +255,9 @@ deriving via (Schema ConversationsJobPayload) instance S.ToSchema ConversationsJ
 instance Arbitrary ConversationsJobPayload where
   arbitrary = oneof [AdminlessDeletion <$> arbitrary, AdminlessReminder <$> arbitrary]
 
--- | Payload persisted in the expirations queue: which table to clean up. The
--- schedule carries all other execution context. Keep the type tags stable when
--- adding tables.
-data ExpirationsJobPayload
-  = ExpireUserCookies
-  deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)
-  deriving (Arbitrary) via GenericUniform ExpirationsJobPayload
-  deriving (ToJSON, FromJSON, S.ToSchema) via (Schema ExpirationsJobPayload)
-
-instance ToSchema ExpirationsJobPayload where
-  schema =
-    object $
-      field "type" tagSchema
-    where
-      tagSchema :: ValueSchema NamedSwaggerDoc ExpirationsJobPayload
-      tagSchema =
-        namedEnum @Text "ExpirationsJobPayloadTag" $
-          mconcat
-            [ element "expire_user_cookies" ExpireUserCookies
-            ]
-
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =
   '[ Queue MeetingsQueueName MeetingsJobPayload,
      Queue ConversationsQueueName ConversationsJobPayload,
-     Queue ExpirationsQueueName ExpirationsJobPayload
+     Queue ExpirationsQueueName ()
    ]

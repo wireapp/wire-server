@@ -198,7 +198,6 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
-    Test.Wire.ExpirationsCleanupWorkerSpec
     Test.Wire.Util
 
   build-depends:
