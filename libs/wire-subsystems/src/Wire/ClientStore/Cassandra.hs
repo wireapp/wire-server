@@ -90,6 +90,9 @@ interpretClientStoreCassandra publishRevisions env =
       AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl False uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
       LookupMLSKeySnapshot uid cid -> runCasClient $ lookupMLSKeySnapshotImpl uid cid
+      LookupMLSKeySnapshotsBulk pairs -> runCasClient $ do
+        snapshots <- pooledMapConcurrentlyN 16 (\pair@(uid, cid) -> (pair,) <$> lookupMLSKeySnapshotImpl uid cid) pairs
+        pure $ Map.fromList [(pair, snapshot) | (pair, snapshot) <- snapshots, not (Map.null snapshot.keys)]
       PublishMLSKeyRevision uid cid expected fresh changes -> runCasClient $ publishMLSKeyRevisionImpl uid cid expected fresh changes
       ReplaceMLSPublicKey uid cid scheme expected new -> runCasClient $ replaceMLSPublicKeyImpl uid cid scheme expected new
 

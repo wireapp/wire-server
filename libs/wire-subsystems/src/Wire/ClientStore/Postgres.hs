@@ -92,6 +92,16 @@ interpretClientStoreToPostgres publishRevisions = interpret $ \case
     fmap LBS.fromStrict <$> runStatement (uid, cid, scheme) selectMLSPublicKeyStatement
   LookupMLSKeySnapshot uid cid ->
     toMLSKeySnapshot . V.toList <$> runStatement (uid, cid) selectMLSKeySnapshotStatement
+  LookupMLSKeySnapshotsBulk pairs
+    | null pairs -> pure Map.empty
+    | otherwise -> do
+        rows <-
+          runStatement
+            (V.fromList (map (toUUID . fst) pairs), V.fromList (map (postgresMarshall . snd) pairs))
+            selectMLSKeySnapshotsBulkStatement
+        pure $
+          Map.map toMLSKeySnapshot $
+            Map.fromListWith (<>) [((u, c), [(revision, scheme, key)]) | (u, c, revision, scheme, key) <- V.toList rows]
   PublishMLSKeyRevision uid cid expected fresh changes ->
     publishMLSKeyRevisionImpl uid cid expected fresh changes
   ReplaceMLSPublicKey uid cid scheme expected new ->
@@ -616,6 +626,17 @@ selectMLSKeySnapshotStatement =
                      FROM clients c
                      JOIN mls_public_keys k USING (user_id, client_id)
                      WHERE c.user_id = ($1 :: uuid) AND c.client_id = ($2 :: text)
+                    |]
+
+selectMLSKeySnapshotsBulkStatement ::
+  Hasql.Statement (Vector UUID.UUID, Vector Text) (Vector (UserId, ClientId, Maybe MLSKeyRevision, SignatureSchemeTag, ByteString))
+selectMLSKeySnapshotsBulkStatement =
+  rmapPG
+    [vectorStatement|SELECT c.user_id :: uuid, c.client_id :: text, c.mls_key_revision :: uuid?,
+                            k.sig_scheme :: text, k.key :: bytea
+                     FROM unnest(($1 :: uuid[]), ($2 :: text[])) AS requested(user_id, client_id)
+                     JOIN clients c USING (user_id, client_id)
+                     JOIN mls_public_keys k USING (user_id, client_id)
                     |]
 
 updateMLSPublicKeyStatement ::

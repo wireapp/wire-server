@@ -35,7 +35,7 @@ import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.LeafNode
 import Wire.API.MLS.Serialisation
-import Wire.ClientStore (ClientStore, MLSKeySnapshot (..), lookupMLSKeySnapshot)
+import Wire.ClientStore (ClientStore, MLSKeySnapshot (..), lookupMLSKeySnapshot, lookupMLSKeySnapshotsBulk)
 import Wire.MlsKeyPackageStore qualified as Store
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), validateKeyPackageLifetime)
 
@@ -73,7 +73,7 @@ hasMlsKeyPackages lifetime u c s =
 hasMlsKeyPackagesBulk :: (Members '[ClientStore, Store.MlsKeyPackageStore, Embed IO] r) => Maybe NominalDiffTime -> [(UserId, ClientId, CipherSuiteTag)] -> Sem r (Set (UserId, ClientId, CipherSuiteTag))
 hasMlsKeyPackagesBulk maxLifetime requests = do
   let clients = Set.toList $ Set.fromList [(u, c) | (u, c, _) <- requests]
-  snapshots <- Map.fromList <$> for clients (\identity@(u, c) -> (identity,) <$> lookupMLSKeySnapshot u c)
+  snapshots <- lookupMLSKeySnapshotsBulk clients
   rows <-
     Store.lookupKeyPackagesBulk
       [(snapshot.revision, u, c, s) | (u, c, s) <- requests, Just snapshot <- [Map.lookup (u, c) snapshots]]
@@ -86,15 +86,8 @@ hasMlsKeyPackagesBulk maxLifetime requests = do
         ]
   -- Recheck only clients for whom we found a usable package.
   let found = Set.toList $ Set.fromList [(u, c) | (u, c, _) <- available]
-  stable <-
-    fmap Set.fromList
-      . filterM
-        ( \identity@(u, c) -> do
-            current <- lookupMLSKeySnapshot u c
-            pure (Map.lookup identity snapshots == Just current)
-        )
-      $ found
-  pure $ Set.fromList [entry | entry@(u, c, _) <- available, Set.member (u, c) stable]
+  current <- lookupMLSKeySnapshotsBulk found
+  pure $ Set.fromList [entry | entry@(u, c, _) <- available, Map.lookup (u, c) snapshots == Map.lookup (u, c) current]
 
 claimMlsKeyPackage ::
   (Members '[ClientStore, Store.MlsKeyPackageStore, Embed IO, Resource] r) =>
