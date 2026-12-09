@@ -19,6 +19,9 @@ rustPlatform.buildRustPackage rec {
     };
   };
   # OpenMLS uses bool::ok_or, which is unstable on the pinned Rust compiler.
+  # Recheck the versioned path and replacements when bumping OpenMLS.
+  # Remove this patch once the pinned OpenMLS source builds with our toolchain
+  # without it.
   postPatch = ''
     substituteInPlace "$cargoDepsCopy/openmls_traits-0.2.0/src/mldsa.rs" \
       --replace-fail '.ok_or(CryptoError::InvalidSignature)' '.then_some(()).ok_or(CryptoError::InvalidSignature)' \
