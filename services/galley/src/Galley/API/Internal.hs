@@ -228,7 +228,7 @@ iTeamsAPI = mkAPI $ \tid -> hoistAPIHandler Imports.id (base tid)
         <@> mkNamedAPI @"finalize-delete-team" (\lusr mconn -> TeamSubsystem.internalFinalizeDeleteTeam lusr mconn tid $> NoContent)
         <@> hoistAPISegment
           ( mkNamedAPI @"get-search-visibility-internal" (Teams.getSearchVisibilityInternal tid)
-              <@> mkNamedAPI @"set-search-visibility-internal" (Teams.setSearchVisibilityInternal (featureEnabledForTeam (Proxy @SearchVisibilityAvailableConfig)) tid)
+              <@> mkNamedAPI @"set-search-visibility-internal" (Teams.setSearchVisibilityInternal tid)
           )
 
 miscAPI :: API IMiscAPI GalleyEffects
@@ -328,8 +328,6 @@ featureAPI =
     <@> mkNamedAPI @'("ilock", MeetingsPremiumConfig) (updateLockStatus @MeetingsPremiumConfig)
     <@> mkNamedAPI @'("ilock", BackgroundEffectsConfig) (updateLockStatus @BackgroundEffectsConfig)
     <@> mkNamedAPI @'("ilock", TotpConfig) (updateLockStatus @TotpConfig)
-    <@> mkNamedAPI @'("ilock", SearchVisibilityAvailableConfig) (updateLockStatus @SearchVisibilityAvailableConfig)
-    <@> mkNamedAPI @'("ilock", SearchVisibilityInboundConfig) (updateLockStatus @SearchVisibilityInboundConfig)
     -- all features
     <@> mkNamedAPI @"feature-configs-internal" (maybe getAllTeamFeaturesForServer getAllTeamFeaturesForUser)
 

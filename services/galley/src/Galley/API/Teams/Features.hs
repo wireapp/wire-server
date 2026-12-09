@@ -333,8 +333,11 @@ instance SetFeatureConfig SearchVisibilityAvailableConfig where
         Member (Input Opts) r
       )
 
-  prepareFeature tid feat = do
-    case feat.status of
+  -- Runs after the feature is stored, with the lock-resolved feature: when a
+  -- lock change (internal PATCH) makes the team fall back to a disabled
+  -- default, the team search visibility is reset as well.
+  afterFeatureSet _originUser tid _oldFeature newFeature =
+    case newFeature.status of
       FeatureStatusEnabled -> pure ()
       FeatureStatusDisabled -> SearchVisibilityData.resetSearchVisibility tid
 
@@ -422,8 +425,13 @@ instance SetFeatureConfig SndFactorPasswordChallengeConfig
 
 instance SetFeatureConfig SearchVisibilityInboundConfig where
   type SetFeatureForTeamConstraints SearchVisibilityInboundConfig (r :: EffectRow) = (Member BrigAPIAccess r)
-  prepareFeature tid feat = do
-    updateSearchVisibilityInbound $ Multi.TeamStatus tid feat.status
+
+  -- Runs after the feature is stored, with the lock-resolved feature, so that
+  -- the search index gets the effective status also when the lock changes
+  -- (internal PATCH). Runs on every change, not only when the status differs:
+  -- in the PATCH, the old feature is not lock-resolved.
+  afterFeatureSet _originUser tid _oldFeature newFeature =
+    updateSearchVisibilityInbound $ Multi.TeamStatus tid newFeature.status
 
 instance SetFeatureConfig MLSConfig where
   type

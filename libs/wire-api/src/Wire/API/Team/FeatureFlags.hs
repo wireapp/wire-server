@@ -161,10 +161,12 @@ instance GetFeatureDefaults (FeatureDefaults SSOConfig) where
 -- Both the historic string values (@enabled-by-default@ \/ @disabled-by-default@)
 -- and the standard object format (@{"defaults": {"status": ..., "lockStatus": ...}}@)
 -- are accepted, so that the instance-wide default can also lock the feature.
+-- Serialisation always uses the object format.
 newtype instance FeatureDefaults SearchVisibilityAvailableConfig
   = SearchVisibilityAvailableDefaults (LockableFeature SearchVisibilityAvailableConfig)
   deriving stock (Eq, Show)
   deriving newtype (GetFeatureDefaults)
+  deriving (ToJSON) via Defaults (LockableFeature SearchVisibilityAvailableConfig)
 
 instance Default (FeatureDefaults SearchVisibilityAvailableConfig) where
   def = SearchVisibilityAvailableDefaults defUnlockedFeature
@@ -183,18 +185,6 @@ instance FromJSON (FeatureDefaults SearchVisibilityAvailableConfig) where
   parseJSON v =
     SearchVisibilityAvailableDefaults
       <$> (withObject "FeatureSearchVisibility defaults" (.: "defaults") v >>= parseLockableFeatureDefaults)
-
-instance ToJSON (FeatureDefaults SearchVisibilityAvailableConfig) where
-  toJSON (SearchVisibilityAvailableDefaults feat) = case feat.lockStatus of
-    -- Emit the historic strings whenever possible, so that existing
-    -- configurations round-trip unchanged; only a locked feature requires
-    -- the object format.
-    LockStatusUnlocked -> String . defaultsString $ feat.status
-    LockStatusLocked -> toJSON (Defaults feat)
-    where
-      defaultsString = \case
-        FeatureStatusEnabled -> "enabled-by-default"
-        FeatureStatusDisabled -> "disabled-by-default"
 
 newtype instance FeatureDefaults SearchVisibilityInboundConfig
   = SearchVisibilityInboundDefaults (LockableFeature SearchVisibilityInboundConfig)

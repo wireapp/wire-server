@@ -15,7 +15,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Test.Wire.API.Team.Feature (tests) where
+module Test.Wire.API.Team.FeatureFlags (tests) where
 
 import Data.Aeson
 import Data.Aeson.Types (Pair, parseEither)
@@ -27,7 +27,7 @@ import Wire.API.Team.Feature
 import Wire.API.Team.FeatureFlags
 
 tests :: TestTree
-tests = testGroup "Wire.API.Team.Feature" [featureDefaultsTests]
+tests = testGroup "Wire.API.Team.FeatureFlags" [featureDefaultsTests]
 
 featureDefaultsTests :: TestTree
 featureDefaultsTests =
@@ -65,19 +65,14 @@ featureDefaultsTests =
         assertParseError ["teamSearchVisibility" .= String "bogus"]
         assertParseError ["searchVisibility" .= String "bogus"]
         assertParseError ["searchVisibility" .= defaultsObject "bogus" Nothing],
-      testCase "searchVisibility: unlocked defaults emit the legacy string" $ do
-        toJSON (SearchVisibilityAvailableDefaults enabledUnlocked) @?= String "enabled-by-default"
-        toJSON (SearchVisibilityAvailableDefaults disabledUnlocked) @?= String "disabled-by-default"
-        toJSON (def :: FeatureDefaults SearchVisibilityAvailableConfig) @?= String "enabled-by-default",
-      testCase "searchVisibility: locked defaults emit the object format" $ do
-        let lockedJson = toJSON (SearchVisibilityAvailableDefaults (locked enabledUnlocked))
-        case lockedJson of
-          Object _ -> pure ()
-          _ -> assertFailure "locked defaults should be encoded as an object"
-        assertRoundTrip (SearchVisibilityAvailableDefaults (locked enabledUnlocked)),
-      testCase "searchVisibility: legacy strings round-trip" $ do
-        assertRoundTrip (SearchVisibilityAvailableDefaults enabledUnlocked)
-        assertRoundTrip (SearchVisibilityAvailableDefaults disabledUnlocked),
+      testCase "searchVisibility: defaults are always emitted in the object format" $
+        for_ [enabledUnlocked, disabledUnlocked, locked enabledUnlocked] $ \feat ->
+          case toJSON (SearchVisibilityAvailableDefaults feat) of
+            Object _ -> pure ()
+            other -> assertFailure $ "expected the object format, got: " <> show other,
+      testCase "searchVisibility: defaults round-trip through JSON" $
+        for_ [enabledUnlocked, disabledUnlocked, locked enabledUnlocked] $
+          assertRoundTrip . SearchVisibilityAvailableDefaults,
       testCase "searchVisibilityInbound: historic format without lockStatus" $ do
         flags <- parseFeatureFlagsIO ["searchVisibilityInbound" .= defaultsObject "enabled" Nothing]
         assertInbound flags (setLockableFeatureStatus def FeatureStatusEnabled),

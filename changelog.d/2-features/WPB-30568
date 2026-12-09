@@ -4,7 +4,7 @@ locked centrally via the galley `featureFlags` defaults:
 ```yaml
 settings:
   featureFlags:
-    searchVisibility:
+    teamSearchVisibility:
       defaults:
         status: enabled
         lockStatus: unlocked
@@ -21,6 +21,9 @@ Teams that already have their own lock status
 keep it; lock them with the internal `PATCH /i/teams/{tid}/features/{feature}`
 endpoint.
 
-Both features now also have the internal lock status endpoint
-`PUT /i/teams/{tid}/features/{feature}/{locked|unlocked}`, like the other
-lockable team features.
+Changing the lock status of these features with the internal
+`PATCH /i/teams/{tid}/features/{feature}` endpoint now applies the side effects
+of the resulting status: the search index is updated for
+`searchVisibilityInbound`, and the team search visibility is reset to
+`standard` when `searchVisibility` becomes disabled. Previously, these side
+effects used the team's own status and ignored the lock.

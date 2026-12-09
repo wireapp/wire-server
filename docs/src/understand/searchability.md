@@ -22,7 +22,7 @@ Clients search with one endpoint, `GET /search/contacts`. For each query, the ba
 | Team role | Who can search | One user | Team member API, SCIM `roles`, team invitation | `owner`, `admin` and `member` can search. `partner` cannot search. |
 | `setSearchSameTeamOnly` | Outbound | Whole backend | brig configuration | `false` (default), `true` |
 | Team search visibility | Outbound | One team | `PUT /teams/{tid}/search-visibility` | `standard` (default), `no-name-outside-team` |
-| `searchVisibility` team feature | Allows a team admin to change the team search visibility | One team | Team feature API. Instance default: galley configuration key `searchVisibility` (legacy key: `teamSearchVisibility`) | `enabled`, `disabled` (default). `lockStatus`: `unlocked` (default), `locked` |
+| `searchVisibility` team feature | Allows a team admin to change the team search visibility | One team | Team feature API. Instance default: galley configuration key `teamSearchVisibility` | `enabled`, `disabled` (default). `lockStatus`: `unlocked` (default), `locked` |
 | `searchVisibilityInbound` team feature | Inbound | One team | Team feature API. Instance default: galley configuration | `disabled` (default), `enabled`. `lockStatus`: `unlocked` (default), `locked` |
 | Per-user searchability | Inbound | One team member | `POST /users/{uid}/searchable` | `true` (default), `false` |
 | `search_policy` | Inbound, federated searches only | One remote backend | brig federation configuration | `no_search`, `exact_handle_search`, `full_search` |
@@ -66,7 +66,7 @@ PUT /teams/{tid}/features/searchVisibility
 {"status": "enabled"}
 ```
 
-The default of the `searchVisibility` team feature for all teams is set in the galley configuration. Both configuration keys are accepted, and both the historic string values and the object format work (the object format can also lock the feature instance-wide):
+The default of the `searchVisibility` team feature for all teams is set in the galley configuration with the key `teamSearchVisibility`. Both the historic string values and the object format work (the object format can also lock the feature instance-wide):
 
 ```yaml
 galley:
@@ -74,14 +74,14 @@ galley:
     settings:
       featureFlags:
         teamSearchVisibility: disabled-by-default # or enabled-by-default
-        # same feature under the canonical key, in the object format:
-        # searchVisibility:
+        # or, in the object format:
+        # teamSearchVisibility:
         #   defaults:
         #     status: enabled # or disabled
         #     lockStatus: unlocked # optional, "unlocked" or "locked"
 ```
 
-This configuration key sets the default of the `searchVisibility` team feature. It does not set a default team search visibility. The default team search visibility is always `standard`. A missing `lockStatus` is `unlocked`. If both keys are present, `searchVisibility` wins. Teams without their own lock status inherit the lock from these defaults; refer to [Locking the search features](#locking-the-search-features) for which teams that are.
+This configuration key sets the default of the `searchVisibility` team feature. It does not set a default team search visibility. The default team search visibility is always `standard`. A missing `lockStatus` is `unlocked`. Teams without their own lock status inherit the lock from these defaults; refer to [Locking the search features](#locking-the-search-features) for which teams that are.
 
 ### Backend-wide restriction: `setSearchSameTeamOnly`
 
@@ -169,7 +169,7 @@ The team ID is a UUID, for example `dcbedf9a-af2a-4f43-9fd5-525953a919e1`. The t
 
 ### Locking the search features
 
-Both search features support a lock. The lock is only relevant for team admins: it stops them from changing the feature (or the team search visibility value) for their team. The operator changes a locked team with the internal `PATCH /i/teams/{tid}/features/{feature}` endpoint (feature status and lock), the internal `PUT /i/teams/{tid}/features/{feature}/{locked|unlocked}` endpoint (lock only) and the internal `PUT /i/teams/{tid}/search-visibility` endpoint (team search visibility value). Both ignore the lock. The internal `PUT /i/teams/{tid}/features/{feature}` endpoint does check the lock: on a locked team it responds with HTTP 409 `feature-locked`.
+Both search features support a lock. The lock is only relevant for team admins: it stops them from changing the feature (or the team search visibility value) for their team. The operator changes a locked team with the internal `PATCH /i/teams/{tid}/features/{feature}` endpoint (feature status and lock) and the internal `PUT /i/teams/{tid}/search-visibility` endpoint (team search visibility value). Both ignore the lock. On a locked team, a `status` sent with `PATCH` is stored, but only takes effect after the team is unlocked: while locked, the team gets the status of the instance-wide default. The internal `PUT /i/teams/{tid}/features/{feature}` endpoint does check the lock: on a locked team it responds with HTTP 409 `feature-locked`.
 
 | Setting | Effect of the lock on team admins |
 |---|---|
@@ -188,14 +188,11 @@ An operator sets the lock in one of two ways:
 
   While a team is locked, it gets the status (and configuration) of the instance-wide default, not its own status. With the default `disabled-by-default`, a per-team lock therefore results in a disabled, locked feature, even if the `PATCH` request sets `"status": "enabled"`. To give teams an enabled, locked feature, set the instance-wide default (below).
 
-  As for the other lockable team features, the internal lock status endpoint does the same as a `PATCH` request with only `lockStatus`:
+  To unlock a team, send `{"lockStatus": "unlocked"}`. A per-team setting overrides the instance-wide default, so this also works when the lock comes from the galley configuration. After the unlock, the team uses its own status again, and team admins can change the feature. You can unlock and enable in one request: `{"lockStatus": "unlocked", "status": "enabled"}`.
 
-  ```sh
-  curl -XPUT http://localhost:9000/i/teams/<team-id>/features/searchVisibility/locked # or unlocked
-  curl -XPUT http://localhost:9000/i/teams/<team-id>/features/searchVisibilityInbound/locked
-  ```
+  Locking or unlocking a team with `PATCH` applies the side effects of the resulting status: for `searchVisibilityInbound`, the backend updates the search index entries of all members of the team; for `searchVisibility`, a resulting `disabled` status resets the team search visibility to `standard`. The previous team search visibility is not restored after an unlock: set it again with `PUT /teams/{tid}/search-visibility` or the internal endpoint.
 
-  To unlock a team, send `{"lockStatus": "unlocked"}` (or use the lock status endpoint with `unlocked`). A per-team setting overrides the instance-wide default, so this also works when the lock comes from the galley configuration. After the unlock, the team uses its own status again, and team admins can change the feature. You can unlock and enable in one request: `{"lockStatus": "unlocked", "status": "enabled"}`.
+  The backend stores the new feature status before it applies these side effects. If the request fails (for example, because brig is not reachable), the status may already be stored: repeat the request.
 
 - Instance-wide, with the galley configuration. Every team without its own lock status inherits the lock from these defaults (and, while locked, also the status):
 
@@ -204,7 +201,7 @@ An operator sets the lock in one of two ways:
     config:
       settings:
         featureFlags:
-          searchVisibility:
+          teamSearchVisibility:
             defaults:
               status: enabled
               lockStatus: locked
@@ -217,6 +214,13 @@ An operator sets the lock in one of two ways:
   The historic string values (`enabled-by-default`, `disabled-by-default`) and existing configurations keep working; they behave as `unlocked`.
 
   **Teams that already have their own lock status do not inherit the lock.** The backend stores a lock status for a team whenever the feature is set for that team with a `PUT` request (public or internal, for example when a team admin enabled the feature) or with a `PATCH` request that contains `lockStatus`. Such a team keeps its own lock status (usually `unlocked`) after you lock the defaults. To lock these teams, send `{"lockStatus": "locked"}` with the internal `PATCH` endpoint for each of them.
+
+  **A change of the defaults does not apply side effects to existing teams.** The backend applies the side effects of a status change (search index update, reset of the team search visibility) only when the status is set with a request to the API, not when the defaults in the galley configuration change. After you change the defaults:
+
+  - `searchVisibilityInbound`: the search index entries of existing users keep the previous status (refer to the note in the `searchVisibilityInbound` section).
+  - `searchVisibility`: if the status changes from enabled to disabled, teams that set the team search visibility to `no-name-outside-team` keep this value, and a reindex does not change it.
+
+  To apply the new status to an existing team, send it with the internal `PATCH` endpoint, for example `{"status": "disabled"}`. This also stores the status for the team.
 
 An operator can still change the team search visibility value of a locked team with the internal endpoint (the feature must be enabled):
 

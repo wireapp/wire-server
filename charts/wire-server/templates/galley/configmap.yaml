@@ -135,11 +135,8 @@ data:
       featureFlags:
         sso: {{ .settings.featureFlags.sso }}
         legalhold: {{ .settings.featureFlags.legalhold }}
-        teamSearchVisibility: {{ .settings.featureFlags.teamSearchVisibility }}
-        {{- if .settings.featureFlags.searchVisibility }}
-        searchVisibility:
-          {{- toYaml .settings.featureFlags.searchVisibility | nindent 10 }}
-        {{- end }}
+        teamSearchVisibility:
+          {{- toYaml .settings.featureFlags.teamSearchVisibility | nindent 10 }}
         classifiedDomains:
           {{- toYaml .settings.featureFlags.classifiedDomains | nindent 10 }}
         {{- if .settings.featureFlags.fileSharing }}

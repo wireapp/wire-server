@@ -173,15 +173,15 @@ testSearchVisibilityCanonicalLegacyStringDisabled = do
         resp.status `shouldMatchInt` 403
         resp.json %. "label" `shouldMatch` "team-search-visibility-not-enabled"
 
--- | The internal lock status endpoint
--- (@PUT /i/teams/{tid}/features/searchVisibility/{lockStatus}@) locks and
--- unlocks the feature for a team, like for the other lockable features.
-testSearchVisibilityLockStatusEndpoint :: (HasCallStack) => App ()
-testSearchVisibilityLockStatusEndpoint = do
+-- | The operator locks and unlocks the feature for a team with the internal
+-- PATCH endpoint.
+testSearchVisibilityLockWithPatch :: (HasCallStack) => App ()
+testSearchVisibilityLockWithPatch = do
   (owner, tid, _) <- createTeam OwnDomain 2
   Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["status" .= "enabled"])
     `bindResponse` \resp -> resp.status `shouldMatchInt` 200
-  Internal.setTeamFeatureLockStatus OwnDomain tid "searchVisibility" "locked"
+  Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
   Public.getTeamFeature owner tid "searchVisibility" `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     resp.json %. "lockStatus" `shouldMatch` "locked"
@@ -190,7 +190,35 @@ testSearchVisibilityLockStatusEndpoint = do
       resp.status `shouldMatchInt` 409
       resp.json %. "label" `shouldMatch` "feature-locked"
   -- after the unlock, the team gets back its own (enabled) status
-  Internal.setTeamFeatureLockStatus OwnDomain tid "searchVisibility" "unlocked"
+  Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
   checkFeature "searchVisibility" owner tid enabled
   Public.setTeamSearchVisibility owner tid (object ["search_visibility" .= "no-name-outside-team"])
     `bindResponse` \resp -> resp.status `shouldMatchInt` 204
+
+-- | Locking the feature with the internal PATCH makes the team fall back to
+-- the instance default (disabled): the team search visibility is reset to
+-- standard, and stays standard after the unlock.
+testSearchVisibilityLockResetsTeamValue :: (HasCallStack) => App ()
+testSearchVisibilityLockResetsTeamValue = do
+  (owner, tid, _) <- createTeam OwnDomain 2
+  Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["status" .= "enabled"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  Public.setTeamSearchVisibility owner tid (object ["search_visibility" .= "no-name-outside-team"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 204
+
+  -- lock: the effective status falls back to the default (disabled)
+  Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibility" owner tid disabledLocked
+  Internal.getTeamSearchVisibility OwnDomain tid `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `shouldMatch` object ["search_visibility" .= "standard"]
+
+  -- unlock: the feature is enabled again, but the value stays standard
+  Internal.patchTeamFeature OwnDomain tid "searchVisibility" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibility" owner tid enabled
+  Internal.getTeamSearchVisibility OwnDomain tid `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json `shouldMatch` object ["search_visibility" .= "standard"]

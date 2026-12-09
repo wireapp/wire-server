@@ -17,6 +17,8 @@
 
 module Test.FeatureFlags.SearchVisibilityInbound where
 
+import qualified API.Brig as BrigP
+import qualified API.BrigInternal as BrigI
 import qualified API.Galley as Public
 import qualified API.GalleyInternal as Internal
 import SetupHelpers
@@ -83,21 +85,54 @@ testSearchVisibilityInboundDefaultsWithoutLockStatus = do
         `bindResponse` \resp -> resp.status `shouldMatchInt` 200
       checkFeature "searchVisibilityInbound" owner tid disabled
 
--- | The internal lock status endpoint
--- (@PUT /i/teams/{tid}/features/searchVisibilityInbound/{lockStatus}@) locks
--- and unlocks the feature for a team, like for the other lockable features.
-testSearchVisibilityInboundLockStatusEndpoint :: (HasCallStack) => App ()
-testSearchVisibilityInboundLockStatusEndpoint = do
+-- | The operator locks and unlocks the feature for a team with the internal
+-- PATCH endpoint.
+testSearchVisibilityInboundLockWithPatch :: (HasCallStack) => App ()
+testSearchVisibilityInboundLockWithPatch = do
   (owner, tid, _) <- createTeam OwnDomain 2
-  Internal.setTeamFeatureLockStatus OwnDomain tid "searchVisibilityInbound" "locked"
-  Public.getTeamFeature owner tid "searchVisibilityInbound" `bindResponse` \resp -> do
-    resp.status `shouldMatchInt` 200
-    resp.json %. "lockStatus" `shouldMatch` "locked"
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibilityInbound" owner tid disabledLocked
   Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "enabled"])
     `bindResponse` \resp -> do
       resp.status `shouldMatchInt` 409
       resp.json %. "label" `shouldMatch` "feature-locked"
-  Internal.setTeamFeatureLockStatus OwnDomain tid "searchVisibilityInbound" "unlocked"
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
   Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "enabled"])
     `bindResponse` \resp -> resp.status `shouldMatchInt` 200
   checkFeature "searchVisibilityInbound" owner tid enabled
+
+-- | Locking the feature with the internal PATCH makes the team fall back to
+-- the instance default (disabled): the search index must follow, so members
+-- of other teams no longer find the team members by name.
+testSearchVisibilityInboundLockUpdatesSearchIndex :: (HasCallStack) => App ()
+testSearchVisibilityInboundLockUpdatesSearchIndex = do
+  (owner, tid, [mem]) <- createTeam OwnDomain 2
+  (searcher, _, _) <- createTeam OwnDomain 1
+  memberId <- mem %. "id" & asString
+  let assertFound expected = do
+        BrigI.refreshIndex OwnDomain
+        BrigP.searchContacts searcher (mem %. "name") OwnDomain `bindResponse` \resp -> do
+          resp.status `shouldMatchInt` 200
+          docs <- resp.json %. "documents" >>= asList
+          foundIds <- for docs objId
+          assertBool
+            ("member found in search results should be: " <> show expected)
+            ((memberId `elem` foundIds) == expected)
+
+  -- team status enabled: members are found from other teams
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["status" .= "enabled"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  assertFound True
+
+  -- lock: the effective status falls back to the default (disabled)
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibilityInbound" owner tid disabledLocked
+  assertFound False
+
+  -- unlock: the team's own status (enabled) applies again
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  assertFound True
