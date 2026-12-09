@@ -72,10 +72,10 @@ import Wire.FederationAPIAccess
 import Wire.FederationAPIAccess.Interpreter
 import Wire.GalleyAPIAccess hiding (newClient)
 import Wire.InternalEvent
-import Wire.MlsClientKeyStore
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore, claimKeyPackage, deleteAllKeyPackages, deleteKeyPackages, insertKeyPackages, lookupKeyPackagesBulk)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), insertMlsKeyPackages)
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
+import Wire.MlsKeyRotationSubsystem
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore
 import Wire.NotificationSubsystem
@@ -97,7 +97,7 @@ data ClientSubsystemTestResult a = ClientSubsystemTestResult
   }
 
 type ClientSubsystemTestEffects =
-  [ MlsClientKeyStore,
+  [ MlsKeyRotationSubsystem,
     Random,
     ClientStore,
     State ClientStoreState,
@@ -170,7 +170,7 @@ runClientSubsystemTestWith now initialKeyPackages users action =
           . evalState emptyClientStoreState
           . runInMemoryClientStoreInterpreterWithState
           . runRandomPure
-          . interpretMlsClientKeyStore
+          . interpretMlsKeyRotationSubsystem
           $ interpreted
    in ClientSubsystemTestResult {authState, result = fromRight (error "unexpected federation error") result, deletions, events, pushes, keyPackages}
 

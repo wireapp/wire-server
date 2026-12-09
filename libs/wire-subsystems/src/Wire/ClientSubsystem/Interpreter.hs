@@ -75,9 +75,9 @@ import Wire.EmailSubsystem qualified as Email
 import Wire.Events as Events
 import Wire.FederationAPIAccess
 import Wire.GalleyAPIAccess as GalleyAPIAccess
-import Wire.MlsClientKeyStore (MlsClientKeyStore, publishMLSKeyRotation)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem, validateKeyPackageLifetime)
 import Wire.MlsKeyPackageSubsystem qualified as Mls
+import Wire.MlsKeyRotationSubsystem (MlsKeyRotationSubsystem, publishMLSKeyRotation)
 import Wire.NotificationSubsystem
 import Wire.Sem.Concurrency
 import Wire.Sem.Logger qualified as Log
@@ -109,7 +109,7 @@ runClientSubsystem ::
     Member (Error FederationError) r,
     Member (Concurrency 'Unsafe) r,
     Member MlsKeyPackageSubsystem r,
-    Member MlsClientKeyStore r
+    Member MlsKeyRotationSubsystem r
   ) =>
   InterpreterFor AuthenticationSubsystem (UserSubsystem ': r) ->
   InterpreterFor UserSubsystem r ->
@@ -432,7 +432,7 @@ updateClient ::
   ( Member NotificationSubsystem r,
     Member ClientStore r,
     Member MlsKeyPackageSubsystem r,
-    Member MlsClientKeyStore r,
+    Member MlsKeyRotationSubsystem r,
     Member Now.Now r,
     Member (Input (Local ())) r,
     Member (Error ClientError) r,
@@ -536,7 +536,7 @@ validateKeyRotations maxLifetime uid client req = do
         }
 
 publishRotations ::
-  (Members '[ClientStore, MlsClientKeyStore, Error ClientError] r) =>
+  (Members '[ClientStore, MlsKeyRotationSubsystem, Error ClientError] r) =>
   UserId ->
   ClientId ->
   Maybe MLSKeyRevision ->
