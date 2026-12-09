@@ -383,7 +383,6 @@ mkDerivation {
     uuid
     wire-api
     wire-subsystems
-    yaml
   ];
   description = "User Service";
   license = lib.meta.getLicenseFromSpdxId "AGPL-3.0-only";
