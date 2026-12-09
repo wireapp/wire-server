@@ -19,8 +19,10 @@ module Test.MLS.KeyRotation where
 
 import API.Brig
 import qualified API.BrigCommon as BrigCommon
+import API.Galley (postMLSMessage)
 import qualified Crypto.PubKey.Ed25519 as Ed25519
 import MLS.Util
+import Notifications (isNewMLSMessageNotif, isNotifConvId)
 import SetupHelpers
 import Testlib.Prekeys (getLastPrekey)
 import Testlib.Prelude
@@ -80,6 +82,45 @@ testRotateMLSKey = do
   -- key packages signed with the new key can be uploaded
   void $ uploadNewKeyPackage rotationSuite alice1
   alice1 `shouldHaveKeyPackages` 1
+
+-- A client may still have the old credential in several conversations when
+-- its key package rotation is accepted. Each conversation must self-update
+-- with the signer matching its own leaf node.
+testRotationUpdatesMultipleConversations :: (HasCallStack) => App ()
+testRotationUpdatesMultipleConversations = do
+  [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, OwnDomain, OwnDomain]
+  alice1 <- createRotationClient X509CredentialType alice
+  bob1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} bob
+  charlie1 <- createMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} charlie
+  void $ uploadNewKeyPackage rotationSuite bob1
+  void $ uploadNewKeyPackage rotationSuite charlie1
+
+  firstConv <- createNewGroup rotationSuite alice1
+  secondConv <- createNewGroup rotationSuite alice1
+  void $ createAddCommit alice1 firstConv [bob] >>= sendAndConsumeCommitBundle
+  void $ createAddCommit alice1 secondConv [charlie] >>= sendAndConsumeCommitBundle
+
+  rotation <- rotateMLSKey rotationSuite alice1
+  updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
+
+  -- The pinned MLS test client verifies member commits with the update path's
+  -- key. Core Crypto signs rotation commits with the sender's previous key.
+  -- Check that Galley accepts each commit and delivers the next encrypted
+  -- application message to the peer. The peer does not decrypt the message.
+  for_ [(firstConv, bob1), (secondConv, charlie1)] $ \(conv, peer) -> do
+    void $ createSelfUpdateCommit alice1 conv >>= sendCommitBundle
+    withWebSocket peer $ \ws -> do
+      msg <- createApplicationMessage conv alice1 "hello after rotation"
+      void $ postMLSMessage msg.sender msg.message >>= getJSON 201
+      notif <-
+        awaitMatch
+          ( \n ->
+              isNewMLSMessageNotif n
+                &&~ isNotifConvId conv n
+                &&~ ((== msg.message) <$> (n %. "payload.0.data" >>= asByteString))
+          )
+          ws
+      notif %. "payload.0.from" `shouldMatch` alice1.user
 
 testRotationInvalidatesEveryCipherSuite :: (HasCallStack) => App ()
 testRotationInvalidatesEveryCipherSuite = rotationInvalidatesEveryCipherSuite "cassandra"

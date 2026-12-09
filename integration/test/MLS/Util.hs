@@ -1265,10 +1265,23 @@ rotateMLSKeySignedWith :: (HasCallStack) => Ciphersuite -> ClientIdentity -> Ed2
 rotateMLSKeySignedWith suite cid signingKey = do
   let scheme = csSignatureScheme suite
   scheme `shouldMatch` "ed25519"
-  -- without a keystore for the scheme, mls-test-cli initialises a new one,
-  -- with a new key
+  -- Keep the existing keystore so groups can still sign with the credential
+  -- currently present in each conversation's leaf node.
   gs <- getClientGroupState cid
-  setClientGroupState cid gs {keystore = Map.delete scheme gs.keystore}
+  credentialType <- make gs.credType & asString
+  void $
+    mlscli
+      Nothing
+      suite
+      cid
+      [ "rotate-credential",
+        cid2Str cid,
+        "--credential-type",
+        credentialType,
+        "--ciphersuite",
+        suite.code
+      ]
+      Nothing
   (kp, ref) <- generateKeyPackage cid suite
   newKey <- mlscli Nothing suite cid ["public-key"] Nothing
   let signature =
@@ -1287,6 +1300,42 @@ rotateMLSKeySignedWith suite cid signingKey = do
                   ]
             ],
         keyPackageRef = ref
+      }
+
+-- | Replace the client's leaf credential in this conversation.
+createSelfUpdateCommit :: (HasCallStack) => ClientIdentity -> ConvId -> App MessagePackage
+createSelfUpdateCommit cid convId = do
+  conv <- getMLSConv convId
+  bd <- getBaseDir
+  groupInfoFile <- liftIO $ emptyTempFile bd "self-update-group-info"
+  welcomeFile <- liftIO $ emptyTempFile bd "self-update-welcome"
+  commit <-
+    mlscli
+      (Just convId)
+      conv.ciphersuite
+      cid
+      [ "member",
+        "update",
+        "--group",
+        "<group-in>",
+        "--group-out",
+        "<group-out>",
+        "--group-info-out",
+        groupInfoFile,
+        "--welcome-out",
+        welcomeFile
+      ]
+      Nothing
+  groupInfo <- liftIO $ readWelcome groupInfoFile
+  welcome <- liftIO $ readWelcome welcomeFile
+  pure
+    MessagePackage
+      { sender = cid,
+        convId = convId,
+        message = commit,
+        welcome = welcome,
+        groupInfo = groupInfo,
+        appMessage = Nothing
       }
 
 -- | The current Ed25519 signature key of a client, read from its mls-test-cli
