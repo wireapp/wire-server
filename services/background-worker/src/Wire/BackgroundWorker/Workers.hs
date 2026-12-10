@@ -158,12 +158,12 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           AdminlessDeletion payload -> runAppT env $ runAdminlessDeletionJob extEnv (mapJobPayload (const payload) job)
           AdminlessReminder payload -> runAppT env $ runAdminlessReminderJob extEnv (mapJobPayload (const payload) job)
 
-      expirationsWorkerHandler _conn _job = liftIO $ do
+      expirationsWorkerHandler _conn job = liftIO $ do
         Log.info runnerConfig.jobRunnerLogger $
           Log.msg (Log.val "Running job")
             . Log.field "queue_name" expirationsQueueName
-            . Log.field "job" expireUserCookiesJobName
-        runAppT env runExpirationsCleanup
+            . Log.field "job" (fromMaybe mempty job.groupKey)
+        runAppT env $ runExpirationsCleanup (fromMaybe mempty job.groupKey)
 
   cronJob <- case ArbiterWorkerCron.cronJob
     "meetings-cleanup"
@@ -177,17 +177,10 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
     Left err -> throwIO . userError $ "Invalid cron schedule for meetings-cleanup: " <> err
     Right job -> pure job
 
-  expireUserCookiesCronJob <- case ArbiterWorkerCron.cronJob
-    expireUserCookiesJobName
-    expireUserCookiesSchedule
-    ArbiterWorkerCron.SkipOverlap
-    ( \_ scheduledFor ->
-        (ArbiterCore.defaultGroupedJob expireUserCookiesJobName ())
-          & ArbiterCore.setNotVisibleUntil (Just scheduledFor)
-          & ArbiterCore.setMaxAttempts (Just 3)
-    ) of
-    Left err -> throwIO . userError $ "Invalid cron schedule for expire-user-cookies: " <> err
-    Right job -> pure job
+  expirationsCronJobs <- for [minBound .. maxBound] $ \job ->
+    case expirationsCronJob job of
+      Left err -> throwIO . userError $ "Invalid cron schedule for " <> T.unpack (expirationsJobName job) <> ": " <> err
+      Right cron -> pure cron
 
   meetingsWorkerConfig <-
     ( ArbiterWorker.transactionalWorkerConfig
@@ -236,7 +229,7 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
           expirationsWorkerConfig
-            { ArbiterWorkerConfig.cronJobs = [expireUserCookiesCronJob]
+            { ArbiterWorkerConfig.cronJobs = expirationsCronJobs
             }
       workerPools =
         [ ArbiterWorker.namedWorkerPool meetingsWorkerConfig',
