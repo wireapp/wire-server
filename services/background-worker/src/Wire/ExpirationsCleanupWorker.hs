@@ -62,10 +62,11 @@ expirationsJobName = \case
 expirationsJobSchedule :: ExpirationsJob -> Text
 expirationsJobSchedule = \case
   ExpireUserCookies -> "*/5 * * * *"
-  -- Hourly: only codes that are never exchanged expire (exchanged ones are
-  -- deleted on read), so one batch of 10000 rows per hour is far more than
-  -- enough.
-  ExpireOAuthAuthCode -> "5 * * * *"
+  -- Only codes that are never exchanged expire (exchanged ones are deleted on
+  -- read), so normal volume is tiny. Every 5 minutes still keeps the drain
+  -- (120000 rows per hour) above what a single user can insert at the default
+  -- nginz per-user rate limit, and an idle run is a single index lookup.
+  ExpireOAuthAuthCode -> "*/5 * * * *"
 
 -- | The Arbiter cron job enqueueing a cleanup. Overlapping runs are skipped
 -- and a failing run is attempted at most three times, like the meetings

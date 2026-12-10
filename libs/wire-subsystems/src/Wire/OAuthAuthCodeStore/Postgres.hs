@@ -35,8 +35,8 @@ import Wire.Postgres
 
 -- | Rows carry an @expires_at@ deadline that every read filters on, so expired
 -- codes are unusable even before they are physically removed. Expired rows are
--- purged by the hourly @expire-oauth-auth-code@ background-worker job, which
--- deletes one fixed batch per run (see 'deleteExpiredOAuthAuthCodes').
+-- purged every 5 minutes by the @expire-oauth-auth-code@ background-worker
+-- job, which deletes one fixed batch per run (see 'deleteExpiredOAuthAuthCodes').
 interpretOAuthAuthCodeStoreToPostgres ::
   (PGConstraints r) =>
   InterpreterFor OAuthAuthCodeStore r
