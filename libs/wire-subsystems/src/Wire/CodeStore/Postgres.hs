@@ -34,6 +34,7 @@ import Hasql.Transaction qualified as Transaction
 import Hasql.Transaction.Sessions (IsolationLevel (ReadCommitted), Mode (..))
 import Imports
 import Polysemy
+import Polysemy.Error (catch, throw)
 import Polysemy.Input
 import Wire.API.Password
 import Wire.API.PostgresMarshall
@@ -93,9 +94,18 @@ insertTuple c password = (codeKey c, targetId, password, codeValue c, round (cod
       CodeReferentConv cid -> toUUID cid
       CodeReferentMeeting mid -> toUUID mid
 
+-- | Upsert a code row. @ON CONFLICT (key)@ only absorbs conflicts on the
+-- key: when two first inserts of the same code race, the loser fails on
+-- @conversation_codes_conversation_key@ instead of upserting. The winner has
+-- committed by then, so a single retry takes the @ON CONFLICT@ path.
 insertCode :: (PGConstraints r) => Code -> Maybe Password -> Sem r ()
 insertCode c password =
-  runStatement (insertTuple c password) insertCodeStatement
+  upsert `catch` \err ->
+    if isUniqueViolationOn "conversation_codes_conversation_key" err
+      then upsert
+      else throw err
+  where
+    upsert = runStatement (insertTuple c password) insertCodeStatement
 
 insertCodeStatement :: Hasql.Statement (Key, UUID, Maybe Password, Value, Int32, CodeTarget) ()
 insertCodeStatement =

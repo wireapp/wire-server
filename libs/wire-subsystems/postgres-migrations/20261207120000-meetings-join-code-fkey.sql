@@ -23,9 +23,9 @@
 -- referent id (Wire.CodeStore.Code.mkKey) and meeting and conversation ids
 -- are distinct random UUIDs, so each `conversation` value already has at most
 -- one row; the unique constraint makes that explicit and lets the meetings
--- primary key reference it. Known limitation: INSERT ... ON CONFLICT (key)
--- only absorbs conflicts on the key, so two concurrent first inserts of the
--- same code can now fail on this constraint instead of upserting.
+-- primary key reference it. INSERT ... ON CONFLICT (key) does not absorb
+-- conflicts on this constraint; Wire.CodeStore.Postgres.insertCode retries
+-- once when two first inserts of the same code race.
 
 ALTER TABLE conversation_codes
   ADD CONSTRAINT conversation_codes_conversation_key UNIQUE (conversation);
