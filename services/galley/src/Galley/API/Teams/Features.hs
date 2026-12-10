@@ -68,7 +68,7 @@ import Wire.ConversationSubsystem
 import Wire.ExternalAccess (ExternalAccess)
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getDbFeatureRawInternal, getFeatureForTeam)
 import Wire.FeaturesConfigSubsystem.Types
-import Wire.FeaturesConfigSubsystem.Utils (resolveServerFeature)
+import Wire.FeaturesConfigSubsystem.Utils (guardLockStatus, resolveServerFeature)
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.FederationSubsystem (FederationSubsystem)
 import Wire.FireAndForget
@@ -244,15 +244,6 @@ pushFeatureEvent tid event = do
       pushNotifications
         [def {json = toJSONObject event, recipients, isCellsEvent = isCellsFeatureConfigEvent @cfg}]
 
-guardLockStatus ::
-  forall r.
-  (Member (Error TeamFeatureError) r) =>
-  LockStatus ->
-  Sem r ()
-guardLockStatus = \case
-  LockStatusUnlocked -> pure ()
-  LockStatusLocked -> throw FeatureLocked
-
 setFeatureForTeam ::
   forall cfg r.
   ( Typeable cfg,
@@ -332,8 +323,11 @@ instance SetFeatureConfig SearchVisibilityAvailableConfig where
         Member (Input Opts) r
       )
 
-  prepareFeature tid feat = do
-    case feat.status of
+  -- Runs after the feature is stored, with the lock-resolved feature: when a
+  -- lock change (internal PATCH) makes the team fall back to a disabled
+  -- default, the team search visibility is reset as well.
+  afterFeatureSet _originUser tid _oldFeature newFeature =
+    case newFeature.status of
       FeatureStatusEnabled -> pure ()
       FeatureStatusDisabled -> SearchVisibilityData.resetSearchVisibility tid
 
@@ -421,8 +415,13 @@ instance SetFeatureConfig SndFactorPasswordChallengeConfig
 
 instance SetFeatureConfig SearchVisibilityInboundConfig where
   type SetFeatureForTeamConstraints SearchVisibilityInboundConfig (r :: EffectRow) = (Member BrigAPIAccess r)
-  prepareFeature tid feat = do
-    updateSearchVisibilityInbound $ Multi.TeamStatus tid feat.status
+
+  -- Runs after the feature is stored, with the lock-resolved feature, so that
+  -- the search index gets the effective status also when the lock changes
+  -- (internal PATCH). Runs on every change, not only when the status differs:
+  -- in the PATCH, the old feature is not lock-resolved.
+  afterFeatureSet _originUser tid _oldFeature newFeature =
+    updateSearchVisibilityInbound $ Multi.TeamStatus tid newFeature.status
 
 instance SetFeatureConfig MLSConfig where
   type

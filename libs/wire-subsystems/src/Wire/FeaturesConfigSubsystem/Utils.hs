@@ -21,7 +21,9 @@ module Wire.FeaturesConfigSubsystem.Utils where
 
 import Imports
 import Polysemy
+import Polysemy.Error
 import Polysemy.Input
+import Wire.API.Error.Galley (TeamFeatureError (..))
 import Wire.API.Team.Feature
 import Wire.API.Team.FeatureFlags
 
@@ -34,3 +36,12 @@ resolveServerFeature ::
   Sem r (LockableFeature cfg)
 resolveServerFeature =
   inputs $ featureDefaults @cfg
+
+guardLockStatus ::
+  forall r.
+  (Member (Error TeamFeatureError) r) =>
+  LockStatus ->
+  Sem r ()
+guardLockStatus = \case
+  LockStatusUnlocked -> pure ()
+  LockStatusLocked -> throw FeatureLocked

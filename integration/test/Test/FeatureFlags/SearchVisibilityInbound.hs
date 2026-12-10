@@ -17,7 +17,10 @@
 
 module Test.FeatureFlags.SearchVisibilityInbound where
 
+import qualified API.Brig as BrigP
+import qualified API.BrigInternal as BrigI
 import qualified API.Galley as Public
+import qualified API.GalleyInternal as Internal
 import SetupHelpers
 import Test.FeatureFlags.Util
 import Testlib.Prelude
@@ -33,3 +36,108 @@ testSearchVisibilityInboundInternal access = do
   void $ withWebSocket alice $ \ws -> do
     setFlag access ws tid featureName enabled
     setFlag access ws tid featureName disabled
+
+-- | Instance-wide inbound defaults in the object format with a locked
+-- feature: teams without their own setting inherit enabled+locked; team
+-- admins cannot disable the feature (409 'feature-locked'), the internal
+-- feature PUT also guards the lock, and the internal PATCH remains the
+-- operator's way of changing a locked feature.
+testSearchVisibilityInboundDefaultsLockInherited :: (HasCallStack) => App ()
+testSearchVisibilityInboundDefaultsLockInherited = do
+  withModifiedBackend
+    def
+      { galleyCfg =
+          setField
+            "settings.featureFlags.searchVisibilityInbound"
+            (object ["defaults" .= object ["status" .= "enabled", "lockStatus" .= "locked"]])
+      }
+    $ \domain -> do
+      (owner, tid, _) <- createTeam domain 2
+      -- a new team inherits enabled+locked from the defaults
+      checkFeature "searchVisibilityInbound" owner tid enabledLocked
+      Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "disabled"])
+        `bindResponse` \resp -> do
+          resp.status `shouldMatchInt` 409
+          resp.json %. "label" `shouldMatch` "feature-locked"
+      Internal.setTeamFeatureConfig domain tid "searchVisibilityInbound" (object ["status" .= "disabled"])
+        `bindResponse` \resp -> do
+          resp.status `shouldMatchInt` 409
+          resp.json %. "label" `shouldMatch` "feature-locked"
+      Internal.patchTeamFeature domain tid "searchVisibilityInbound" (object ["status" .= "disabled"])
+        `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+      -- the status is stored, but the lock keeps the team on the default
+      checkFeature "searchVisibilityInbound" owner tid enabledLocked
+
+-- | The historic inbound defaults format without a @lockStatus@: teams
+-- without their own setting inherit enabled+unlocked, and team admins keep
+-- control of the feature.
+testSearchVisibilityInboundDefaultsWithoutLockStatus :: (HasCallStack) => App ()
+testSearchVisibilityInboundDefaultsWithoutLockStatus = do
+  withModifiedBackend
+    def
+      { galleyCfg =
+          setField
+            "settings.featureFlags.searchVisibilityInbound"
+            (object ["defaults" .= object ["status" .= "enabled"]])
+      }
+    $ \domain -> do
+      (owner, tid, _) <- createTeam domain 2
+      checkFeature "searchVisibilityInbound" owner tid enabled
+      Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "disabled"])
+        `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+      checkFeature "searchVisibilityInbound" owner tid disabled
+
+-- | The operator locks and unlocks the feature for a team with the internal
+-- PATCH endpoint.
+testSearchVisibilityInboundLockWithPatch :: (HasCallStack) => App ()
+testSearchVisibilityInboundLockWithPatch = do
+  (owner, tid, _) <- createTeam OwnDomain 2
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibilityInbound" owner tid disabledLocked
+  Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "enabled"])
+    `bindResponse` \resp -> do
+      resp.status `shouldMatchInt` 409
+      resp.json %. "label" `shouldMatch` "feature-locked"
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  Public.setTeamFeatureConfig owner tid "searchVisibilityInbound" (object ["status" .= "enabled"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibilityInbound" owner tid enabled
+
+-- | Locking the feature with the internal PATCH makes the team fall back to
+-- the instance default (disabled): the search index must follow, so members
+-- of other teams no longer find the team members by name.
+testSearchVisibilityInboundLockUpdatesSearchIndex :: (HasCallStack) => App ()
+testSearchVisibilityInboundLockUpdatesSearchIndex = do
+  (owner, tid, [mem]) <- createTeam OwnDomain 2
+  (searcher, _, _) <- createTeam OwnDomain 1
+  memberId <- mem %. "id" & asString
+  -- The index update in brig is an update-by-query: it only sees documents
+  -- that are already refreshed, so the new team members must be visible first.
+  BrigI.refreshIndex OwnDomain
+  let assertFound expected = do
+        BrigI.refreshIndex OwnDomain
+        BrigP.searchContacts searcher (mem %. "name") OwnDomain `bindResponse` \resp -> do
+          resp.status `shouldMatchInt` 200
+          docs <- resp.json %. "documents" >>= asList
+          foundIds <- for docs objId
+          assertBool
+            ("member found in search results should be: " <> show expected)
+            ((memberId `elem` foundIds) == expected)
+
+  -- team status enabled: members are found from other teams
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["status" .= "enabled"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  assertFound True
+
+  -- lock: the effective status falls back to the default (disabled)
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "locked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  checkFeature "searchVisibilityInbound" owner tid disabledLocked
+  assertFound False
+
+  -- unlock: the team's own status (enabled) applies again
+  Internal.patchTeamFeature OwnDomain tid "searchVisibilityInbound" (object ["lockStatus" .= "unlocked"])
+    `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+  assertFound True

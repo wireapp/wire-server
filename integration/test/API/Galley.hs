@@ -945,6 +945,24 @@ getTeamFeature user tid featureName = do
   req <- baseRequest user Galley Versioned (joinHttpPath ["teams", tidStr, "features", featureName])
   submit "GET" req
 
+getTeamSearchVisibility :: (HasCallStack, MakesValue user, MakesValue tid) => user -> tid -> App Response
+getTeamSearchVisibility user tid = do
+  tidStr <- asString tid
+  req <- baseRequest user Galley Versioned (joinHttpPath ["teams", tidStr, "search-visibility"])
+  submit "GET" req
+
+setTeamSearchVisibility ::
+  (HasCallStack, MakesValue user, MakesValue tid, MakesValue visibility) =>
+  user ->
+  tid ->
+  visibility ->
+  App Response
+setTeamSearchVisibility user tid visibility = do
+  tidStr <- asString tid
+  v <- make visibility
+  req <- baseRequest user Galley Versioned (joinHttpPath ["teams", tidStr, "search-visibility"])
+  submit "PUT" $ req & addJSON v
+
 setTeamFeatureConfig ::
   (HasCallStack, MakesValue user, MakesValue team, MakesValue featureName, MakesValue payload) =>
   user ->

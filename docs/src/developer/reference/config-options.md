@@ -155,13 +155,23 @@ pull-down-menu "body":
 The team feature flag `teamSearchVisibility` determines whether it is allowed to change the `searchVisibility` setting or not.
 The default is `disabled-by-default`. Note that whenever this feature setting is disabled the `searchVisibility` will be reset to `standard`.
 
-The default setting that applies to all teams on the instance can be defined at configuration
+The default setting that applies to all teams on the instance can be defined at configuration. Both the historic string values
+and the object format are accepted; the object format can also lock the feature instance-wide (a locked feature cannot be
+changed by team admins, see the searchability documentation):
 
 ```yaml
 settings:
   featureFlags:
     teamSearchVisibility: disabled-by-default # or enabled-by-default
+    # same feature under the canonical key, in the object format:
+    # searchVisibility:
+    #   defaults:
+    #     status: enabled # or disabled
+    #     lockStatus: unlocked # optional, "unlocked" (default) or "locked"
 ```
+
+The `wire-server` Helm chart only renders the `teamSearchVisibility` key. With Helm, put the object format under
+`teamSearchVisibility` (in `galley.config.settings.featureFlags`).
 
 ### TeamFeature searchVisibilityInbound
 
@@ -184,11 +194,15 @@ with JSON body {"status": "enabled"} or body {"status": disabled}
 where `enabled` is equivalent to `searchable-by-all-teams` and disabled is equivalent to `searchable-by-own-team`.
 
 The default setting that applies to all teams on the instance can be defined at configuration.
+`lockStatus` is optional (default `unlocked`); with `lockStatus: locked`, teams without their own
+lock status inherit the lock, and team admins cannot change the feature (HTTP 409
+`feature-locked`):
 
 ```yaml
 searchVisibilityInbound:
   defaults:
     status: enabled # OR disabled
+    lockStatus: unlocked # OR locked
 ```
 
 Individual teams can overwrite the default setting.

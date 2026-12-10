@@ -121,6 +121,7 @@ import Wire.ConversationStore qualified as E
 import Wire.ConversationSubsystem
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError)
 import Wire.FeaturesConfigSubsystem
+import Wire.FeaturesConfigSubsystem.Utils (guardLockStatus)
 import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.ListItems
 import Wire.ListItems qualified as E
@@ -946,17 +947,26 @@ setSearchVisibility ::
     Member (ErrorS 'TeamSearchVisibilityNotEnabled) r,
     Member (ErrorS OperationDenied) r,
     Member (ErrorS 'NotATeamMember) r,
+    Member (Error TeamFeatureError) r,
+    Member FeaturesConfigSubsystem r,
     Member TeamSubsystem r
   ) =>
-  (TeamId -> Sem r Bool) ->
   Local UserId ->
   TeamId ->
   Public.TeamSearchVisibilityView ->
   Sem r ()
-setSearchVisibility availableForTeam luid tid req = do
+setSearchVisibility luid tid req = do
   zusrMembership <- TeamSubsystem.internalGetTeamMember (tUnqualified luid) tid
   void $ TeamSubsystem.permissionCheck ChangeTeamSearchVisibility zusrMembership
-  setSearchVisibilityInternal availableForTeam tid req
+  -- If the feature is locked (per-team, or via the instance-wide defaults for
+  -- teams without their own setting), team admins must not change the value:
+  -- 409 'feature-locked' wins over the enabled check (403) in
+  -- 'setSearchVisibilityIfEnabled' below.  The internal value endpoint
+  -- deliberately does not guard the lock: operators use it as an escape
+  -- hatch to set the value on locked teams.
+  (feat :: LockableFeature SearchVisibilityAvailableConfig) <- getFeatureForTeam tid
+  guardLockStatus feat.lockStatus
+  setSearchVisibilityIfEnabled (feat.status == FeatureStatusEnabled) tid req
 
 -- Internal -----------------------------------------------------------------
 
@@ -1183,17 +1193,36 @@ getSearchVisibilityInternal =
   fmap TeamSearchVisibilityView
     . E.getSearchVisibility
 
+-- | Set the search visibility of a team (internal endpoint, no user
+-- permission checks, no lock check).  Still requires the
+-- 'SearchVisibilityAvailableConfig' feature to be enabled for the team.
 setSearchVisibilityInternal ::
+  forall r.
+  ( Member (ErrorS 'TeamSearchVisibilityNotEnabled) r,
+    Member TeamStore r,
+    Member FeaturesConfigSubsystem r
+  ) =>
+  TeamId ->
+  TeamSearchVisibilityView ->
+  Sem r ()
+setSearchVisibilityInternal tid req = do
+  enabled <- featureEnabledForTeam (Proxy @SearchVisibilityAvailableConfig) tid
+  setSearchVisibilityIfEnabled enabled tid req
+
+-- | Store the search visibility if the 'SearchVisibilityAvailableConfig'
+-- feature is enabled (403 otherwise).  The caller reads the feature, so that
+-- it is read only once per request.
+setSearchVisibilityIfEnabled ::
   forall r.
   ( Member (ErrorS 'TeamSearchVisibilityNotEnabled) r,
     Member TeamStore r
   ) =>
-  (TeamId -> Sem r Bool) ->
+  Bool ->
   TeamId ->
   TeamSearchVisibilityView ->
   Sem r ()
-setSearchVisibilityInternal availableForTeam tid (TeamSearchVisibilityView searchVisibility) = do
-  unlessM (availableForTeam tid) $
+setSearchVisibilityIfEnabled enabled tid (TeamSearchVisibilityView searchVisibility) = do
+  unless enabled $
     throwS @'TeamSearchVisibilityNotEnabled
   E.setSearchVisibility tid searchVisibility
 

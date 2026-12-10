@@ -233,6 +233,7 @@ galley:
         searchVisibilityInbound:
           defaults:
             status: disabled
+            lockStatus: unlocked
         selfDeletingMessages:
           defaults:
             config:

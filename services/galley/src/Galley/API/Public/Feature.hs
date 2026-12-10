@@ -21,7 +21,6 @@
 
 module Galley.API.Public.Feature where
 
-import Data.Proxy (Proxy (..))
 import Galley.API.Teams
 import Galley.API.Teams.Features
 import Galley.App
@@ -43,7 +42,7 @@ featureAPI =
     <@> featureAPIGetPut
     <@> featureAPIGetPut
     <@> mkNamedAPI @"get-search-visibility" getSearchVisibility
-    <@> mkNamedAPI @"set-search-visibility" (setSearchVisibility (featureEnabledForTeam (Proxy @SearchVisibilityAvailableConfig)))
+    <@> mkNamedAPI @"set-search-visibility" setSearchVisibility
     <@> mkNamedAPI @'("get", RequireExternalEmailVerificationConfig) getFeature
     <@> mkNamedAPI @'("get", DigitalSignaturesConfig) getFeature
     <@> featureAPIGetPut
