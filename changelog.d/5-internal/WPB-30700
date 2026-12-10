@@ -1,0 +1,1 @@
+Expired `user_cookies` rows in PostgreSQL are now deleted by the `expire-user-cookies` periodic job of background-worker (Arbiter `expirations` queue).

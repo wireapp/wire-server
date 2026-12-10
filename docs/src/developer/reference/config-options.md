@@ -2781,17 +2781,18 @@ jobs:
   reaperTimeout: 300s          # maximum duration of one reaper pass
   workerStaleThreshold: 300s   # worker heartbeat staleness threshold
 
-Jobs are currently split into two domain queues: `meetings`, which
-contains meeting cleanup jobs, and `conversations`, which contains adminless
-reminder and deletion jobs. Each queue has its own Arbiter worker pool. The
-`workerThreads` value applies independently to both pools.
+Jobs are currently split into three domain queues: `meetings`, which
+contains meeting cleanup jobs, `conversations`, which contains adminless
+reminder and deletion jobs, and `expirations`, which contains the recurring
+deletion of expired PostgreSQL rows. Each queue has its own Arbiter worker pool.
+The `workerThreads` value applies independently to each pool.
 
-Both worker pools share the configured `postgresqlPool`; no connection is
+All worker pools share the configured `postgresqlPool`; no connection is
 reserved permanently for an individual queue or worker pool. An active
 transactional job temporarily holds one connection, so concurrent jobs can
 borrow multiple connections from the shared pool. Short-lived dispatcher,
 heartbeat, and reaper operations also borrow connections as needed. For
-example, with two queues and `workerThreads: 3`, up to six active job
+example, with three queues and `workerThreads: 3`, up to nine active job
 transactions may need connections concurrently, in addition to these internal
 operations. Size `postgresqlPool.size` and PostgreSQL `max_connections` for
 the expected concurrency.
@@ -2850,5 +2851,6 @@ Notes
 - `jobs` controls the Arbiter dispatcher, worker, retry, shutdown, and reaper settings. All fields default to the values shown above.
 - `jobs.pollInterval` controls how often the background worker wakes up to check for due jobs.
 - `jobs.workerThreads` controls the number of worker threads in each job queue. The default is `1`; increasing it allows jobs in that queue to run in parallel when their group keys permit it.
-- Both job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
+- All job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
 - The job runner is poll-only and does not require an additional PostgreSQL listener connection.
+- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`, every 5 minutes). Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour), and a failing run is retried by Arbiter. They replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).

@@ -81,6 +81,7 @@ runAllMigrations pool logger = do
         Log.info logger $ Log.msg (Log.val "Migrations completed successfully")
 
   either (throwIO . PostgresMigrationUsageError) pure =<< use pool session
+  unschedulePgCronJobs pool logger
   where
     -- We must use `try` instead of blocking on the lock because running `CREATE
     -- INDEX CONCURRENTLY` requires all transactions to be complete and blocking
@@ -109,6 +110,53 @@ runAllMigrations pool logger = do
       Session.statement lockId unlockNonTransactionMigration
 
       pure migRes
+
+-- | pg_cron jobs that earlier releases scheduled in SQL migrations and that
+-- background-worker now runs. @expire-user-cookies@ was scheduled by
+-- @20261110121000-user-cookies-ttl-cleanup.sql@, whose indexes stay in use.
+-- They are unscheduled from Haskell, not a PL/pgSQL block (see AGENTS.md).
+obsoletePgCronJobs :: [Text]
+obsoletePgCronJobs = ["expire-user-cookies"]
+
+-- | Remove the jobs of 'obsoletePgCronJobs' scheduled by the migrating role in
+-- this database; jobs of other roles or of other databases sharing the pg_cron
+-- cluster are left alone. Runs on every boot after the migrations and is a
+-- no-op once the jobs are gone. A leftover job only duplicates the work of its
+-- background-worker counterpart, so a failure is logged and never fails the
+-- boot.
+unschedulePgCronJobs :: Pool -> Logger -> IO ()
+unschedulePgCronJobs pool logger =
+  either warn pure =<< use pool session
+  where
+    session = do
+      pgCronInstalled <- Session.statement () pgCronInstalledStatement
+      when pgCronInstalled $ forM_ obsoletePgCronJobs $ \job -> do
+        removed <- Session.statement job unschedulePgCronJobStatement
+        when (removed > 0) $
+          Log.info logger $
+            Log.msg (Log.val "Unscheduled obsolete pg_cron job")
+              . Log.field "job" job
+              . Log.field "removed" removed
+    warn :: UsageError -> IO ()
+    warn err =
+      Log.warn logger $
+        Log.msg (Log.val "could not unschedule obsolete pg_cron jobs")
+          . Log.field "error" (show err)
+
+    pgCronInstalledStatement :: Hasql.Statement () Bool
+    pgCronInstalledStatement =
+      [singletonStatement|SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') :: bool|]
+
+    -- @cron.unschedule@ rather than a delete on @cron.job@: pg_cron only grants
+    -- the application role SELECT on that table. Selects nothing (and removes
+    -- nothing) when the job is already gone; the number of rows is the number
+    -- of jobs removed. A SELECT yields rows, not an affected-row count, so the
+    -- rows are decoded and counted ('rowsAffectedStatement' would fail).
+    unschedulePgCronJobStatement :: Hasql.Statement Text Int
+    unschedulePgCronJobStatement =
+      length
+        <$> [vectorStatement|SELECT cron.unschedule(jobid) :: bool FROM cron.job
+                               WHERE jobname = ($1 :: text) AND username = current_user AND database = current_database()|]
 
 migrationName :: MigrationCommand -> (Log.Msg -> Log.Msg)
 migrationName = \case

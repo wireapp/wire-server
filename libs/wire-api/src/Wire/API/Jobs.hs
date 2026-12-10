@@ -50,6 +50,14 @@ type ConversationsQueueName = "conversations"
 conversationsQueueName :: Text
 conversationsQueueName = Text.pack $ symbolVal (Proxy @ConversationsQueueName)
 
+-- | The queue/table for periodic jobs deleting expired rows from PostgreSQL
+-- tables that used to rely on Cassandra TTLs. Its payload is @()@: the queue
+-- has a single job today and its cron schedule carries all context.
+type ExpirationsQueueName = "expirations"
+
+expirationsQueueName :: Text
+expirationsQueueName = Text.pack $ symbolVal (Proxy @ExpirationsQueueName)
+
 -- | Empty payload because the schedule itself carries all execution context.
 data MeetingsCleanupJob = MeetingsCleanupJob
   deriving stock (Eq, Generic, Show)
@@ -250,5 +258,6 @@ instance Arbitrary ConversationsJobPayload where
 -- | Registry for the jobs we expose via Arbiter.
 type JobRegistry =
   '[ Queue MeetingsQueueName MeetingsJobPayload,
-     Queue ConversationsQueueName ConversationsJobPayload
+     Queue ConversationsQueueName ConversationsJobPayload,
+     Queue ExpirationsQueueName ()
    ]

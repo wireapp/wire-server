@@ -17,6 +17,7 @@
 
 module Wire.SessionStore.Postgres
   ( interpretSessionStoreToPostgres,
+    deleteExpiredCookies,
   )
 where
 
@@ -27,8 +28,9 @@ where
 -- rows of the affected user that are invisible to every read path, which is
 -- bounded per user by the @(user_id, expires_at)@ index and keeps rotation
 -- from accumulating dead rows unboundedly.  Rows of users that stop writing
--- are removed by the hourly @expire-user-cookies@ pg_cron job (see the
--- @user-cookies-ttl-cleanup@ migration).
+-- are removed by the @expire-user-cookies@ background-worker job, which runs
+-- every five minutes and deletes one fixed batch per run (see
+-- 'deleteExpiredCookies').
 
 import Data.Id
 import Data.Time.Clock
@@ -165,3 +167,24 @@ deleteAllCookiesImpl u =
     deleteAllStatement =
       [resultlessStatement|DELETE FROM user_cookies
                            WHERE user_id = ($1 :: uuid)|]
+
+-- | Deletes at most @batchSize@ rows that are invisible to every read path
+-- (@expires_at@ or @invalid_after@ in the past) and returns how many were
+-- deleted. The @expire-user-cookies@ background-worker job calls this once per
+-- run with a fixed batch size. The predicate can be served by
+-- @user_cookies_expires_at_idx@ and @user_cookies_invalid_after_idx@; rows
+-- locked by a concurrent writer are skipped and picked up by a later run.
+deleteExpiredCookies :: (PGConstraints r) => Word32 -> Sem r Int64
+deleteExpiredCookies batchSize = runStatement (fromIntegral batchSize) deleteExpiredStatement
+  where
+    deleteExpiredStatement :: Hasql.Statement Int32 Int64
+    deleteExpiredStatement =
+      [rowsAffectedStatement|
+      DELETE FROM user_cookies
+      WHERE (user_id, id) IN (
+        SELECT user_id, id FROM user_cookies
+        WHERE expires_at < now() OR invalid_after < now()
+        LIMIT ($1 :: int4)
+        FOR UPDATE SKIP LOCKED
+      )
+    |]
