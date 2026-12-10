@@ -148,14 +148,15 @@ unschedulePgCronJobs pool logger =
       [singletonStatement|SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') :: bool|]
 
     -- @cron.unschedule@ rather than a delete on @cron.job@: pg_cron only grants
-    -- the application role SELECT on that table. The subquery exists because
-    -- the function's result column needs no codec. Selects nothing (and
-    -- removes nothing) when the job is already gone; the number of rows is
-    -- the number of jobs removed.
-    unschedulePgCronJobStatement :: Hasql.Statement Text Int64
+    -- the application role SELECT on that table. Selects nothing (and removes
+    -- nothing) when the job is already gone; the number of rows is the number
+    -- of jobs removed. A SELECT yields rows, not an affected-row count, so the
+    -- rows are decoded and counted ('rowsAffectedStatement' would fail).
+    unschedulePgCronJobStatement :: Hasql.Statement Text Int
     unschedulePgCronJobStatement =
-      [rowsAffectedStatement|SELECT (1 :: integer) FROM (SELECT cron.unschedule(jobid) FROM cron.job
-                                                           WHERE jobname = ($1 :: text) AND username = current_user AND database = current_database()) AS t|]
+      length
+        <$> [vectorStatement|SELECT cron.unschedule(jobid) :: bool FROM cron.job
+                               WHERE jobname = ($1 :: text) AND username = current_user AND database = current_database()|]
 
 migrationName :: MigrationCommand -> (Log.Msg -> Log.Msg)
 migrationName = \case

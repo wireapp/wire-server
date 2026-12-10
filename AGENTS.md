@@ -111,11 +111,11 @@ Do not run integration tests (e.g. `make ci` or Cabal testsuite names ending in
 Prefer record dot syntax over lenses, but not at all cost (i.e. only for the
 simple cases).
 
-Avoid PL/pgSQL functions (`DO` blocks, `CREATE FUNCTION`) in migrations unless
-they are very simple (at most 10 lines) and cannot be well expressed in Haskell
-with hasql. Order-independent steps that need conditionals or error handling
-belong at the end of `runAllMigrations` instead: they run on every boot and must
-be idempotent. Swallowing a failure there is only fine when the leftover state
+Avoid PL/pgSQL functions (`DO` blocks, `CREATE FUNCTION`) in handwritten SQL
+unless they are very simple (at most 10 lines) and cannot be well expressed in
+Haskell with hasql, or are introduced by a third-party library. Order-independent
+steps that need conditionals or error handling belong at the end of
+`runAllMigrations` instead: they run on every boot and must be idempotent. Swallowing a failure there is only fine when the leftover state
 is harmless (`unschedulePgCronJobs` is the pattern).
 
 Build commands (e.g. `make c`, `cabal build` or `cabal test`) should always end
