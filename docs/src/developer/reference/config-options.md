@@ -171,17 +171,37 @@ searchable by users from *other* teams. The default setting is
 other teams. If it is set to `searchable-by-all-teams` then users of this team
 may be included in the results of search queries by other users.
 
-Note: The configuration of this flag does *not* affect search results when the
-search query matches the handle exactly. If the handle is provdided then any user on the instance can find users.
+When the feature is `enabled`, an optional `config.visibility` refines the
+effective visibility:
+
+- `handle-and-name` (default): equivalent to `searchable-by-all-teams`; users
+  of this team may be found by users of other teams by full name search and by
+  exact handle.
+- `handle-only`: equivalent to `searchable-by-own-team`; users of this team are
+  not found by full-text search from other teams, but their handles still
+  resolve.
+- `none`: like `handle-only` for the search index, and additionally the handles
+  of the team’s users do not resolve across teams (`GET /users/by-handle`,
+  `POST /list-users`, the exact-handle branch of `GET /search/contacts`);
+  existence checks report blocked handles as free. Intra-team resolution is
+  never blocked.
+
+Note: With the default configuration (`disabled`, or `enabled` with a
+visibility other than `none`) the flag does *not* affect search results when
+the search query matches the handle exactly. If the handle is provided then
+any user on the instance can find users.
 
 This team feature flag can only by toggled by site-administrators with direct access to the galley instance:
 
 ```default
-PUT /i/teams/{tid}/features/search-visibility-inbound
-with JSON body {"status": "enabled"} or body {"status": disabled}
+PUT /i/teams/{tid}/features/searchVisibilityInbound
+with JSON body {"status": "enabled"} or body {"status": "disabled"}
+optionally with "config": {"visibility": "none" | "handle-only" | "handle-and-name"}
 ```
 
-where `enabled` is equivalent to `searchable-by-all-teams` and disabled is equivalent to `searchable-by-own-team`.
+where `enabled` with `handle-and-name` (the default) is equivalent to
+`searchable-by-all-teams` and `disabled` is equivalent to
+`searchable-by-own-team`.
 
 The default setting that applies to all teams on the instance can be defined at configuration.
 
@@ -189,6 +209,8 @@ The default setting that applies to all teams on the instance can be defined at 
 searchVisibilityInbound:
   defaults:
     status: enabled # OR disabled
+    # config:            # optional
+    #   visibility: handle-and-name # OR handle-only, none
 ```
 
 Individual teams can overwrite the default setting.

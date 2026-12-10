@@ -172,6 +172,7 @@ import Wire.FederationAPIAccess
 import Wire.FederationConfigStore (FederationConfigStore)
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess qualified as GalleyAPIAccess
+import Wire.HandleVisibility (crossTeamHandleBlocked, teamBlocksHandles)
 import Wire.HashPassword (HashPassword)
 import Wire.IndexedUserStore (IndexedUserStore)
 import Wire.InvitationStore
@@ -1052,7 +1053,7 @@ getUserUnqualifiedH self uid = do
 
 -- FUTUREWORK: Make servant understand that at least one of these is required
 listUsersByUnqualifiedIdsOrHandles ::
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Maybe (CommaSeparatedList UserId) ->
   Maybe (Range 1 4 (CommaSeparatedList Handle)) ->
@@ -1092,7 +1093,7 @@ listUsersByIdsOrHandlesGetUsers lself hs = do
 
 listUsersByIdsOrHandlesV3 ::
   forall r v.
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Public.ListUsersQuery ->
   (Handler r) [V.Versioned v Public.UserProfile]
@@ -1103,7 +1104,22 @@ listUsersByIdsOrHandlesV3 self q = do
       byIds lself us
     Public.ListUsersByHandles hs -> do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
-      Handle.filterHandleResults lself =<< byIds lself us
+      us' <- Handle.filterHandleResults lself =<< byIds lself us
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The setting is resolved once per distinct target team
+      -- (not per handle).
+      searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
+      searcherBlocks <- lift . liftSem $ teamBlocksHandles searcherTeam
+      let targetTeams = Map.keys (Map.fromList [(t, ()) | Just t <- Public.profileTeam <$> us'])
+      teamBlocks <- Map.fromList <$> traverse (\t -> (,) t <$> lift (liftSem (teamBlocksHandles (Just t)))) targetTeams
+      pure $
+        filter
+          ( \p ->
+              let targetTeam = Public.profileTeam p
+                  ownerBlocks = maybe False (teamBlocks Map.!) targetTeam
+               in not (crossTeamHandleBlocked searcherTeam targetTeam searcherBlocks ownerBlocks)
+          )
+          us'
   case foundUsers of
     [] -> throwStd $ notFound "None of the specified ids or handles match any users"
     _ -> pure $ fmap V.Versioned foundUsers
@@ -1115,7 +1131,7 @@ listUsersByIdsOrHandlesV3 self q = do
 -- using a new return type
 listUsersByIdsOrHandles ::
   forall r v.
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Maybe Bool ->
   Public.ListUsersQuery ->
@@ -1129,7 +1145,22 @@ listUsersByIdsOrHandles self includeContactStatus q = do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
       (l, r) <- byIds lself us
       r' <- Handle.filterHandleResults lself r
-      pure (l, r')
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The setting is resolved once per distinct target team
+      -- (not per handle).
+      searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
+      searcherBlocks <- lift . liftSem $ teamBlocksHandles searcherTeam
+      let targetTeams = Map.keys (Map.fromList [(t, ()) | Just t <- Public.profileTeam <$> r'])
+      teamBlocks <- Map.fromList <$> traverse (\t -> (,) t <$> lift (liftSem (teamBlocksHandles (Just t)))) targetTeams
+      let r'' =
+            filter
+              ( \p ->
+                  let targetTeam = Public.profileTeam p
+                      ownerBlocks = maybe False (teamBlocks Map.!) targetTeam
+                   in not (crossTeamHandleBlocked searcherTeam targetTeam searcherBlocks ownerBlocks)
+              )
+              r'
+      pure (l, r'')
   foundUsers' <-
     if includeContactStatus == Just True
       then do
@@ -1233,20 +1264,24 @@ changeSupportedProtocols u conn (Public.SupportedProtocolUpdate prots) =
   where
     upd = def {supportedProtocols = Just prots}
 
--- | (zusr is ignored by this handler, ie. checking handles is allowed as long as you have
--- *any* account.)
+-- | (checking handles is allowed as long as you have *any* account; the
+-- zusr is used to enforce the searchVisibilityInbound handle blocking,
+-- not for authorization.)
 checkHandle :: (Member UserSubsystem r) => UserId -> Text -> Handler r ()
-checkHandle _uid hndl =
-  lift (liftSem $ User.checkHandle hndl) >>= \case
+checkHandle uid hndl = do
+  luid <- qualifyLocal uid
+  lift (liftSem $ User.checkHandle (Just luid) hndl) >>= \case
     API.CheckHandleFound -> pure ()
     API.CheckHandleNotFound -> throwStd (errorToWai @'E.HandleNotFound)
 
--- | (zusr is ignored by this handler, ie. checking handles is allowed as long as you have
--- *any* account.)
+-- | (checking handles is allowed as long as you have *any* account; the
+-- zusr is used to enforce the searchVisibilityInbound handle blocking,
+-- not for authorization.)
 checkHandles :: (Member UserSubsystem r) => UserId -> Public.CheckHandles -> Handler r [Handle]
-checkHandles _ (Public.CheckHandles hs num) = do
+checkHandles uid (Public.CheckHandles hs num) = do
+  luid <- qualifyLocal uid
   let handles = mapMaybe Handle.parseHandle (fromRange hs)
-  lift $ liftSem $ API.checkHandles handles (fromRange num)
+  lift $ liftSem $ API.checkHandles (Just luid) handles (fromRange num)
 
 -- | This endpoint returns UserHandleInfo instead of UserProfile for backwards
 -- compatibility, whereas the corresponding qualified endpoint (implemented by
@@ -1256,6 +1291,7 @@ getHandleInfoUnqualifiedH ::
   forall r m.
   ( Member UserSubsystem r,
     Member UserStore r,
+    Member GalleyAPIAccess r,
     HasBrigFederationAccess m r,
     Member (Error FederationError) r
   ) =>

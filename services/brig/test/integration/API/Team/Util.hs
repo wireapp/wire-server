@@ -469,7 +469,8 @@ setTeamSearchVisibilityInboundAvailable galley tid status =
     ( galley
         . paths ["i", "teams", toByteString' tid, "features", Public.featureNameBS @Public.SearchVisibilityInboundConfig]
         . contentJson
-        . body (RequestBodyLBS . encode $ Public.Feature status Public.SearchVisibilityInboundConfig)
+        . body
+          (RequestBodyLBS . encode $ Public.Feature status (def :: Public.SearchVisibilityInboundConfig))
     )
     !!! do
       const 200 === statusCode

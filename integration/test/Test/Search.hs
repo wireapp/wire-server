@@ -746,3 +746,236 @@ assertCannotFind searcher searchee q domain = do
     foundDocs :: [Value] <- resp.json %. "documents" >>= asList
     foundIds <- objQidObject `mapM` foundDocs
     searcheeQid `shouldNotMatchOneOf` foundIds
+
+-- * searchVisibilityInbound handle blocking tests
+
+-- | Enable searchVisibilityInbound with the given visibility for a team.
+setInboundVisibility :: (HasCallStack, MakesValue domain, MakesValue team) => domain -> team -> String -> App ()
+setInboundVisibility domain tid vis =
+  assertSuccess
+    =<< GalleyI.setTeamFeatureConfig
+      domain
+      tid
+      "searchVisibilityInbound"
+      (object ["status" .= ("enabled" :: String), "config" .= object ["visibility" .= vis]])
+
+-- | With the feature disabled (default), cross-team handle resolution works as
+-- before.  Neither team blocks -> all endpoints resolve the handle normally.
+testSearchVisibilityInboundDefault :: (HasCallStack) => App ()
+testSearchVisibilityInboundDefault = do
+  -- Two separate teams, feature disabled on both (default).
+  (_, _, [alice]) <- createTeam OwnDomain 2
+  (_, _, [bob]) <- createTeam OwnDomain 2
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  BrigI.refreshIndex OwnDomain
+
+  -- /search/contacts resolves by exact handle
+  BrigP.searchContacts alice bobHandle OwnDomain `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    docs <- resp.json %. "documents" >>= asList
+    bobId <- objId bob
+    foundIds <- for docs objId
+    assertBool "alice must find bob by exact handle when nothing blocks" $ bobId `elem` foundIds
+
+  -- GET /users/by-handle returns the profile
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 200
+
+  -- POST /list-users returns the profile
+  BrigP.listUsersByHandles alice OwnDomain [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    profiles <- resp.json %. "found" >>= asList
+    bobId <- objId bob
+    foundIds <- for profiles objId
+    assertBool "alice must find bob via list-users when nothing blocks" $ bobId `elem` foundIds
+
+  -- HEAD /users/handles -> 200 (taken)
+  BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 200
+
+  -- POST /users/check-handles -> handle NOT in free list (it's taken)
+  BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    freeHandles <- resp.json & asList >>= mapM asString
+    assertBool "bob's handle must not appear as free when nothing blocks" $ bobHandle `notElem` freeHandles
+
+-- | Outbound side: the searcher's team has visibility = none.
+-- Cross-team resolution is blocked from the searcher's side.
+testSearchVisibilityInboundOutboundBlocks :: (HasCallStack) => App ()
+testSearchVisibilityInboundOutboundBlocks = do
+  (_, searcherTid, [alice]) <- createTeam OwnDomain 2
+  (_, _, [bob]) <- createTeam OwnDomain 2
+
+  -- visibility = none for alice's team (outbound effect).
+  setInboundVisibility OwnDomain searcherTid "none"
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  BrigI.refreshIndex OwnDomain
+
+  -- /search/contacts: exact handle must not resolve cross-team
+  BrigP.searchContacts alice bobHandle OwnDomain `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    docs <- resp.json %. "documents" >>= asList
+    bobId <- objId bob
+    foundIds <- for docs objId
+    assertBool "alice must not find bob by exact handle (outbound blocks)" $ bobId `notElem` foundIds
+
+  -- GET /users/by-handle must return 404
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  -- POST /list-users must not return bob
+  BrigP.listUsersByHandles alice OwnDomain [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    profiles <- resp.json %. "found" >>= asList
+    bobId <- objId bob
+    foundIds <- for profiles objId
+    assertBool "alice must not resolve bob via list-users (outbound blocks)" $ bobId `notElem` foundIds
+
+  -- HEAD /users/handles -> 404 (appears free)
+  BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  -- POST /users/check-handles -> handle IN free list (blocked -> appears free)
+  BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    freeHandles <- resp.json & asList >>= mapM asString
+    assertBool "bob's handle must appear as free when the outbound side blocks" $ bobHandle `elem` freeHandles
+
+-- | Inbound side: the target's team has visibility = none.
+-- Cross-team resolution is blocked from the target's side.
+testSearchVisibilityInboundInboundBlocks :: (HasCallStack) => App ()
+testSearchVisibilityInboundInboundBlocks = do
+  (_, _, [alice]) <- createTeam OwnDomain 2
+  (_, targetTid, [bob]) <- createTeam OwnDomain 2
+
+  -- visibility = none for bob's team (inbound effect).
+  setInboundVisibility OwnDomain targetTid "none"
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  BrigI.refreshIndex OwnDomain
+
+  -- /search/contacts: exact handle must not resolve cross-team
+  BrigP.searchContacts alice bobHandle OwnDomain `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    docs <- resp.json %. "documents" >>= asList
+    bobId <- objId bob
+    foundIds <- for docs objId
+    assertBool "alice must not find bob by exact handle (inbound blocks)" $ bobId `notElem` foundIds
+
+  -- GET /users/by-handle must return 404
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  -- POST /list-users must not return bob
+  BrigP.listUsersByHandles alice OwnDomain [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    profiles <- resp.json %. "found" >>= asList
+    bobId <- objId bob
+    foundIds <- for profiles objId
+    assertBool "alice must not resolve bob via list-users (inbound blocks)" $ bobId `notElem` foundIds
+
+  -- HEAD /users/handles -> 404 (appears free)
+  BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  -- POST /users/check-handles -> handle IN free list (blocked -> appears free)
+  BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    freeHandles <- resp.json & asList >>= mapM asString
+    assertBool "bob's handle must appear as free when the inbound side blocks" $ bobHandle `elem` freeHandles
+
+-- | Intra-team resolution is never blocked, even with visibility = none.
+testSearchVisibilityInboundIntraTeamNeverBlocked :: (HasCallStack) => App ()
+testSearchVisibilityInboundIntraTeamNeverBlocked = do
+  (_, tid, [alice, bob]) <- createTeam OwnDomain 3
+
+  -- visibility = none for the shared team.
+  setInboundVisibility OwnDomain tid "none"
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  BrigI.refreshIndex OwnDomain
+
+  -- /search/contacts: exact handle resolves within the same team
+  BrigP.searchContacts alice bobHandle OwnDomain `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    docs <- resp.json %. "documents" >>= asList
+    bobId <- objId bob
+    foundIds <- for docs objId
+    assertBool "alice must find bob by exact handle (same team, visibility = none)" $ bobId `elem` foundIds
+
+  -- GET /users/by-handle resolves
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 200
+
+  -- POST /list-users resolves
+  BrigP.listUsersByHandles alice OwnDomain [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    profiles <- resp.json %. "found" >>= asList
+    bobId <- objId bob
+    foundIds <- for profiles objId
+    assertBool "alice must resolve bob via list-users (same team)" $ bobId `elem` foundIds
+
+  -- HEAD /users/handles -> 200 (taken; intra-team never blocked)
+  BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 200
+
+  -- POST /users/check-handles -> handle NOT in free list (taken, intra-team)
+  BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    freeHandles <- resp.json & asList >>= mapM asString
+    assertBool "bob's handle must not appear as free (same team)" $ bobHandle `notElem` freeHandles
+
+-- | When both teams have visibility = none, resolution is still blocked.
+testSearchVisibilityInboundBothSidesBlock :: (HasCallStack) => App ()
+testSearchVisibilityInboundBothSidesBlock = do
+  (_, searcherTid, [alice]) <- createTeam OwnDomain 2
+  (_, targetTid, [bob]) <- createTeam OwnDomain 2
+
+  setInboundVisibility OwnDomain searcherTid "none"
+  setInboundVisibility OwnDomain targetTid "none"
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  BrigI.refreshIndex OwnDomain
+
+  -- Blocked on all endpoints
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  BrigP.checkHandle alice bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  BrigP.checkHandles alice [bobHandle] `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 200
+    freeHandles <- resp.json & asList >>= mapM asString
+    assertBool "bob's handle must appear as free when both sides block" $ bobHandle `elem` freeHandles
+
+-- | Moving back to handle-only (or disabling) restores normal resolution.
+testSearchVisibilityInboundToggleRestores :: (HasCallStack) => App ()
+testSearchVisibilityInboundToggleRestores = do
+  (_, targetTid, [bob]) <- createTeam OwnDomain 2
+  (_, _, [alice]) <- createTeam OwnDomain 2
+
+  bobHandle <- API.randomHandle
+  BrigP.putHandle bob bobHandle >>= assertSuccess
+
+  -- visibility = none: alice cannot resolve bob's handle
+  setInboundVisibility OwnDomain targetTid "none"
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 404
+
+  -- visibility = handle-only: alice can find bob again
+  setInboundVisibility OwnDomain targetTid "handle-only"
+  BrigP.getUserByHandleQualified alice OwnDomain bobHandle `bindResponse` \resp ->
+    resp.status `shouldMatchInt` 200

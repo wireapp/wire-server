@@ -69,7 +69,12 @@ module Wire.API.Team.Feature
     GuestLinksConfig (..),
     ExposeInvitationURLsToTeamAdminConfig (..),
     SndFactorPasswordChallengeConfig (..),
-    SearchVisibilityInboundConfig (..),
+    SearchVisibilityInboundConfigB (..),
+    SearchVisibilityInboundConfig,
+    InboundVisibility (..),
+    effectiveInboundVisibility,
+    inboundSearchableByAllTeams,
+    inboundBlocksHandles,
     ClassifiedDomainsConfig (..),
     AppLockConfig,
     AppLockConfigB (..),
@@ -912,25 +917,99 @@ instance IsFeatureConfig SndFactorPasswordChallengeConfig where
 --------------------------------------------------------------------------------
 -- SearchVisibilityInbound feature
 
-data SearchVisibilityInboundConfig = SearchVisibilityInboundConfig
-  deriving (Eq, Show, Generic, GSOP.Generic)
-  deriving (Arbitrary) via (GenericUniform SearchVisibilityInboundConfig)
-  deriving (S.ToSchema) via Schema SearchVisibilityInboundConfig
-  deriving (RenderableSymbol) via (RenderableTypeName SearchVisibilityInboundConfig)
-  deriving (ParseDbFeature, Default) via (TrivialFeature SearchVisibilityInboundConfig)
+-- | How much of a team is visible to users of *other* teams.
+-- Only applies when 'searchVisibilityInbound' is enabled; see
+-- 'effectiveInboundVisibility'.  See docs/src/understand/searchability.md.
+data InboundVisibility
+  = -- | not findable by name, handles do not resolve cross-team
+    InboundVisibilityNone
+  | -- | not findable by name, exact handle resolves cross-team
+    InboundVisibilityHandleOnly
+  | -- | findable by name and exact handle cross-team
+    InboundVisibilityHandleAndName
+  deriving stock (Eq, Ord, Show, Bounded, Enum, Generic)
+  deriving (ToJSON, FromJSON, S.ToSchema) via Schema InboundVisibility
+  deriving (Arbitrary) via (GenericUniform InboundVisibility)
+
+instance ToSchema InboundVisibility where
+  schema =
+    enum @Text $
+      mconcat
+        [ element "none" InboundVisibilityNone,
+          element "handle-only" InboundVisibilityHandleOnly,
+          element "handle-and-name" InboundVisibilityHandleAndName
+        ]
+
+instance Default InboundVisibility where
+  def = InboundVisibilityHandleAndName
+
+data SearchVisibilityInboundConfigB t f = SearchVisibilityInboundConfig
+  { visibility :: Wear t f InboundVisibility
+  }
+  deriving (BareB, Generic)
+
+deriving instance FunctorB (SearchVisibilityInboundConfigB Covered)
+
+deriving instance ApplicativeB (SearchVisibilityInboundConfigB Covered)
+
+deriving instance TraversableB (SearchVisibilityInboundConfigB Covered)
+
+type SearchVisibilityInboundConfig = SearchVisibilityInboundConfigB Bare Identity
+
+deriving instance Eq SearchVisibilityInboundConfig
+
+deriving instance Show SearchVisibilityInboundConfig
+
+deriving via (GenericUniform SearchVisibilityInboundConfig) instance Arbitrary SearchVisibilityInboundConfig
+
+deriving via (RenderableTypeName SearchVisibilityInboundConfig) instance RenderableSymbol SearchVisibilityInboundConfig
+
+deriving via (BarbieFeature SearchVisibilityInboundConfigB) instance ParseDbFeature SearchVisibilityInboundConfig
+
+deriving via (BarbieFeature SearchVisibilityInboundConfigB) instance ToSchema SearchVisibilityInboundConfig
+
+deriving via (Schema SearchVisibilityInboundConfig) instance S.ToSchema SearchVisibilityInboundConfig
+
+instance Default SearchVisibilityInboundConfig where
+  def = SearchVisibilityInboundConfig def
 
 instance Default (LockableFeature SearchVisibilityInboundConfig) where
   def = defUnlockedFeature {status = FeatureStatusDisabled}
 
+-- 'config' is optional: old rows and responses (without "config"), and
+-- clients that only send 'status', keep working.  Also covers rolling
+-- deploys: new brig reading from old galley (which does not return
+-- "config").
 instance ToObjectSchema SearchVisibilityInboundConfig where
-  objectSchema = pure SearchVisibilityInboundConfig
+  objectSchema = fromMaybe def <$> optField "config" schema
 
 instance IsFeatureConfig SearchVisibilityInboundConfig where
   type FeatureSymbol SearchVisibilityInboundConfig = "searchVisibilityInbound"
   featureSingleton = FeatureSingletonSearchVisibilityInboundConfig
 
-instance ToSchema SearchVisibilityInboundConfig where
-  schema = object objectSchema
+instance (Typeable f, OptWithDefault f) => ToSchema (SearchVisibilityInboundConfigB Covered f) where
+  schema =
+    object $
+      SearchVisibilityInboundConfig
+        <$> (.visibility) .= fromOpt (optField "visibility" schema)
+
+-- | The single source of truth for 'searchVisibilityInbound'.
+--
+-- * disabled -> 'InboundVisibilityHandleOnly' (historic behaviour of \"disabled\")
+-- * enabled  -> @config.visibility@ (default 'InboundVisibilityHandleAndName',
+--   historic behaviour of \"enabled\")
+effectiveInboundVisibility :: LockableFeature SearchVisibilityInboundConfig -> InboundVisibility
+effectiveInboundVisibility feat = case feat.status of
+  FeatureStatusDisabled -> InboundVisibilityHandleOnly
+  FeatureStatusEnabled -> feat.config.visibility
+
+-- | Elasticsearch: may users of other teams find this team by name?
+inboundSearchableByAllTeams :: LockableFeature SearchVisibilityInboundConfig -> Bool
+inboundSearchableByAllTeams = (== InboundVisibilityHandleAndName) . effectiveInboundVisibility
+
+-- | Runtime check: does this team block cross-team handle resolution?
+inboundBlocksHandles :: LockableFeature SearchVisibilityInboundConfig -> Bool
+inboundBlocksHandles = (== InboundVisibilityNone) . effectiveInboundVisibility
 
 ----------------------------------------------------------------------
 -- ClassifiedDomains feature
