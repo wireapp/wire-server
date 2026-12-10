@@ -111,6 +111,9 @@ testSearchVisibilityInboundLockUpdatesSearchIndex = do
   (owner, tid, [mem]) <- createTeam OwnDomain 2
   (searcher, _, _) <- createTeam OwnDomain 1
   memberId <- mem %. "id" & asString
+  -- The index update in brig is an update-by-query: it only sees documents
+  -- that are already refreshed, so the new team members must be visible first.
+  BrigI.refreshIndex OwnDomain
   let assertFound expected = do
         BrigI.refreshIndex OwnDomain
         BrigP.searchContacts searcher (mem %. "name") OwnDomain `bindResponse` \resp -> do
