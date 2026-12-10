@@ -26,7 +26,6 @@ module Galley.API.Teams.Features
     updateLockStatus,
     GetFeatureConfig (..),
     SetFeatureConfig (..),
-    guardLockStatus,
     guardMlsE2EIdConfig,
   )
 where
@@ -69,7 +68,7 @@ import Wire.ConversationSubsystem
 import Wire.ExternalAccess (ExternalAccess)
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getDbFeatureRawInternal, getFeatureForTeam)
 import Wire.FeaturesConfigSubsystem.Types
-import Wire.FeaturesConfigSubsystem.Utils (resolveServerFeature)
+import Wire.FeaturesConfigSubsystem.Utils (guardLockStatus, resolveServerFeature)
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.FederationSubsystem (FederationSubsystem)
 import Wire.FireAndForget
@@ -244,15 +243,6 @@ pushFeatureEvent tid event = do
       let recipients = membersToRecipients Nothing (memList ^. teamMembers)
       pushNotifications
         [def {json = toJSONObject event, recipients, isCellsEvent = isCellsFeatureConfigEvent @cfg}]
-
-guardLockStatus ::
-  forall r.
-  (Member (Error TeamFeatureError) r) =>
-  LockStatus ->
-  Sem r ()
-guardLockStatus = \case
-  LockStatusUnlocked -> pure ()
-  LockStatusLocked -> throw FeatureLocked
 
 setFeatureForTeam ::
   forall cfg r.

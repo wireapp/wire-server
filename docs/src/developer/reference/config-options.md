@@ -170,6 +170,9 @@ settings:
     #     lockStatus: unlocked # optional, "unlocked" (default) or "locked"
 ```
 
+The `wire-server` Helm chart only renders the `teamSearchVisibility` key. With Helm, put the object format under
+`teamSearchVisibility` (in `galley.config.settings.featureFlags`).
+
 ### TeamFeature searchVisibilityInbound
 
 The team feature flag `searchVisibilityInbound` affects if the team’s users are

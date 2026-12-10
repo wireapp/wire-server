@@ -15,8 +15,10 @@ settings:
 ```
 
 The default remains `unlocked`, existing configurations are not affected.
+Exception: a `lockStatus` that is already present in the `searchVisibilityInbound`
+defaults was ignored so far and now takes effect.
 
-Teams without their own lock status inherit the lock from these defaults. 
+Teams without their own lock status inherit the lock from these defaults.
 Teams that already have their own lock status
 keep it; lock them with the internal `PATCH /i/teams/{tid}/features/{feature}`
 endpoint.

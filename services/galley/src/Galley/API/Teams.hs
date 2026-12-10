@@ -76,7 +76,6 @@ import Data.Range as Range
 import Data.Set qualified as Set
 import Data.Time.Clock (UTCTime)
 import Galley.API.LegalHold.Team
-import Galley.API.Teams.Features (guardLockStatus)
 import Galley.API.Teams.Notifications qualified as APITeamQueue
 import Galley.App
 import Galley.Types.Error as Galley
@@ -122,6 +121,7 @@ import Wire.ConversationStore qualified as E
 import Wire.ConversationSubsystem
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError)
 import Wire.FeaturesConfigSubsystem
+import Wire.FeaturesConfigSubsystem.Utils (guardLockStatus)
 import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.ListItems
 import Wire.ListItems qualified as E

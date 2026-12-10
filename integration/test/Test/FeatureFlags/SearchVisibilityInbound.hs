@@ -65,6 +65,8 @@ testSearchVisibilityInboundDefaultsLockInherited = do
           resp.json %. "label" `shouldMatch` "feature-locked"
       Internal.patchTeamFeature domain tid "searchVisibilityInbound" (object ["status" .= "disabled"])
         `bindResponse` \resp -> resp.status `shouldMatchInt` 200
+      -- the status is stored, but the lock keeps the team on the default
+      checkFeature "searchVisibilityInbound" owner tid enabledLocked
 
 -- | The historic inbound defaults format without a @lockStatus@: teams
 -- without their own setting inherit enabled+unlocked, and team admins keep

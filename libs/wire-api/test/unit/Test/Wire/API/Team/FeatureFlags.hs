@@ -86,7 +86,7 @@ featureDefaultsTests =
         assertParseError ["searchVisibilityInbound" .= defaultsObject "bogus" Nothing]
         assertParseError ["searchVisibilityInbound" .= String "enabled-by-default"],
       testCase "searchVisibilityInbound: defaults round-trip through JSON" $
-        assertRoundTripInbound (SearchVisibilityInboundDefaults def)
+        assertRoundTrip (SearchVisibilityInboundDefaults def)
     ]
 
 enabledUnlocked :: LockableFeature SearchVisibilityAvailableConfig
@@ -137,12 +137,7 @@ assertParseError extra = case parseFeatureFlags' extra of
   Left _ -> pure ()
   Right v -> assertFailure $ "expected parse error, got: " <> show v
 
-assertRoundTrip :: FeatureDefaults SearchVisibilityAvailableConfig -> Assertion
+assertRoundTrip :: (Eq a, Show a, ToJSON a, FromJSON a) => a -> Assertion
 assertRoundTrip expected = case fromJSON (toJSON expected) of
-  Error err -> assertFailure err
-  Success actual -> assertEqual "roundtrip" expected actual
-
-assertRoundTripInbound :: FeatureDefaults SearchVisibilityInboundConfig -> Assertion
-assertRoundTripInbound expected = case fromJSON (toJSON expected) of
   Error err -> assertFailure err
   Success actual -> assertEqual "roundtrip" expected actual
