@@ -200,7 +200,7 @@ sitemap' =
     :<|> Named @"get-route-meetings-config" (mkFeatureGetRoute @MeetingsConfig)
     :<|> Named @"put-route-meetings-config" (mkFeatureStatusPutRoute @MeetingsConfig)
     :<|> Named @"get-route-meetings-premium-config" (mkFeatureGetRoute @MeetingsPremiumConfig)
-    :<|> Named @"put-route-meetings-premium-config" (mkFeatureStatusPutRoute @MeetingsPremiumConfig)
+    :<|> Named @"put-route-meetings-premium-config" (mkFeaturePutRoute @MeetingsPremiumConfig)
     :<|> Named @"get-route-background-effects-config" (mkFeatureGetRoute @BackgroundEffectsConfig)
     :<|> Named @"put-route-background-effects-config" (mkFeatureStatusPutRoute @BackgroundEffectsConfig)
     :<|> Named @"get-route-totp-config" (mkFeatureGetRoute @TotpConfig)

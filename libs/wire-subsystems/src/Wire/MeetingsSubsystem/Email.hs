@@ -60,7 +60,7 @@ import Wire.API.Error.Galley (MeetingError (..))
 import Wire.API.Locale (Locale)
 import Wire.API.Meeting qualified as API
 import Wire.API.Routes.Internal.Brig (MeetingEmailKind (..), SendMeetingEmails (..))
-import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), MeetingsConfig)
+import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), MeetingsConfig, MeetingsPremiumConfig, emailsSending)
 import Wire.API.User (EmailAddress, User (..), UserType (..), fromName, userEmail)
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.BrigAPIAccess qualified as BrigAPIAccess
@@ -68,8 +68,6 @@ import Wire.CodeStore
 import Wire.CodeStore qualified as CodeStore
 import Wire.CodeStore.Code (Code (..))
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getFeatureForTeam)
-import Wire.Licensing.Effect (Licensing, getLicense)
-import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingsStore qualified as Store
 import Wire.ParseException (ParseException)
 import Wire.RpcException
@@ -102,9 +100,14 @@ teamMeetingsEnabled = \case
     meetingFeature <- getFeatureForTeam @_ @MeetingsConfig teamId
     pure $ meetingFeature.status == FeatureStatusEnabled
 
--- | Whether the deployment's license covers meeting emails (WPB-25932).
-meetingEmailsLicensed :: (Member Licensing r) => Sem r Bool
-meetingEmailsLicensed = (.meetings.emailsSending) <$> getLicense
+-- | Whether the owning team has @meetingsPremium.emails_sending@ enabled.
+-- No team (personal user) means disabled.
+teamEmailsSendingEnabled :: (Member FeaturesConfigSubsystem r) => Maybe TeamId -> Sem r Bool
+teamEmailsSendingEnabled = \case
+  Nothing -> pure False
+  Just teamId -> do
+    feature <- getFeatureForTeam @_ @MeetingsPremiumConfig teamId
+    pure $ feature.status == FeatureStatusEnabled && emailsSending feature.config
 
 -- | Run a brig lookup best-effort: typed errors and IO exceptions (brig
 -- non-2xx, transport failures) are warn-logged (with the given description)
@@ -253,11 +256,13 @@ prepareMeetingEmails ::
   ( Member CodeStore r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
-    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
     Member TinyLog r
   ) =>
   -- | Whether @settings.meetings.emailsEnabled@ is set.
   Bool ->
+  -- | Owning team of the meeting's conversation ('Nothing' for personal users).
+  Maybe TeamId ->
   Domain ->
   Store.StoredMeeting ->
   -- | Invited addresses (external recipients).
@@ -268,7 +273,7 @@ prepareMeetingEmails ::
   -- | Host/locale/rendered meeting plus the deduplicated recipient list
   -- (invited addresses first, then member addresses).
   Sem r (Maybe ((Text, EmailAddress, Locale, API.Meeting), [EmailAddress]))
-prepareMeetingEmails emailsEnabled domain sm invited memberIds
+prepareMeetingEmails emailsEnabled ownerTeamId domain sm invited memberIds
   | not emailsEnabled = pure Nothing
   -- RFC 2026-10-15 (Google Calendar-managed meetings), Goal: externally-managed
   -- meetings are not sending emails through Wire.
@@ -280,7 +285,7 @@ prepareMeetingEmails emailsEnabled domain sm invited memberIds
   -- License gate: unlicensed deployments send no meeting emails even when
   -- settings.meetings.emailsEnabled is set (WPB-25932).
   | otherwise =
-      meetingEmailsLicensed >>= \case
+      teamEmailsSendingEnabled ownerTeamId >>= \case
         False -> pure Nothing
         True -> do
           memberAddrs <- fromMaybe [] <$> memberEmailAddresses sm candidates
@@ -408,11 +413,13 @@ sendMeetingEmailsFor ::
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
-    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
     Member TinyLog r
   ) =>
   -- | Whether @settings.meetings.emailsEnabled@ is set.
   Bool ->
+  -- | Owning team of the meeting's conversation ('Nothing' for personal users).
+  Maybe TeamId ->
   Domain ->
   Store.StoredMeeting ->
   -- | Invited addresses (external recipients).
@@ -424,8 +431,8 @@ sendMeetingEmailsFor ::
   -- | Which email to send (invitation / update with summary / cancellation).
   MeetingEmailDispatch ->
   Sem r ()
-sendMeetingEmailsFor emailsEnabled domain sm invited memberIds callerLocale dispatch =
-  prepareMeetingEmails emailsEnabled domain sm invited memberIds
+sendMeetingEmailsFor emailsEnabled ownerTeamId domain sm invited memberIds callerLocale dispatch =
+  prepareMeetingEmails emailsEnabled ownerTeamId domain sm invited memberIds
     >>= mapM_ \((hn, he, creatorLoc, mtg), recipients) ->
       dispatchMeetingEmails (hn, he, fromMaybe creatorLoc callerLocale, mtg) recipients Nothing dispatch
 
@@ -435,11 +442,13 @@ sendInviteListChanges ::
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
-    Member Licensing r,
+    Member FeaturesConfigSubsystem r,
     Member TinyLog r
   ) =>
   -- | Whether @settings.meetings.emailsEnabled@ is set.
   Bool ->
+  -- | Owning team of the meeting's conversation ('Nothing' for personal users).
+  Maybe TeamId ->
   Domain ->
   Store.StoredMeeting ->
   -- | Explicitly invited addresses after the edit.
@@ -447,7 +456,7 @@ sendInviteListChanges ::
   [UserId] ->
   Maybe Locale ->
   Sem r ()
-sendInviteListChanges emailsEnabled domain sm after memberIds locale =
+sendInviteListChanges emailsEnabled ownerTeamId domain sm after memberIds locale =
   when (emailsEnabled && beforeKeys /= afterKeys) $ do
     members <- memberEmailAddresses sm memberIds
     for_ members $ \memberAddrs -> do
@@ -455,8 +464,8 @@ sendInviteListChanges emailsEnabled domain sm after memberIds locale =
           changed addresses excluded = List.nubOrdOn key [a | a <- addresses, Set.notMember (key a) excluded]
           added = changed after (Set.union beforeKeys memberKeys)
           removed = changed sm.invitedEmails (Set.union afterKeys memberKeys)
-      unless (null added) $ sendMeetingEmailsFor emailsEnabled domain sm added [] locale DispatchInvitation
-      unless (null removed) $ sendMeetingEmailsFor emailsEnabled domain sm removed [] Nothing DispatchCancel
+      unless (null added) $ sendMeetingEmailsFor emailsEnabled ownerTeamId domain sm added [] locale DispatchInvitation
+      unless (null removed) $ sendMeetingEmailsFor emailsEnabled ownerTeamId domain sm removed [] Nothing DispatchCancel
   where
     key = emailKeyUniq . mkEmailKey
     keys = Set.fromList . map key
@@ -504,9 +513,8 @@ sendMeetingMembersAddedEmailAsync ::
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
-    Member Licensing r,
-    Member TinyLog r,
     Member FeaturesConfigSubsystem r,
+    Member TinyLog r,
     Member Now r
   ) =>
   -- | Domain of the conversation (and of its meetings).
@@ -521,7 +529,7 @@ sendMeetingMembersAddedEmailAsync ::
 sendMeetingMembersAddedEmailAsync domain qConvId mTeamId addedUsers adder =
   forAliveMeetingsAsync MeetingEmailInvitation qConvId mTeamId $ \meeting ->
     -- Meeting emails are enabled: the caller gated on it.
-    prepareMeetingEmails True domain meeting [] addedUsers
+    prepareMeetingEmails True mTeamId domain meeting [] addedUsers
       >>= mapM_ \(ctx, recipients) -> do
         -- The creator's name is already the fallback, so no lookup is
         -- needed when the creator added the users.
@@ -541,9 +549,8 @@ sendMeetingMembersRemovedEmailAsync ::
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
-    Member Licensing r,
-    Member TinyLog r,
     Member FeaturesConfigSubsystem r,
+    Member TinyLog r,
     Member Now r
   ) =>
   -- | Domain of the conversation (and of its meetings).
@@ -563,7 +570,7 @@ sendMeetingMembersRemovedEmailAsync domain qConvId mTeamId removedUsers remover 
       -- Meeting emails are enabled: the caller gated on it. The removed
       -- users' addresses are passed as explicit recipients (not as member
       -- ids) so that the still-invited ones can be dropped first.
-      prepareMeetingEmails True domain meeting (addrs `emailsMinus` meeting.invitedEmails) []
+      prepareMeetingEmails True mTeamId domain meeting (addrs `emailsMinus` meeting.invitedEmails) []
         >>= mapM_ \(ctx, recipients) -> sendMeetingEmailsPayload ctx recipients Nothing DispatchCancel
 
 -- | Convert a 'Store.StoredMeeting' to an 'API.Meeting'; performs exactly

@@ -211,13 +211,13 @@ type GalleyEffects =
   '[ MeetingsSubsystem,
      ConversationSubsystem,
      MeetingNotifier,
-     Licensing,
      JobSubsystem,
      Input RequestId,
      FederationSubsystem,
      TeamCollaboratorsSubsystem,
      Input AllTeamFeatures,
      FeaturesConfigSubsystem,
+     Licensing,
      TeamSubsystem,
      SparAPIAccess,
      NotificationSubsystem,
@@ -630,15 +630,15 @@ evalGalley e =
         . runNotificationSubsystemGundeck (notificationSubsystemConfig e)
         . interpretSparAPIAccessToRpc (e ^. options . spar)
         . interpretTeamSubsystem teamSubsystemConfig
+        . licenseInterpreter
         . runFeaturesConfigSubsystem
         . runInputSem getAllTeamFeaturesForServer
         . interpretTeamCollaboratorsSubsystem
         . runFederationSubsystem conversationSubsystemConfig.federationProtocols
         . runInputConst (e ^. reqId)
         . interpretJobSubsystem defaultJobSubsystemConfig
-        . licenseInterpreter
-        -- Licensing sits outside the meeting notifier: member-add sends
-        -- invitation emails, which are license-gated (WPB-30563).
+        -- Licensing sits below FeaturesConfigSubsystem, which reads it (meetingsPremium
+        -- clamping); the meeting notifier no longer needs it directly.
         . interpretMeetingNotifier (Meeting.emailsEnabled meetingCfg)
         . interpretConversationSubsystem
         . Meeting.interpretMeetingsSubsystem meetingCfg

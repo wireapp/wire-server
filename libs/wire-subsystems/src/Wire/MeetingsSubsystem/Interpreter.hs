@@ -55,6 +55,7 @@ import Wire.API.Locale (Locale)
 import Wire.API.Meeting qualified as API
 import Wire.API.Password (Password)
 import Wire.API.Routes.MultiTablePaging qualified as MultiTablePaging
+import Wire.API.Team.Feature (FeatureStatus (..), LockableFeature (..), MeetingsPremiumConfig, calendarsIntegration, invitationLinks)
 import Wire.API.User (BaseProtocolTag (BaseProtocolMLSTag), EmailAddress)
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.CodeStore (CodeStore)
@@ -62,10 +63,8 @@ import Wire.CodeStore qualified as CodeStore
 import Wire.CodeStore.Code (Code (..), CodeReferent (..))
 import Wire.ConversationSubsystem (ConversationSubsystem)
 import Wire.ConversationSubsystem qualified as ConversationSubsystem
-import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
+import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem, getFeatureForTeam)
 import Wire.HashPassword (HashPassword, hashPassword8, verifyPassword)
-import Wire.Licensing.Effect (Licensing, getLicense)
-import Wire.Licensing.License (License (..), Meetings (..))
 import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent)
 import Wire.MeetingsStore qualified as Store
 import Wire.MeetingsSubsystem
@@ -128,6 +127,19 @@ ownerMeetingsEnabled meeting =
     -- Same fail-closed rule as 'keepOwnerEnabled' for a missing conversation.
     Nothing -> pure False
     Just conv -> not . null <$> keepOwnerEnabled [conv] [meeting]
+
+-- | Whether the given @meetingsPremium@ capability is enabled for a team.
+-- Personal users and teamless meetings ('Nothing') are always denied.
+teamMeetingsPremiumEnabled ::
+  (Member FeaturesConfigSubsystem r) =>
+  (MeetingsPremiumConfig -> Bool) ->
+  Maybe TeamId ->
+  Sem r Bool
+teamMeetingsPremiumEnabled cap = \case
+  Nothing -> pure False
+  Just teamId -> do
+    feat <- getFeatureForTeam @_ @MeetingsPremiumConfig teamId
+    pure (feat.status == FeatureStatusEnabled && cap feat.config)
 
 -- | Keep the meetings whose owning team has the @meetings@ feature enabled,
 -- given their (already fetched) conversations. A meeting without a team is
@@ -196,7 +208,6 @@ interpretMeetingsSubsystem ::
     Member Random.Random r,
     Member HashPassword r,
     Member RateLimit r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -292,24 +303,26 @@ ensureCalendarCaller mConn caller = do
   unless (caller == IsCalendarIntegration) $ throw InvalidCalendarFields
 
 -- | Creation-time validation of the externally_managed_by / caller /
--- calendar-field pairing plus the calendar-integration licensing gate.
+-- calendar-field pairing plus the calendar-integration feature gate.
 -- Externally-managed creates need the calendar integration as caller
--- ('calendarCaller'), both calendar fields and a
--- license covering @calendarsIntegration@; wire-managed creates must not carry
+-- ('calendarCaller'), both calendar fields and @meetingsPremium@ with
+-- @calendars_integration@ enabled for the creator's team; wire-managed creates must not carry
 -- any of them. @externally_managed_by@ is free text: any non-null value means
 -- externally-managed (RFC 2026-10-15 types it text; @google_calendar@ /
 -- @outlook@ are client conventions), so it is deliberately NOT
 -- value-validated.
 validateCalendarCreation ::
-  ( Member Licensing r,
+  ( Member FeaturesConfigSubsystem r,
     Member (Error MeetingError) r
   ) =>
+  -- | The creator's team ('Nothing' for personal users).
+  Maybe TeamId ->
   -- | The caller's connection ('Nothing' for OAuth bearer callers).
   Maybe ConnId ->
   CalendarCaller ->
   API.NewMeeting ->
   Sem r ()
-validateCalendarCreation mConn caller nm = case nm.externallyManagedBy of
+validateCalendarCreation maybeTeamId mConn caller nm = case nm.externallyManagedBy of
   Nothing ->
     when (caller == IsCalendarIntegration || isJust nm.externallyCalendarEventId || isJust nm.externallyCalendarId) $
       throw InvalidCalendarFields
@@ -317,8 +330,8 @@ validateCalendarCreation mConn caller nm = case nm.externallyManagedBy of
     ensureCalendarCaller mConn caller
     when (isNothing nm.externallyCalendarEventId || isNothing nm.externallyCalendarId) $
       throw InvalidCalendarFields
-    lic <- getLicense
-    unless (lic.meetings.calendarsIntegration) $ throw MeetingNotLicensed
+    enabled <- teamMeetingsPremiumEnabled calendarsIntegration maybeTeamId
+    unless enabled $ throw MeetingNotLicensed
 
 createMeetingImpl ::
   ( Member Store.MeetingsStore r,
@@ -333,7 +346,6 @@ createMeetingImpl ::
     Member HashPassword r,
     Member RateLimit r,
     Member TinyLog r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -349,7 +361,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   -- Look up user's team once and reuse for both checks
   conversationTeamId <- TeamSubsystem.internalGetOneUserTeam (tUnqualified zUser)
   checkMeetingsEnabled conversationTeamId
-  validateCalendarCreation mConn caller newMeeting
+  validateCalendarCreation conversationTeamId mConn caller newMeeting
   -- Validate that the meeting ends after it starts (end_time is the source of
   -- truth; positivity was previously checked on the derived duration).
   when (newMeeting.endTime <= newMeeting.startTime) $
@@ -361,7 +373,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   mid <- Random.newId
 
   -- Determine trial status: personal users (no team) create trial meetings.
-  -- The deprecated meetingsPremium feature flag no longer affects this; team
+  -- The meetingsPremium feature flag does not affect trial status; team
   -- meetings are always non-trial (see WPB-26771).
   let trial = isNothing conversationTeamId
 
@@ -433,7 +445,7 @@ createMeetingImpl zUser mConn caller newMeeting emailsEnabled = do
   let qMeetingId = Qualified storedMeeting.id (tDomain zUser)
   notifyMeetingEvent zUser mConn storedConv.localMembers (Qualified storedConv.id_ (tDomain zUser)) conversationTeamId MeetingEvent.Create qMeetingId
 
-  Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) storedMeeting storedMeeting.invitedEmails (Email.conversationMemberIds storedConv) Nothing DispatchInvitation
+  Email.sendMeetingEmailsFor emailsEnabled conversationTeamId (tDomain zUser) storedMeeting storedMeeting.invitedEmails (Email.conversationMemberIds storedConv) Nothing DispatchInvitation
 
   storedMeetingToMeetingWithConversation (tDomain zUser) zUser storedConv storedMeeting
 
@@ -447,7 +459,6 @@ updateMeetingImpl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -531,7 +542,7 @@ updateMeetingImpl zUser mConn caller meetingId update validityPeriod pastEditPer
             }
     when (timesChanged || titleChanged || not (null changes)) $
       lift $
-        Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
+        Email.sendMeetingEmailsFor emailsEnabled conv.metadata.cnvmTeam (tDomain zUser) updatedMeeting updatedMeeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
           Email.DispatchUpdate
             (T.intercalate "\n" changes)
             (if timesChanged || titleChanged then Just previous else Nothing)
@@ -549,7 +560,6 @@ updateMeetingV16Impl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -579,7 +589,6 @@ updateMeetingV18Impl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -607,7 +616,6 @@ deleteMeetingImpl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -647,7 +655,7 @@ deleteMeetingImpl zUser mConn caller meetingId validityPeriod emailsEnabled = do
         -- (the join_url must show the working link), but dispatched only
         -- after the conversation deletion has succeeded — a deletion that
         -- fails its final authorization check must not send cancellations.
-        mCancelEmails <- lift $ Email.prepareMeetingEmails emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv)
+        mCancelEmails <- lift $ Email.prepareMeetingEmails emailsEnabled conv.metadata.cnvmTeam (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv)
         -- The meeting.delete event must reach clients before the conversation is
         -- deleted, which emits conversation.delete-meeting (WPB-29046). If
         -- authorization is revoked concurrently between the preflight above and
@@ -686,7 +694,6 @@ refreshMeetingLinkImpl ::
     Member CodeStore r,
     Member HashPassword r,
     Member RateLimit r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r
@@ -734,7 +741,7 @@ refreshMeetingLinkImpl zUser mConn caller meetingId req validityPeriod emailsEna
     -- 'Email.prepareMeetingEmails' reads the code store after the rotation above, so
     -- the rendered link is the fresh one.
     lift $
-      Email.sendMeetingEmailsFor emailsEnabled (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
+      Email.sendMeetingEmailsFor emailsEnabled conv.metadata.cnvmTeam (tDomain zUser) meeting meeting.invitedEmails (Email.conversationMemberIds conv) Nothing $
         Email.DispatchUpdate "Join link changed" Nothing
     pure $
       API.MeetingWithConversation
@@ -766,8 +773,8 @@ verifyCodePassword rlKey = \case
 -- 'Nothing' (surfaced as 404), as do unknown keys, stale code values,
 -- expired meetings, keys addressing a conversation code, code-store modes
 -- without meeting-code support, and meetings whose owning team has the
--- @meetings@ feature disabled ('ownerMeetingsEnabled'). Returns the code's
--- optional (hashed) password and the stored meeting.
+-- @meetings@ feature disabled. Returns the code's optional (hashed)
+-- password, the stored meeting, and its owning conversation's team.
 resolveLiveMeetingByKey ::
   ( Member Store.MeetingsStore r,
     Member CodeStore r,
@@ -782,7 +789,7 @@ resolveLiveMeetingByKey ::
   Key ->
   Value ->
   NominalDiffTime ->
-  Sem r (Maybe (Maybe Password, Store.StoredMeeting))
+  Sem r (Maybe (Maybe Password, Store.StoredMeeting, Maybe TeamId))
 resolveLiveMeetingByKey localDomain domain key presentedValue validityPeriod
   | domain /= localDomain = pure Nothing
   | otherwise = runMaybeT $ do
@@ -796,8 +803,9 @@ resolveLiveMeetingByKey localDomain domain key presentedValue validityPeriod
       -- The presented value is the rotating capability: a value from a
       -- link superseded by a refresh no longer matches and yields 404.
       guard $ toByteString' code.codeValue `constEq` toByteString' presentedValue
-      guard =<< lift (ownerMeetingsEnabled meeting)
-      pure (mHashedPw, meeting)
+      conv <- MaybeT $ ConversationSubsystem.internalGetConversation meeting.conversationId
+      guard =<< lift (Email.teamMeetingsEnabled conv.metadata.cnvmTeam)
+      pure (mHashedPw, meeting, conv.metadata.cnvmTeam)
 
 -- | Fetch a meeting the user created or whose conversation they are a member
 -- of. Hidden when the meeting's owning team has meetings disabled, see
@@ -828,12 +836,6 @@ getMeetingImpl zUser meetingId validityPeriod = runMaybeT $ do
   guard =<< lift (ownerMeetingsEnabled storedMeeting)
   lift $ Email.storedMeetingToMeeting (tDomain zUser) storedMeeting
 
--- | Throw the given error unless the deployment's license covers
--- invitation links (WPB-29643).
-invitationLinksLicensed :: (Member Licensing r, Member (Error e) r) => e -> Sem r ()
-invitationLinksLicensed err =
-  getLicense >>= \l -> unless l.meetings.invitationLinks $ throw err
-
 -- | Unauthenticated check of a meeting join link (WPB-28989). Unlike
 -- 'getMeetingImpl' no creator/membership check is made: anyone holding the
 -- link may look the meeting up, exactly like resolving a conversation code.
@@ -850,8 +852,7 @@ codeCheckMeetingLinkImpl ::
     Member HashPassword r,
     Member RateLimit r,
     Member (Input (Local ())) r,
-    Member (Error MeetingError) r,
-    Member Licensing r
+    Member (Error MeetingError) r
   ) =>
   IpAddr ->
   Domain ->
@@ -861,11 +862,12 @@ codeCheckMeetingLinkImpl ::
   NominalDiffTime ->
   Sem r CodeCheckMeetingLinkResult
 codeCheckMeetingLinkImpl origIp domain key presentedValue mPassword validityPeriod = do
-  invitationLinksLicensed MeetingNotLicensed
   localDomain <- tDomain <$> input
   resolveLiveMeetingByKey localDomain domain key presentedValue validityPeriod >>= \case
     Nothing -> pure CodeCheckNotFound
-    Just (mHashedPw, meeting) -> do
+    Just (mHashedPw, meeting, ownerTeamId) -> do
+      enabled <- teamMeetingsPremiumEnabled invitationLinks ownerTeamId
+      unless enabled $ throw MeetingNotLicensed
       ok <- verifyCodePassword (RateLimitIp origIp) (mHashedPw, mPassword)
       if ok
         then
@@ -892,8 +894,9 @@ codeCheckMeetingLinkImpl origIp domain key presentedValue mPassword validityPeri
 -- owning team has meetings disabled is not found. Lookup failures are
 -- returned as 'JoinMeetingNotFound' rather than thrown because a throw from
 -- interpreter space is invisible to callers' local error handlers; only the
--- strict link-production failure ('LinkUnavailable') and the license gate
--- (which throws 'MeetingNotLicensed', as declared on the route) are thrown.
+-- strict link-production failure ('LinkUnavailable') and the per-team
+-- @meetingsPremium.invitation_links@ gate (which throws 'MeetingNotLicensed',
+-- as declared on the route) are thrown.
 joinMeetingImpl ::
   ( Member Store.MeetingsStore r,
     Member CodeStore r,
@@ -903,8 +906,7 @@ joinMeetingImpl ::
     Member ConversationSubsystem r,
     Member FeaturesConfigSubsystem r,
     Member TinyLog r,
-    Member (Error MeetingError) r,
-    Member Licensing r
+    Member (Error MeetingError) r
   ) =>
   Local UserId ->
   ConnId ->
@@ -915,10 +917,11 @@ joinMeetingImpl ::
   NominalDiffTime ->
   Sem r JoinMeetingResult
 joinMeetingImpl zUser connId domain key presentedValue mPassword validityPeriod = do
-  invitationLinksLicensed MeetingNotLicensed
   resolveLiveMeetingByKey (tDomain zUser) domain key presentedValue validityPeriod >>= \case
     Nothing -> pure JoinMeetingNotFound
-    Just (mHashedPw, meeting) -> do
+    Just (mHashedPw, meeting, ownerTeamId) -> do
+      enabled <- teamMeetingsPremiumEnabled invitationLinks ownerTeamId
+      unless enabled $ throw MeetingNotLicensed
       ok <- verifyCodePassword (RateLimitUser (tUnqualified zUser)) (mHashedPw, mPassword)
       if ok
         then do
@@ -1145,7 +1148,6 @@ addInvitedEmailsImpl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
@@ -1179,7 +1181,7 @@ addInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPeriod 
       -- stored list never holds two spellings of one address.
       let newlyAdded = Email.nubEmails emails `Email.emailsMinus` storedMeeting.invitedEmails
       lift $ Store.addInvitedEmails (qUnqualified meetingId) newlyAdded
-      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> newlyAdded) (Email.conversationMemberIds conv) mLocale
+      lift $ Email.sendInviteListChanges emailsEnabled conv.metadata.cnvmTeam (tDomain zUser) storedMeeting (storedMeeting.invitedEmails <> newlyAdded) (Email.conversationMemberIds conv) mLocale
 
   pure $ isJust result
 
@@ -1191,7 +1193,6 @@ removeInvitedEmailsImpl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
@@ -1225,7 +1226,9 @@ removeInvitedEmailsImpl zUser mConn caller meetingId emails validityPeriod email
       when (emailsEnabled && not (null removed)) $ lift $ do
         mConv <- ConversationSubsystem.internalGetConversation storedMeeting.conversationId
         let remaining = filter (`notElem` emails) storedMeeting.invitedEmails
-        Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting remaining (maybe [] Email.conversationMemberIds mConv) Nothing
+            ownerTeamId :: Maybe TeamId
+            ownerTeamId = cnvmTeam . (.metadata) =<< mConv
+        Email.sendInviteListChanges emailsEnabled ownerTeamId (tDomain zUser) storedMeeting remaining (maybe [] Email.conversationMemberIds mConv) Nothing
 
   pure $ isJust result
 
@@ -1237,7 +1240,6 @@ replaceInvitedEmailsImpl ::
     Member (Error MeetingError) r,
     Member Now r,
     Member CodeStore r,
-    Member Licensing r,
     Member BrigAPIAccess r,
     Member (Final IO) r,
     Member Async r,
@@ -1268,7 +1270,7 @@ replaceInvitedEmailsImpl zUser mConn caller meetingId emails mLocale validityPer
       conv <- getVisibleMeetingConversation meetingId storedMeeting
       lift $ ensureCalendarMutation mConn caller storedMeeting.externallyManagedBy
       lift $ Store.replaceInvitedEmails (qUnqualified meetingId) emails
-      lift $ Email.sendInviteListChanges emailsEnabled (tDomain zUser) storedMeeting emails (Email.conversationMemberIds conv) mLocale
+      lift $ Email.sendInviteListChanges emailsEnabled conv.metadata.cnvmTeam (tDomain zUser) storedMeeting emails (Email.conversationMemberIds conv) mLocale
   pure $ isJust result
 
 cleanupOldMeetingsImpl ::

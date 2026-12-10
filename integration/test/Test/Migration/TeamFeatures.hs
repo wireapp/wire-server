@@ -21,8 +21,10 @@ import qualified API.Galley as Public
 import qualified API.GalleyInternal as Internal
 import Control.Monad.Codensity
 import Control.Monad.Reader
+import qualified Data.Text as Text
 import SetupHelpers
 import Test.FeatureFlags.Util
+import Test.Meetings (licensedPayloadFor)
 import Test.Migration.Util (waitForMigration)
 import Testlib.Prelude hiding (pairs)
 import Testlib.ResourcePool
@@ -31,12 +33,13 @@ testTeamFeaturesMigration :: (HasCallStack) => App ()
 testTeamFeaturesMigration = do
   resourcePool <- asks (.resourcePool)
   runCodensity (acquireResources 1 resourcePool) $ \[backend] -> do
-    let preMigration = runCodensity (startDynamicBackend backend (conf "cassandra" False)) . const
-        switchToMigratingInterpreter = runCodensity (startDynamicBackend backend (conf "migration-to-postgresql" False)) . const
-        startMigration = runCodensity (startDynamicBackend backend (conf "migration-to-postgresql" True)) . const
-        stopMigration = runCodensity (startDynamicBackend backend (conf "migration-to-postgresql" False)) . const
-        switchToPostgresInterpreter = runCodensity (startDynamicBackend backend (conf "postgresql" False)) . const
-        domain = backend.berDomain
+    let domain = backend.berDomain
+    licensePayload <- licensedPayloadFor domain (True, True, True)
+    let preMigration = runCodensity (startDynamicBackend backend (conf licensePayload "cassandra" False)) . const
+        switchToMigratingInterpreter = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" False)) . const
+        startMigration = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" True)) . const
+        stopMigration = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" False)) . const
+        switchToPostgresInterpreter = runCodensity (startDynamicBackend backend (conf licensePayload "postgresql" False)) . const
 
     (teams0, teams1) <-
       preMigration $ do
@@ -186,10 +189,12 @@ testTeamFeaturesMigration = do
           setField (feat <> ".status") "enabled"
             >=> setField (feat <> ".lockStatus") "unlocked"
 
-    conf :: String -> Bool -> ServiceOverrides
-    conf db runMigration =
+    conf :: Text.Text -> String -> Bool -> ServiceOverrides
+    conf licensePayload db runMigration =
       def
-        { galleyCfg = setField "postgresMigration.teamFeatures" db,
+        { galleyCfg =
+            setField "postgresMigration.teamFeatures" db
+              >=> setField "settings.license" licensePayload,
           backgroundWorkerCfg = setField "migrateTeamFeatures" runMigration
         }
 

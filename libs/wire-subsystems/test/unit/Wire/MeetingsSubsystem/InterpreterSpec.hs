@@ -74,9 +74,6 @@ import Wire.ConversationSubsystem
 import Wire.FeaturesConfigSubsystem
 import Wire.GalleyAPIAccess (GalleyAPIAccess)
 import Wire.HashPassword (HashPassword, verifyPassword)
-import Wire.Licensing.Effect (Licensing)
-import Wire.Licensing.License (License (..), Meetings (..), fullLicense, missingLicense)
-import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MeetingNotifier (MeetingNotifier, notifyMeetingEvent, notifyMeetingMembersAdded, notifyMeetingMembersRemoved)
 import Wire.MeetingNotifier.Interpreter (interpretMeetingNotifier)
 import Wire.MeetingsStore qualified as Store
@@ -104,7 +101,6 @@ type TestStack =
      RateLimit,
      HashPassword,
      Error RateLimitExceeded,
-     Licensing,
      Store.MeetingsStore,
      ConversationSubsystem,
      TeamSubsystem,
@@ -146,6 +142,16 @@ testCodeURIBase = HttpsUrl (fromRight' (parseURI strictURIParserOptions "https:/
 expectedLink :: HttpsUrl -> Domain -> Code -> HttpsUrl
 expectedLink base dom c = API.mkMeetingLink base dom c.codeKey c.codeValue
 
+meetingsPremiumAllEnabled :: LockableFeature MeetingsPremiumConfig
+meetingsPremiumAllEnabled =
+  LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig True True True)
+
+meetingsAndPremiumConfig :: LockableFeature MeetingsPremiumConfig -> AllTeamFeatures
+meetingsAndPremiumConfig mp =
+  npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def)
+    . npUpdate @MeetingsPremiumConfig mp
+    $ def
+
 -- | Every team gets the features held in the 'AllTeamFeatures' state, so
 -- tests can switch a feature mid-run with 'put'.
 interpretFeaturesConfigSubsystemPure :: (Member (State AllTeamFeatures) r) => InterpreterFor FeaturesConfigSubsystem r
@@ -172,7 +178,7 @@ runTestStack ::
   Sem TestStack a ->
   IO (Either MeetingError a)
 runTestStack now gen teams configs sem = do
-  result <- runTestStackWithURI now gen (Left testCodeURIBase) teams configs fullLicense sem
+  result <- runTestStackWithURI now gen (Left testCodeURIBase) teams configs sem
   case result of
     Left _denied -> error "unexpected CheckDeleteLocalConversation denial"
     Right meetingResult -> pure meetingResult
@@ -186,17 +192,15 @@ runTestStackWithURI ::
   Either HttpsUrl (Map Domain HttpsUrl) ->
   Map TeamId [TeamMember] ->
   AllTeamFeatures ->
-  License ->
   Sem TestStack a ->
   IO (Either (Tagged ('ActionDenied 'DeleteConversation) ()) (Either MeetingError a))
-runTestStackWithURI now gen convCodeURI teams configs lic =
+runTestStackWithURI now gen convCodeURI teams configs =
   runTestStackWithURICfg
     now
     gen
     convCodeURI
     teams
     configs
-    lic
     defaultMeetingSystemConfig
 
 -- | The OAuth client configured as the calendar integration in
@@ -226,11 +230,10 @@ runTestStackWithURICfg ::
   Either HttpsUrl (Map Domain HttpsUrl) ->
   Map TeamId [TeamMember] ->
   AllTeamFeatures ->
-  License ->
   MeetingSystemConfig ->
   Sem TestStack a ->
   IO (Either (Tagged ('ActionDenied 'DeleteConversation) ()) (Either MeetingError a))
-runTestStackWithURICfg now gen convCodeURI teams configs lic cfg sem = do
+runTestStackWithURICfg now gen convCodeURI teams configs cfg sem = do
   rpcRef <- newIORef []
   runFinal @IO
     . embedToFinal @IO
@@ -264,7 +267,6 @@ runTestStackWithURICfg now gen convCodeURI teams configs lic cfg sem = do
     . interpretTeamSubsystemToGalleyAPI
     . inMemoryConversationSubsystemInterpreter
     . inMemoryMeetingsStoreInterpreter
-    . runLicenseMocked lic
     . runErrorUnsafe @RateLimitExceeded
     . staticHashPasswordInterpreter
     . noRateLimit
@@ -462,7 +464,6 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         (Right (Map.fromList [(Domain "wire.com", multiBase)]))
         Map.empty
         def
-        fullLicense
         ( do
             meeting <- createMeeting zUser (Just (ConnId "test-conn")) Nothing newMeeting
             let mid = qUnqualified meeting.meeting.id
@@ -506,7 +507,6 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         (Right (Map.fromList [(Domain "other.example.com", otherBase)]))
         Map.empty
         def
-        fullLicense
         ( do
             -- Catch inside so the post-state (conversation store) remains
             -- observable: proves the link precondition runs before any
@@ -536,7 +536,6 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         (Right Map.empty)
         Map.empty
         def
-        fullLicense
         (listMeetings zUser)
 
     case result of
@@ -1530,8 +1529,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         zUser2 = toLocalUnsafe (Domain "wire.com") uid2
         teamId = Id $ read "00000000-0000-0000-0000-000000000100"
         teamMember1 = mkTeamMember uid1 fullPermissions Nothing UserLegalHoldDisabled
-        teamConfig =
-          npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) $ def
+        teamConfig = meetingsAndPremiumConfig meetingsPremiumAllEnabled
         newMeeting =
           API.NewMeeting
             { title = fromJust $ checked "Refreshable Meeting",
@@ -1557,7 +1555,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
           gets @(Map Key (Code, Maybe Password)) (fmap snd . Map.lookup key)
 
     it "recreates the join code and returns the meeting with a fresh link" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen (Map.singleton teamId [teamMember1]) teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         let mid = qUnqualified meeting.meeting.id
             cid = qUnqualified meeting.meeting.conversationId
@@ -1681,8 +1679,10 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         uid2 = Id $ read "00000000-0000-0000-0000-000000000002"
         zUser1 = toLocalUnsafe (Domain "wire.com") uid1
         zUser2 = toLocalUnsafe (Domain "wire.com") uid2
-        teamConfig =
-          npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) $ def
+        teamId = Id $ read "00000000-0000-0000-0000-000000000100"
+        teamMember1 = mkTeamMember uid1 fullPermissions Nothing UserLegalHoldDisabled
+        teams = Map.singleton teamId [teamMember1]
+        teamConfig = meetingsAndPremiumConfig meetingsPremiumAllEnabled
         newMeeting =
           API.NewMeeting
             { title = fromJust $ checked "Joinable Meeting",
@@ -1720,7 +1720,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
           key <- CodeStore.makeKey (CodeReferentMeeting mid)
           gets @(Map Key (Code, Maybe Password)) (fmap snd . Map.lookup key)
     it "resolves a passwordless live link and joins the conversation" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         joined <- joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
@@ -1736,7 +1736,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         Right (_, _, r, _) -> fail $ "expected JoinMeetingOk, got: " <> show r
 
     it "stores a hash of the create-time password" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing pwMeeting
         hashed <- join <$> meetingPasswordFor (qUnqualified meeting.meeting.id)
         case hashed of
@@ -1748,7 +1748,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right (True, True, False)
 
     it "enforces the create-time password on join" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing pwMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         let joinWith mpw = joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue mpw
@@ -1761,7 +1761,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         r -> fail $ "unexpected result: " <> show r
 
     it "re-joining is an idempotent no-op" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         firstJoin <- joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
@@ -1777,7 +1777,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
           membersAfterSecond `shouldBe` membersAfterFirst
 
     it "rejects a missing password on a protected link" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1785,7 +1785,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right JoinMeetingInvalidPassword
 
     it "rejects a wrong password on a protected link" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1793,7 +1793,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right JoinMeetingInvalidPassword
 
     it "accepts the correct password on a protected link" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1803,7 +1803,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         r -> fail $ "expected JoinMeetingOk, got: " <> show r
 
     it "ignores a password supplied for a passwordless link" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue (Just pw)
@@ -1812,7 +1812,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         r -> fail $ "expected JoinMeetingOk, got: " <> show r
 
     it "accepts a passwordless join after the password was cleared" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest Nothing)
@@ -1823,14 +1823,14 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         r -> fail $ "expected JoinMeetingOk, got: " <> show r
 
     it "returns JoinMeetingNotFound for a foreign domain" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         joinMeeting zUser2 (ConnId "test-conn") (Domain "other.example.com") code.codeKey code.codeValue Nothing
       result `shouldBe` Right JoinMeetingNotFound
 
     it "returns JoinMeetingNotFound when the join code is gone" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         codeVal <- meetingCode (qUnqualified meeting.meeting.id)
         CodeStore.deleteMeetingCode (qUnqualified meeting.meeting.id)
@@ -1838,7 +1838,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right JoinMeetingNotFound
 
     it "returns JoinMeetingNotFound for a stale code value" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         oldCode <- meetingCode (qUnqualified meeting.meeting.id)
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest Nothing)
@@ -1846,7 +1846,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right JoinMeetingNotFound
 
     it "returns JoinMeetingNotFound for a conversation code key" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         -- a conversation join code's key does not address a meeting
         convCode <- CodeStore.generateCode (CodeReferentConv (qUnqualified meeting.meeting.conversationId)) (Timeout 3600)
@@ -1863,8 +1863,10 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         -- the harness local domain (runInputConst in runTestStack)
         localDomain = Domain "my-domain"
         check = codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) localDomain
-        teamConfig =
-          npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) $ def
+        teamId = Id $ read "00000000-0000-0000-0000-000000000100"
+        teamMember1 = mkTeamMember uid1 fullPermissions Nothing UserLegalHoldDisabled
+        teams = Map.singleton teamId [teamMember1]
+        teamConfig = meetingsAndPremiumConfig meetingsPremiumAllEnabled
         newMeeting =
           API.NewMeeting
             { title = fromJust $ checked "Checkable Meeting",
@@ -1886,7 +1888,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
           maybe (error "no meeting code stored") (pure . fst) mCode
 
     it "checks a passwordless live link unauthenticated" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         checked' <- check code.codeKey code.codeValue Nothing
@@ -1903,7 +1905,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         Right (_, r, _) -> fail $ "expected CodeCheckOk, got: " <> show r
 
     it "rejects a password-protected link without a password" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1911,7 +1913,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right CodeCheckInvalidPassword
 
     it "rejects a password-protected link with a wrong password" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1919,7 +1921,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right CodeCheckInvalidPassword
 
     it "accepts a password-protected link with the correct password" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest (Just pw))
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -1930,7 +1932,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         Right r -> fail $ "expected CodeCheckOk, got: " <> show r
 
     it "accepts a passwordless link even when a password is supplied" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         check code.codeKey code.codeValue (Just pw)
@@ -1940,14 +1942,14 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         Right r -> fail $ "expected CodeCheckOk, got: " <> show r
 
     it "returns CodeCheckNotFound for a foreign domain" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "other.example.com") code.codeKey code.codeValue Nothing
       result `shouldBe` Right CodeCheckNotFound
 
     it "returns CodeCheckNotFound for a stale code value" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         oldCode <- meetingCode (qUnqualified meeting.meeting.id)
         _ <- refreshMeetingLink zUser1 (Just (ConnId "test-conn")) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest Nothing)
@@ -1955,7 +1957,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right CodeCheckNotFound
 
     it "returns CodeCheckNotFound when the join code is gone" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         codeVal <- meetingCode (qUnqualified meeting.meeting.id)
         CodeStore.deleteMeetingCode (qUnqualified meeting.meeting.id)
@@ -1963,7 +1965,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       result `shouldBe` Right CodeCheckNotFound
 
     it "returns CodeCheckNotFound for a conversation code key" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+      result <- runTestStack now gen teams teamConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         -- a conversation join code's key does not address a meeting
         convCode <- CodeStore.generateCode (CodeReferentConv (qUnqualified meeting.meeting.conversationId)) (Timeout 3600)
@@ -1971,15 +1973,23 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         check convCode.codeKey convCode.codeValue Nothing
       result `shouldBe` Right CodeCheckNotFound
 
-  describe "invitationLinks licensing" $ do
+  describe "invitationLinks (meetingsPremium)" $ do
     let now = UTCTime (fromGregorian 2026 1 1) 0
         gen = mkStdGen 42
         uid1 = Id $ read "00000000-0000-0000-0000-000000000001"
         uid2 = Id $ read "00000000-0000-0000-0000-000000000002"
         zUser1 = toLocalUnsafe (Domain "wire.com") uid1
         zUser2 = toLocalUnsafe (Domain "wire.com") uid2
-        teamConfig =
-          npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) $ def
+        teamId = Id $ read "00000000-0000-0000-0000-000000000100"
+        teamMember1 = mkTeamMember uid1 fullPermissions Nothing UserLegalHoldDisabled
+        teams = Map.singleton teamId [teamMember1]
+        disabledPremiumConfig = meetingsAndPremiumConfig def
+        noInvitationLinksConfig =
+          meetingsAndPremiumConfig
+            (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig False True True))
+        invitationLinksEnabledConfig =
+          meetingsAndPremiumConfig
+            (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig True False False))
         newMeeting =
           API.NewMeeting
             { title = fromJust $ checked "Licensed Meeting",
@@ -1999,47 +2009,65 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
           mCode <- gets @(Map Key (Code, Maybe Password)) (Map.lookup key)
           maybe (error "no meeting code stored") (pure . fst) mCode
 
-    it "returns MeetingNotLicensed when the license is missing (join)" $ do
-      result <-
-        runTestStackWithURI
-          now
-          gen
-          (Left testCodeURIBase)
-          Map.empty
-          teamConfig
-          missingLicense
-          ( do
-              meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
-              code <- meetingCode (qUnqualified meeting.meeting.id)
-              joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
-          )
-      result `shouldBe` Right (Left MeetingNotLicensed)
-
-    it "returns MeetingNotLicensed when the license is missing (code-check)" $ do
-      result <-
-        runTestStackWithURI
-          now
-          gen
-          (Left testCodeURIBase)
-          Map.empty
-          teamConfig
-          missingLicense
-          ( do
-              meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
-              code <- meetingCode (qUnqualified meeting.meeting.id)
-              codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") code.codeKey code.codeValue Nothing
-          )
-      result `shouldBe` Right (Left MeetingNotLicensed)
-
-    it "joins when invitation links are licensed" $ do
-      result <- runTestStack now gen Map.empty teamConfig $ do
+    it "returns MeetingNotLicensed when meetingsPremium is disabled (join and code-check)" $ do
+      joinRes <- runTestStack now gen teams disabledPremiumConfig $ do
         meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
         code <- meetingCode (qUnqualified meeting.meeting.id)
         joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
-      case result of
-        Left err -> fail $ "Error: " <> show err
+      checkRes <- runTestStack now gen teams disabledPremiumConfig $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") code.codeKey code.codeValue Nothing
+      joinRes `shouldBe` Left MeetingNotLicensed
+      checkRes `shouldBe` Left MeetingNotLicensed
+
+    it "returns MeetingNotLicensed when meetingsPremium is enabled but invitationLinks is False" $ do
+      joinRes <- runTestStack now gen teams noInvitationLinksConfig $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
+      checkRes <- runTestStack now gen teams noInvitationLinksConfig $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") code.codeKey code.codeValue Nothing
+      joinRes `shouldBe` Left MeetingNotLicensed
+      checkRes `shouldBe` Left MeetingNotLicensed
+
+    it "allows join and code-check when meetingsPremium has invitationLinks enabled" $ do
+      joinRes <- runTestStack now gen teams invitationLinksEnabledConfig $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
+      checkRes <- runTestStack now gen teams invitationLinksEnabledConfig $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") code.codeKey code.codeValue Nothing
+      case joinRes of
         Right (JoinMeetingOk mwc) -> mwc.meeting.title `shouldBe` newMeeting.title
-        Right r -> fail $ "expected JoinMeetingOk, got: " <> show r
+        other -> fail $ "expected JoinMeetingOk, got: " <> show other
+      case checkRes of
+        Right (CodeCheckOk meta) -> meta.title `shouldBe` newMeeting.title
+        other -> fail $ "expected CodeCheckOk, got: " <> show other
+
+    it "returns NotFound for unknown keys even when meetingsPremium is disabled" $ do
+      res <- runTestStack now gen teams disabledPremiumConfig $ do
+        unknownCode <- CodeStore.generateCode (CodeReferentMeeting (Id nil)) (Timeout 3600)
+        checkRes <- codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") unknownCode.codeKey unknownCode.codeValue Nothing
+        joinRes <- joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") unknownCode.codeKey unknownCode.codeValue Nothing
+        pure (checkRes, joinRes)
+      res `shouldBe` Right (CodeCheckNotFound, JoinMeetingNotFound)
+
+    it "returns MeetingNotLicensed for a personal (non-team) meeting even when meetingsPremium is enabled" $ do
+      joinRes <- runTestStack now gen Map.empty (meetingsAndPremiumConfig meetingsPremiumAllEnabled) $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        joinMeeting zUser2 (ConnId "test-conn") (Domain "wire.com") code.codeKey code.codeValue Nothing
+      checkRes <- runTestStack now gen Map.empty (meetingsAndPremiumConfig meetingsPremiumAllEnabled) $ do
+        meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
+        code <- meetingCode (qUnqualified meeting.meeting.id)
+        codeCheckMeetingLink (IpAddr (read @IP "10.0.0.1")) (Domain "my-domain") code.codeKey code.codeValue Nothing
+      joinRes `shouldBe` Left MeetingNotLicensed
+      checkRes `shouldBe` Left MeetingNotLicensed
 
   describe "addInvitedEmails" $ do
     let now = UTCTime (fromGregorian 2026 1 1) 0
@@ -2685,8 +2713,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
         zUserTeam = toLocalUnsafe (Domain "wire.com") uidTeam
         teamId = Id $ read "00000000-0000-0000-0000-000000000100"
         teamMember = mkTeamMember uidTeam fullPermissions Nothing UserLegalHoldDisabled
-        meetingsEnabled =
-          npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) def
+        meetingsEnabled = meetingsAndPremiumConfig meetingsPremiumAllEnabled
         meetingsDisabled =
           npUpdate @MeetingsConfig (LockableFeature FeatureStatusDisabled LockStatusUnlocked def) def
         newMeeting =
@@ -2939,7 +2966,7 @@ spec = describe "MeetingsSubsystem.Interpreter" $ do
       -- conversation.delete-meeting) is asserted end-to-end by the
       -- integration test in integration/test/Test/Meetings.hs.
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) teamConfig fullLicense $ do
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) teamConfig $ do
           meeting <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing newMeeting
           -- Force the mock to deny the preflight (mock-only semantics: the
           -- creator is not in the conversation members set)
@@ -3290,6 +3317,11 @@ specMeetingEmails =
         dom = Domain "wire.com"
         zUser1 = toLocalUnsafe dom uid1
         zUser2 = toLocalUnsafe dom uid2
+        teamId = Id $ read "00000000-0000-0000-0000-000000000100"
+        teamMember1 = mkTeamMember uid1 fullPermissions Nothing UserLegalHoldDisabled
+        teamMember2 = mkTeamMember uid2 fullPermissions Nothing UserLegalHoldDisabled
+        teams = Map.singleton teamId [teamMember1, teamMember2]
+        emailsConfig = meetingsAndPremiumConfig meetingsPremiumAllEnabled
         testConnId = ConnId "test-conn"
         addrA = unsafeEmailAddress "a" "example.com"
         addrB = unsafeEmailAddress "b" "example.com"
@@ -3320,7 +3352,7 @@ specMeetingEmails =
           maybe (error "no meeting code stored") (pure . fst) mCode
 
     it "sends one invitation RPC to brig covering all invited addresses on create" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         rpcs <- sentRpcs
@@ -3341,7 +3373,7 @@ specMeetingEmails =
             _ -> expectationFailure "expected exactly one RPC"
 
     it "sends no RPC for immediate meetings" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Immediate [addrA])
         totalRecipients
@@ -3350,7 +3382,7 @@ specMeetingEmails =
         Right total -> total `shouldBe` 0
 
     it "sends an update RPC with change summary on a real change and none on a no-op update" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         updated <- updateMeeting zUser1 (Just testConnId) Nothing meeting.meeting.id (titleUpdate (unsafeRange "Renamed"))
@@ -3378,7 +3410,7 @@ specMeetingEmails =
 
     it "sends an update RPC with a summary and no previous meeting for a time zone change only" $ do
       let newTz = fromJust (API.parseTimeZone "America/New_York")
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- updateMeeting zUser1 (Just testConnId) Nothing meeting.meeting.id (API.UpdateMeeting Nothing Nothing Nothing Nothing (Just newTz))
@@ -3392,7 +3424,7 @@ specMeetingEmails =
         Right rpcs -> expectationFailure ("expected exactly one update RPC, got " <> show (length rpcs))
 
     it "sends a \'Join link changed\' update RPC on refreshMeetingLink" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         refreshed <- refreshMeetingLink zUser1 (Just testConnId) Nothing meeting.meeting.id (API.RefreshMeetingLinkRequest Nothing)
@@ -3414,7 +3446,7 @@ specMeetingEmails =
         Right (_, Nothing) -> expectationFailure "refresh unexpectedly returned Nothing"
 
     it "sends a cancellation RPC on delete" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         deleted <- deleteMeeting zUser1 (Just testConnId) Nothing meeting.meeting.id
@@ -3434,7 +3466,7 @@ specMeetingEmails =
             _ -> expectationFailure "expected exactly one cancel RPC"
 
     it "sends invitations for added addresses and cancellations for removed ones" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB, addrC] Nothing
@@ -3455,7 +3487,7 @@ specMeetingEmails =
           all (\rpc -> rpc.meeting.id == m.id) rpcs `shouldBe` True
 
     it "sends a cancellation to removed invited addresses" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB]
@@ -3465,7 +3497,7 @@ specMeetingEmails =
         Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailCancel, [addrB])]
 
     it "sends nothing when removing an address that was not invited" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB]
@@ -3475,7 +3507,7 @@ specMeetingEmails =
         Right rpcs -> rpcs `shouldBe` []
 
     it "sends no cancellation for an immediate meeting" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Immediate [addrA])
         _ <- removeInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrA]
@@ -3486,7 +3518,7 @@ specMeetingEmails =
 
     it "uses the caller-provided locale for invitation emails" $ do
       let customLocale = Locale (Language DE) Nothing
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB] (Just customLocale)
@@ -3498,7 +3530,7 @@ specMeetingEmails =
           _ -> expectationFailure "expected exactly one invitation RPC after create"
 
     it "falls back to the creator's locale when the request carries none" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrB] Nothing
@@ -3510,7 +3542,7 @@ specMeetingEmails =
           _ -> expectationFailure "expected exactly one invitation RPC after create"
 
     it "does not re-invite an address that is already invited (add)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [addrA, addrA, addrB] Nothing
@@ -3525,7 +3557,7 @@ specMeetingEmails =
           all (\rpc -> rpc.meeting == m) rpcs `shouldBe` True
 
     it "sends no RPC when the creator has no email address" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 Nothing hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         totalRecipients
@@ -3534,7 +3566,7 @@ specMeetingEmails =
         Right total -> total `shouldBe` 0
 
     it "sends no RPC for operations by a non-creator" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3550,19 +3582,33 @@ specMeetingEmails =
           -- must not have added any RPC.
           length rpcs `shouldBe` 1
 
-    it "sends no RPC when the license lacks the email flag" $ do
-      let noEmailLicense = fullLicense {meetings = (meetings fullLicense) {emailsSending = False}}
-      result <- runTestStackWithURI now0 gen0 (Left testCodeURIBase) Map.empty def noEmailLicense $ do
+    it "sends no RPC when meetingsPremium is disabled" $ do
+      let disabledPremium = meetingsAndPremiumConfig def
+      result <- runTestStack now0 gen0 teams disabledPremium $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         totalRecipients
-      case result of
-        Right (Right total) -> total `shouldBe` 0
-        Right (Left err) -> fail $ "Error: " <> show err
-        Left _denied -> expectationFailure "unexpected CheckDeleteLocalConversation denial"
+      result `shouldBe` Right 0
+
+    it "sends no RPC when meetingsPremium is enabled but emailsSending is False" $ do
+      let noEmailConfig =
+            meetingsAndPremiumConfig
+              (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig True False True))
+      result <- runTestStack now0 gen0 teams noEmailConfig $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
+        totalRecipients
+      result `shouldBe` Right 0
+
+    it "sends no RPC for a personal (non-team) user even when meetingsPremium is enabled" $ do
+      result <- runTestStack now0 gen0 Map.empty emailsConfig $ do
+        plantTestUser uid1 (Just hostEmail) hostLocale
+        _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
+        totalRecipients
+      result `shouldBe` Right 0
 
     it "sends one invitation per unique address even with duplicated recipients" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrA, addrB])
         sentRpcs
@@ -3573,7 +3619,7 @@ specMeetingEmails =
         Left err -> fail $ "Error: " <> show err
 
     it "sends one invitation per address regardless of case" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, unsafeEmailAddress "A" "Example.COM", addrB])
         sentRpcs
@@ -3584,7 +3630,7 @@ specMeetingEmails =
 
     it "sends no RPC when meeting email settings are unconfigured" $ do
       let cfg = defaultMeetingSystemConfig {emailsEnabled = False}
-      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) Map.empty def fullLicense cfg $ do
+      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) teams emailsConfig cfg $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
         totalRecipients
@@ -3594,7 +3640,7 @@ specMeetingEmails =
         Left _denied -> expectationFailure "unexpected CheckDeleteLocalConversation denial"
 
     it "sends no RPC when the host profile lookup fails (brig error)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         put True -- brig mock fails GetUsers
         _ <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
@@ -3607,7 +3653,7 @@ specMeetingEmails =
         Left err -> fail $ "Error: " <> show err
 
     it "still deletes the meeting when the join code is already gone (no cancel RPC)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         CodeStore.deleteMeetingCode (qUnqualified meeting.meeting.id)
@@ -3624,8 +3670,10 @@ specMeetingEmails =
         Left err -> fail $ "Error: " <> show err
 
     it "sends RPCs and gates join links independently of each other\'s flags" $ do
-      let emailsOnlyLicense = fullLicense {meetings = (meetings fullLicense) {invitationLinks = False}}
-      result <- runTestStackWithURI now0 gen0 (Left testCodeURIBase) Map.empty def emailsOnlyLicense $ do
+      let emailsOnlyConfig =
+            meetingsAndPremiumConfig
+              (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig False True False))
+      result <- runTestStackWithURI now0 gen0 (Left testCodeURIBase) teams emailsOnlyConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         code <- meetingCode (qUnqualified meeting.meeting.id)
@@ -3645,7 +3693,7 @@ specMeetingEmails =
         Left _denied -> expectationFailure "unexpected CheckDeleteLocalConversation denial"
 
     it "leaves the meeting operation successful when the SendMeetingEmails RPC fails" $ do
-      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) Map.empty def fullLicense defaultMeetingSystemConfig $ do
+      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) teams emailsConfig defaultMeetingSystemConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         put (FailSendMeetingEmails True)
         created <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3664,7 +3712,7 @@ specMeetingEmails =
       -- exception must not affect createMeeting (the child itself discards
       -- its result, so pre- and post-fix this succeeds either way; the
       -- warn-logging of the transport failure is the behavioral change).
-      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) Map.empty def fullLicense defaultMeetingSystemConfig $ do
+      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) teams emailsConfig defaultMeetingSystemConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         -- Set before the fork: the child snapshots the pure state at fork time.
         put (FailSendMeetingEmailsIO True)
@@ -3680,11 +3728,11 @@ specMeetingEmails =
           modify @(Map ConvId StoredConversation) $
             Map.adjust (\c -> c {localMembers = newMember uid : c.localMembers}) cid
         convIdOf meeting = qUnqualified meeting.meeting.conversationId
-        memberAdd actor convId added = notifyMeetingMembersAdded (Qualified actor dom) (Qualified convId dom) Nothing added
-        memberRemove actor convId removed = notifyMeetingMembersRemoved (Qualified actor dom) (Qualified convId dom) Nothing removed
+        memberAdd actor convId added = notifyMeetingMembersAdded (Qualified actor dom) (Qualified convId dom) (Just teamId) added
+        memberRemove actor convId removed = notifyMeetingMembersRemoved (Qualified actor dom) (Qualified convId dom) (Just teamId) removed
 
     it "emails registered users added to the meeting conversation" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) (Locale (Language DE) Nothing)
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3708,7 +3756,7 @@ specMeetingEmails =
 
     it "attributes the member invitation to the member who added the user" $ do
       let adder = Id $ read "00000000-0000-0000-0000-000000000003"
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         adderUser <- liftIO (mkTestUser adder "Bob Member" Nothing hostLocale)
@@ -3721,7 +3769,7 @@ specMeetingEmails =
         Right rpcs -> map (.inviterName) rpcs `shouldBe` [Just "Bob Member"]
 
     it "emails a cancellation to registered users removed from the meeting conversation" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
@@ -3734,7 +3782,7 @@ specMeetingEmails =
     it "sends no removal cancellation to the remover, the creator, or a still-invited address" $ do
       let leaver = Id $ read "00000000-0000-0000-0000-000000000003"
           leaverEmail = unsafeEmailAddress "leaver" "example.com"
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         -- Removed member whose address (in another case) is still invited.
         plantTestUser uid2 (Just addrA) hostLocale
@@ -3749,7 +3797,7 @@ specMeetingEmails =
 
     it "sends no member invitation when the owning team has meetings disabled" $ do
       let ownerTeam = Id $ read "00000000-0000-0000-0000-000000000100"
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
@@ -3765,7 +3813,7 @@ specMeetingEmails =
       let appEmail = unsafeEmailAddress "app" "example.com"
           uid3 = Id $ read "00000000-0000-0000-0000-000000000003"
           uid4 = Id $ read "00000000-0000-0000-0000-000000000004"
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 Nothing hostLocale
         appUser <- liftIO (mkTestUser uid3 "App" (Just appEmail) hostLocale)
@@ -3778,7 +3826,7 @@ specMeetingEmails =
         Right rpcs -> rpcs `shouldBe` []
 
     it "sends no member invitation when meeting emails are unconfigured" $ do
-      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) Map.empty def fullLicense defaultMeetingSystemConfig {emailsEnabled = False} $ do
+      result <- runTestStackWithURICfg now0 gen0 (Left testCodeURIBase) teams emailsConfig defaultMeetingSystemConfig {emailsEnabled = False} $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
@@ -3790,7 +3838,7 @@ specMeetingEmails =
         Right (Right rpcs) -> rpcs `shouldBe` []
 
     it "sends no member invitation for immediate meetings" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Immediate [])
@@ -3801,7 +3849,7 @@ specMeetingEmails =
         Right rpcs -> rpcs `shouldBe` []
 
     it "includes registered conversation members in update, link-refresh and cancellation emails" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3818,7 +3866,7 @@ specMeetingEmails =
           map (.recipients) (drop 1 rpcs) `shouldBe` [[addrA, memberEmail], [addrA, memberEmail], [addrA, memberEmail]]
 
     it "does not re-invite registered conversation members on add/replace invited emails" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
@@ -3835,7 +3883,7 @@ specMeetingEmails =
           map (.recipients) rpcs `shouldBe` [[addrB], [addrC], [addrB]]
 
     it "sends no cancellation to a dropped address that belongs to a member (replace)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just (unsafeEmailAddress "A" "example.com")) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3847,7 +3895,7 @@ specMeetingEmails =
         Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailInvitation, [addrC])]
 
     it "sends no cancellation to a removed address that belongs to a member (remove)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just (unsafeEmailAddress "A" "example.com")) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA, addrB])
@@ -3859,7 +3907,7 @@ specMeetingEmails =
         Right rpcs -> [(rpc.kind, rpc.recipients) | rpc <- rpcs] `shouldBe` [(MeetingEmailCancel, [addrB])]
 
     it "emails a member once when their address is also an invited address" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just addrA) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
@@ -3872,7 +3920,7 @@ specMeetingEmails =
         Right rss -> rss `shouldBe` [[addrA]]
 
     it "sends nothing when add/replace invited emails adds no address" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         plantTestUser uid2 (Just memberEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [])
@@ -3885,7 +3933,7 @@ specMeetingEmails =
         Right rpcs -> rpcs `shouldBe` []
 
     it "stores no second spelling of an invited address (add)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         _ <- addInvitedEmails zUser1 (Just testConnId) Nothing meeting.meeting.id [unsafeEmailAddress "A" "EXAMPLE.COM"] Nothing
@@ -3895,7 +3943,7 @@ specMeetingEmails =
         Right fetched -> fmap (.invitedEmails) fetched `shouldBe` Just [addrA]
 
     it "treats an invited address re-sent in another case as unchanged (add/replace)" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 teams emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         let addrAUpper = unsafeEmailAddress "A" "EXAMPLE.COM"
@@ -3909,16 +3957,23 @@ specMeetingEmails =
     -- A meeting hidden from get/list/join (conversation missing, or owning
     -- team with meetings disabled) rejects invitation-sending changes
     -- before any write or email; removing invitees stays possible.
-    let hiddenMeetingInviteeChanges :: (ConvId -> Sem TestStack ()) -> Expectation
-        hiddenMeetingInviteeChanges hide = do
-          result <- runTestStack now0 gen0 Map.empty def $ do
+    let hiddenMeetingInviteeChanges ::
+          Map TeamId [TeamMember] ->
+          (ConvId -> Sem TestStack ()) ->
+          (ConvId -> Sem TestStack ()) ->
+          Int ->
+          Expectation
+        hiddenMeetingInviteeChanges teamMap prepareConv hide expectedRpcsBefore = do
+          result <- runTestStack now0 gen0 teamMap emailsConfig $ do
             plantTestUser uid1 (Just hostEmail) hostLocale
             meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
             let mid = meeting.meeting.id
+                convId = qUnqualified meeting.meeting.conversationId
+            prepareConv convId
             -- Positive control: the endpoint works while the meeting is visible.
             addedWhileVisible <- addInvitedEmails zUser1 (Just testConnId) Nothing mid [addrB] Nothing
             rpcsBefore <- length <$> sentRpcs
-            hide (qUnqualified meeting.meeting.conversationId)
+            hide convId
             added <- addInvitedEmails zUser1 (Just testConnId) Nothing mid [addrC] Nothing
             replaced <- replaceInvitedEmails zUser1 (Just testConnId) Nothing mid [addrD] Nothing
             -- A calendar caller on this wire-managed meeting would get
@@ -3933,26 +3988,26 @@ specMeetingEmails =
             Left err -> fail $ "Error: " <> show err
             Right (addedWhileVisible, rpcsBefore, outcomes, rpcsAfter, storedEmails) -> do
               addedWhileVisible `shouldBe` True
-              -- One invitation on create, one for the visible add.
-              rpcsBefore `shouldBe` 2
+              rpcsBefore `shouldBe` expectedRpcsBefore
               -- add and replace are rejected; remove still succeeds.
               outcomes `shouldBe` (False, False, True)
-              -- Removing addrA sends it one cancellation email.
-              [(rpc.kind, rpc.recipients) | rpc <- rpcsAfter] `shouldBe` [(MeetingEmailCancel, [addrA])]
+              -- Removing addrA sends no cancellation: the owning team is
+              -- unknown (missing conversation) or lacks
+              -- meetingsPremium.emails_sending, and email sending fails closed.
+              [(rpc.kind, rpc.recipients) | rpc <- rpcsAfter] `shouldBe` []
               -- Neither addrC (add) nor addrD (replace) was written; addrA was removed.
               storedEmails `shouldBe` Just [addrB]
 
     it "rejects invitation-sending invited-email changes on a meeting whose conversation is missing" $
       -- Simulate a data-inconsistency: the meeting's conversation vanished
       -- (e.g. deleted by a team admin) while the meeting row survives.
-      hiddenMeetingInviteeChanges $ \convId ->
-        modify @(Map ConvId StoredConversation) (Map.delete convId)
+      hiddenMeetingInviteeChanges teams (const (pure ())) (\convId -> modify @(Map ConvId StoredConversation) (Map.delete convId)) 2
 
     -- The creator is a personal user (not gated by the caller-team check),
     -- while the meeting's conversation is moved under a team that disables
     -- meetings: the meeting is hidden by its owning team only.
-    let disableOwnerTeam :: ConvId -> Sem TestStack ()
-        disableOwnerTeam convId = do
+    let attachOwnerTeam :: ConvId -> Sem TestStack ()
+        attachOwnerTeam convId = do
           let ownerTeam = Id $ read "00000000-0000-0000-0000-000000000100"
               ownedBy c =
                 StoredConversation
@@ -3963,13 +4018,17 @@ specMeetingEmails =
                     protocol = c.protocol
                   }
           modify @(Map ConvId StoredConversation) (Map.adjust ownedBy convId)
+
+        disableOwnerTeam :: ConvId -> Sem TestStack ()
+        disableOwnerTeam convId = do
+          attachOwnerTeam convId
           put $ npUpdate @MeetingsConfig (LockableFeature FeatureStatusDisabled LockStatusUnlocked def) def
 
     it "rejects invitation-sending invited-email changes on a meeting whose owning team has meetings disabled" $
-      hiddenMeetingInviteeChanges disableOwnerTeam
+      hiddenMeetingInviteeChanges Map.empty attachOwnerTeam disableOwnerTeam 1
 
     it "rejects update (before validation) and link refresh, but not delete, of a meeting whose owning team has meetings disabled" $ do
-      result <- runTestStack now0 gen0 Map.empty def $ do
+      result <- runTestStack now0 gen0 Map.empty emailsConfig $ do
         plantTestUser uid1 (Just hostEmail) hostLocale
         meeting <- createMeeting zUser1 (Just testConnId) Nothing (mkNewMeeting API.Scheduled [addrA])
         let mid = meeting.meeting.id
@@ -3996,7 +4055,7 @@ specMeetingEmails =
         -- Positive control: once the owning team re-enables meetings, the
         -- same update and refresh go through, so the owning team is what
         -- blocked them.
-        put $ npUpdate @MeetingsConfig (LockableFeature FeatureStatusEnabled LockStatusUnlocked def) def
+        put emailsConfig
         updatedWhileEnabled <- updateMeeting zUser1 (Just testConnId) Nothing mid (titleUpdate (unsafeRange "Renamed"))
         refreshedWhileEnabled <- refreshMeetingLink zUser1 (Just testConnId) Nothing mid (API.RefreshMeetingLinkRequest Nothing)
         rpcsWhileEnabled <- length <$> sentRpcs
@@ -4083,19 +4142,11 @@ specCalendarManagedMeetings =
               invitedEmails = []
             }
         wireNewMeeting = (calNewMeeting Nothing) {API.externallyCalendarEventId = Nothing, API.externallyCalendarId = Nothing}
-        noCalendarsLicense =
-          fullLicense
-            { meetings =
-                (meetings fullLicense) {calendarsIntegration = False}
-            }
-        meetingsEnabledConfig =
-          npUpdate @MeetingsConfig
-            (LockableFeature FeatureStatusEnabled LockStatusUnlocked def)
-            $ def
+        meetingsEnabledConfig = meetingsAndPremiumConfig meetingsPremiumAllEnabled
 
     it "creates a google_calendar-managed meeting for the calendar OAuth client" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
       case result of
         Right (Left err) -> fail $ "expected success, got: " <> show err
@@ -4104,7 +4155,7 @@ specCalendarManagedMeetings =
 
     it "treats any non-null externally_managed_by as externally-managed (free text, not value-validated)" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "any-cal")))
       case result of
         Right (Left err) -> fail $ "expected success, got: " <> show err
@@ -4113,7 +4164,7 @@ specCalendarManagedMeetings =
 
     it "echoes externally_managed_by on re-fetch" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $ do
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $ do
           meeting <- createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
           fetched <- getMeeting zUser1 meeting.meeting.id
           pure (meeting.meeting.externallyManagedBy, fmap (.externallyManagedBy) fetched)
@@ -4123,7 +4174,7 @@ specCalendarManagedMeetings =
 
     it "rejects wire-client creation of an externally-managed meeting" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 (Just (ConnId "test-conn")) Nothing (calNewMeeting (Just (API.ExternalManager "google_calendar")))
       case result of
         Right (Left ManagedByCalendar) -> pure ()
@@ -4131,7 +4182,7 @@ specCalendarManagedMeetings =
 
     it "allows the calendar integration (no connection) to delete an externally-managed meeting" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $ do
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $ do
           mwc <- createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
           deleteMeeting zUser1 Nothing (Just calendarCid) ((mwc.meeting).id)
       case result of
@@ -4150,7 +4201,6 @@ specCalendarManagedMeetings =
                 (Left testCodeURIBase)
                 (Map.singleton teamId [teamMember1])
                 meetingsEnabledConfig
-                fullLicense
                 $ do
                   mwc <- createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
                   void $ action ((mwc.meeting).id)
@@ -4183,7 +4233,7 @@ specCalendarManagedMeetings =
                 invitedEmails = [addr]
               }
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $ do
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $ do
           plantTestUser uid1 (Just (unsafeEmailAddress "host" "example.com")) (def :: Locale)
           _ <- createMeeting zUser1 Nothing (Just calendarCid) nm
           sentRpcs
@@ -4195,7 +4245,7 @@ specCalendarManagedMeetings =
     it "externally-managed invitation add dispatches no meeting emails" $ do
       let addr2 = unsafeEmailAddress "invitee2" "example.com"
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $ do
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $ do
           plantTestUser uid1 (Just (unsafeEmailAddress "host" "example.com")) (def :: Locale)
           mwc <- createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
           success <- addInvitedEmails zUser1 Nothing (Just calendarCid) ((mwc.meeting).id) [addr2] Nothing
@@ -4209,16 +4259,36 @@ specCalendarManagedMeetings =
 
     it "creates an outlook-managed meeting for the calendar OAuth client" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "outlook")))
       case result of
         Right (Left err) -> fail $ "expected success, got: " <> show err
         Right (Right _mwc) -> pure ()
         Left _denied -> fail "unexpected CheckDeleteLocalConversation denial"
 
-    it "rejects a calendar-managed create when the license lacks calendarsIntegration" $ do
+    it "rejects a calendar-managed create when meetingsPremium is disabled" $ do
+      let disabledPremium = meetingsAndPremiumConfig def
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig noCalendarsLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) disabledPremium $
+          createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
+      case result of
+        Right (Left MeetingNotLicensed) -> pure ()
+        other -> fail $ "expected MeetingNotLicensed, got: " <> show other
+
+    it "rejects a calendar-managed create when meetingsPremium is enabled but calendarsIntegration is False" $ do
+      let noCalendarsConfig =
+            meetingsAndPremiumConfig
+              (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig True True False))
+      result <-
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) noCalendarsConfig $
+          createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
+      case result of
+        Right (Left MeetingNotLicensed) -> pure ()
+        other -> fail $ "expected MeetingNotLicensed, got: " <> show other
+
+    it "rejects a calendar-managed create for a personal (non-team) user even when meetingsPremium is enabled" $ do
+      result <-
+        runTestStackWithURI now gen (Left testCodeURIBase) Map.empty meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
       case result of
         Right (Left MeetingNotLicensed) -> pure ()
@@ -4229,7 +4299,7 @@ specCalendarManagedMeetings =
       -- OAuth app may act as the calendar integration.
       forM_ [Nothing, Just otherCid] $ \mClient -> do
         result <-
-          runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+          runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
             createMeeting zUser1 Nothing mClient (calNewMeeting (Just (API.ExternalManager "google_calendar")))
         case result of
           Right (Left InvalidCalendarFields) -> pure ()
@@ -4237,7 +4307,7 @@ specCalendarManagedMeetings =
 
     it "rejects every calendar-managed create when no calendar OAuth client is configured" $ do
       result <-
-        runTestStackWithURICfg now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense defaultMeetingSystemConfig {calendarOAuthClients = mempty} $
+        runTestStackWithURICfg now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig defaultMeetingSystemConfig {calendarOAuthClients = mempty} $
           createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
       case result of
         Right (Left InvalidCalendarFields) -> pure ()
@@ -4245,7 +4315,7 @@ specCalendarManagedMeetings =
 
     it "lets another OAuth app create a wire-managed meeting" $ do
       result <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just otherCid) wireNewMeeting
       case result of
         Right (Right mwc) -> mwc.meeting.externallyManagedBy `shouldBe` Nothing
@@ -4253,13 +4323,13 @@ specCalendarManagedMeetings =
 
     it "rejects wire-managed creates by the calendar integration or carrying calendar fields" $ do
       r1 <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing (Just calendarCid) wireNewMeeting
       case r1 of
         Right (Left InvalidCalendarFields) -> pure ()
         other -> fail $ "expected InvalidCalendarFields, got: " <> show other
       r2 <-
-        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $
+        runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $
           createMeeting zUser1 Nothing Nothing (calNewMeeting Nothing)
       case r2 of
         Right (Left InvalidCalendarFields) -> pure ()
@@ -4276,7 +4346,6 @@ specCalendarManagedMeetings =
               (Left testCodeURIBase)
               (Map.singleton teamId [teamMember1])
               meetingsEnabledConfig
-              fullLicense
               $ do
                 mwc <- createMeeting zUser1 Nothing (Just calendarCid) (calNewMeeting (Just (API.ExternalManager "google_calendar")))
                 action ((mwc.meeting).id)
@@ -4302,7 +4371,7 @@ specCalendarManagedMeetings =
 
     it "keeps the calendar integration away from wire-managed meetings, but not other OAuth apps" $ do
       let updateWireMeeting mClient =
-            runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig fullLicense $ do
+            runTestStackWithURI now gen (Left testCodeURIBase) (Map.singleton teamId [teamMember1]) meetingsEnabledConfig $ do
               mwc <- createMeeting zUser1 (Just (ConnId "test-conn")) Nothing wireNewMeeting
               updateMeeting zUser1 Nothing mClient ((mwc.meeting).id) (API.UpdateMeeting Nothing Nothing (Just (fromJust $ checked "Edited")) Nothing Nothing)
       byCalendar <- updateWireMeeting (Just calendarCid)

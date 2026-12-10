@@ -84,8 +84,7 @@ featureAPI =
     <@> mkNamedAPI @'("get", StealthUsersConfig) getFeature
     <@> mkNamedAPI @'("get", CellsInternalConfig) getFeature
     <@> featureAPIGetPut @MeetingsConfig
-    <@> mkNamedAPI @'("get", MeetingsPremiumConfig) getFeature
-    <@> mkNamedAPI @'("put", MeetingsPremiumConfig) setFeature
+    <@> featureAPIGetPut @MeetingsPremiumConfig
     <@> hoistAPI id featureAPIGetPut
     <@> featureAPIGetPut @TotpConfig
 

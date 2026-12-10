@@ -255,6 +255,14 @@ settings:
       defaults:
         status: enabled
         lockStatus: unlocked
+    meetingsPremium:
+      defaults:
+        status: disabled
+        lockStatus: locked
+        config:
+          invitation_links: false
+          emails_sending: false
+          calendars_integration: false
 
 logLevel: Warn
 logNetStrings: false

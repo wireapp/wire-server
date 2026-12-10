@@ -330,23 +330,36 @@ zone id (e.g. `"Europe/Berlin"`, the default) used as the `tzid` for meetings
 created by legacy clients (< V17), which send an `end_time` instead of the V17
 `duration` + `tzid` fields. It has no effect on V17+ clients.
 
-### Meetings Premium (deprecated)
+### Meetings Premium
 
-> **Deprecated (WPB-26771).** The `meetingsPremium` feature flag no longer
-> affects meeting behaviour. Team meetings are always non-trial regardless of
-> this flag's value. The flag and its data type are retained for backward
-> compatibility.
+The `meetingsPremium` team feature flag controls per-team access to premium
+meeting capabilities:
 
-The flag now defaults to **enabled and locked** and the Helm configuration
-override has been removed (operators can no longer change it via Helm). The
-`MeetingsPremiumConfig` type carries a `DEPRECATED` pragma. The public
-`GET/PUT /teams/:tid/features/meetingsPremium` endpoints and the internal
-lock-status endpoints have no behavioural effect and now return 404 at API
-version v17; they remain available through v16.
+```yaml
+meetingsPremium:
+  defaults:
+    status: disabled
+    lockStatus: locked
+    config:
+      invitation_links: false
+      emails_sending: false
+      calendars_integration: false
+```
 
-The aggregate list endpoints (`GET /feature-configs`,
-`GET /teams/:tid/features`) continue to include `meetingsPremium` at all API
-versions, including v17.
+- `invitation_links`: enables join-by-link (`GET /meeting/:domain/:key/:code/code-check`
+  and `POST /meeting/:domain/:key/:code/join`) for the team's meetings.
+- `emails_sending`: enables meeting invitation, update, and cancellation emails
+  for the team's meetings (in addition to `settings.meetings.emailsEnabled`).
+- `calendars_integration`: enables creating externally-managed calendar meetings
+  for the team's users.
+
+All reads (`GET /teams/:tid/features/meetingsPremium`, `GET /teams/:tid/features`,
+`GET /feature-configs`, and server defaults) are clamped against the live
+deployment license (`license_content.meetings`). Writes (`PUT`/`PATCH`) that
+enable `meetingsPremium` on an unlicensed deployment or set any attribute not
+covered by the deployment license are rejected with `403 id-feature-error`.
+Personal (non-team) users always observe `meetingsPremium` as disabled, locked,
+and all-`false`, and are always denied these capabilities.
 
 ### Background Effects (deprecated)
 
@@ -962,8 +975,9 @@ accepted), `tenant_id`/`license_id`, `licensed_domains`,
 `{entitlements, meetings, limits}` — `entitlements` is a flat list of RFC
 feature names (parsed and preserved; no gate reads it yet), `meetings` carries
 the per-feature meeting booleans (`invitation_links`, `emails_sending`,
-`calendars_integration`; `invitation_links` gates join-by-link), and `limits`
-is accepted and preserved but unused.
+`calendars_integration`) that bound the `meetingsPremium` team feature flag
+(rather than gating endpoints directly), and `limits` is accepted and preserved
+but unused.
 
 Two config keys accept the payload:
 
@@ -979,8 +993,10 @@ license: <same payload>
 Semantics:
 
 - Unset (or invalid / not covering this domain / outside its validity window),
-  the interpreter serves the "missing license"; in particular the meeting
-  join-by-link endpoints return `403 id-feature-error`.
+  the interpreter serves the "missing license"; `meetingsPremium` reads clamp
+  to disabled/all-`false`, writes enabling it return `403 id-feature-error`,
+  and the gated meeting capabilities (join-by-link, meeting emails, calendar
+  integration) are denied.
 - In the helm chart, set the single top-level `license` value; it is rendered
   into both services' config keys above. The `WIRE_LICENSE` environment
   variable is no longer read.
