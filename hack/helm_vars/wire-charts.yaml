@@ -1,0 +1,34 @@
+# Integration charts published under quay.io/wire/charts/{channel}.
+cassandra-ephemeral:
+  channel: stable
+  version: 6.0.0
+elasticsearch-ephemeral:
+  channel: stable
+  version: 6.0.0
+fake-aws-s3:
+  channel: stable
+  version: 6.0.0
+fake-aws-ses:
+  channel: stable
+  version: 6.0.0
+fake-aws-sns:
+  channel: stable
+  version: 6.0.0
+fake-aws-sqs:
+  channel: stable
+  version: 6.0.0
+ingress-nginx-controller:
+  channel: stable
+  version: 6.1.0
+k8ssandra-test-cluster:
+  channel: stable
+  version: 6.0.0
+nginx-ingress-services:
+  channel: stable
+  version: 6.0.0
+redis-ephemeral:
+  channel: stable
+  version: 6.0.0
+wire-ingress:
+  channel: stable
+  version: 6.0.0

@@ -471,6 +471,7 @@ let
     pkgs.helmfile
     pkgs.hlint
     pkgs.jq
+    pkgs.yq
     pkgs.kubectl
     pkgs.kubelogin-oidc
     pkgs.nixpkgs-fmt
@@ -558,7 +559,6 @@ let
       ]))
     pkgs.rsync
     pkgs.wget
-    pkgs.yq
     pkgs.nginz
     pkgs.rabbitmqadmin
     pkgs.postgresql
