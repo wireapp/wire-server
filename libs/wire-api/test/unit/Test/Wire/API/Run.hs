@@ -22,6 +22,7 @@ import System.IO.Unsafe (unsafePerformIO)
 import Test.Tasty
 import Test.Wire.API.Call.Config qualified as Call.Config
 import Test.Wire.API.Conversation qualified as Conversation
+import Test.Wire.API.Event.Transmit qualified as Event.Transmit
 import Test.Wire.API.MLS qualified as MLS
 import Test.Wire.API.MLS.Group qualified as Group
 import Test.Wire.API.MLS.KeyRotation qualified as KeyRotation
@@ -56,6 +57,7 @@ main =
       "Tests"
       [ Call.Config.tests,
         Team.Member.tests,
+        Event.Transmit.tests,
         Team.Export.tests,
         Team.FeatureFlags.tests,
         User.tests,
