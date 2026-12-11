@@ -153,6 +153,13 @@ cr: c db-migrate
 crm: c db-migrate
 	./dist/run-services -m
 
+# Like `cr`, but galley writes a heap profile by closure type to
+# services/galley/galley@<domain>.eventlog.  View with `eventlog2html`.
+# Consider `optimization: True` in cabal.project.local first.
+.PHONY: cr-heapprof
+cr-heapprof: c db-migrate
+	RTS_OPTS_galley='-hT -i0.2 -l' ./dist/run-services
+
 # Run integration from new test suite
 # Usage: make devtest
 # Usage: TEST_INCLUDE=test1,test2 make devtest

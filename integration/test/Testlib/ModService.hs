@@ -577,7 +577,13 @@ withProcess artifacts resource service = do
           createServiceInstance params
         where
           createServiceInstance params = do
-            (_, Just stdoutHdl, Just stderrHdl, ph) <- createProcess (proc exe params) {cwd = cwd, std_out = CreatePipe, std_err = CreatePipe}
+            -- Debugging aid (see `make cr-heapprof`): extra RTS options per service.
+            rtsOpts <- lookupEnv ("RTS_OPTS_" <> execName)
+            let rtsParams = foldMap (\opts -> ["+RTS"] <> words opts <> ["-ol" <> execName <> "@" <> domain <> ".eventlog", "-RTS"]) rtsOpts
+            (_, Just stdoutHdl, Just stderrHdl, ph) <- createProcess (proc exe (params <> rtsParams)) {cwd = cwd, std_out = CreatePipe, std_err = CreatePipe}
+            -- TODO: keep this profiling functionality in the code
+            -- somehow, to be turned on when debugging memory via
+            -- shell var whenever interested in heaps.
             let colorize = fromMaybe id (lookup execName processColors)
             void $ forkIO $ logToConsoleDebug (Just stdOut) colorize prefix stdoutHdl
             void $ forkIO $ logToConsoleDebug (Just stdErr) colorize prefix stderrHdl
