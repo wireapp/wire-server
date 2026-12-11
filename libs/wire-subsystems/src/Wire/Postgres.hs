@@ -45,6 +45,7 @@ module Wire.Postgres
     useWithResetAndRetry,
     runPipeline,
     parseCount,
+    isUniqueViolationOn,
     PGConstraints,
 
     -- * Query builder
@@ -225,6 +226,15 @@ runPipeline ::
   Sem r a
 runPipeline p =
   runSession $ pipeline p
+
+-- | Whether a statement failed with a unique violation on the named
+-- constraint (Postgres names it in the error message).
+isUniqueViolationOn :: Text -> Hasql.UsageError -> Bool
+isUniqueViolationOn constraint = \case
+  Hasql.SessionError (StatementSessionError _ _ _ _ _ (ServerStatementError (ServerError errCode msg _ _ _))) ->
+    Text.encodeUtf8 errCode == PostgreSQL.unique_violation
+      && ("\"" <> constraint <> "\"") `Text.isInfixOf` msg
+  _ -> False
 
 class PostgresValue a where
   postgresType :: Text

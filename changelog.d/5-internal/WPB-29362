@@ -1,0 +1,1 @@
+Require a join-code row for every meeting in Postgres with a foreign key from `meetings(id)` to `conversation_codes(conversation)`, which holds the meeting id for meeting codes, and delete the meeting row before its join code.

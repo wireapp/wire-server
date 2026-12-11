@@ -17,7 +17,7 @@
 
 -- | Helpers for executing raw SQL against the galley Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql) where
+module Testlib.PG (execSql, execSqlExpectingError) where
 
 import Control.Exception (try)
 import qualified Data.ByteString.Lazy as BS
@@ -39,7 +39,23 @@ import Testlib.Prelude
 -- precedence as galley (see 'lookupPassword' for the accepted file formats).
 -- Fails if @psql@ exits non-zero.
 execSql :: (HasCallStack) => BackendResource -> Text -> App ()
-execSql resource sql = do
+execSql resource sql =
+  tryExecSql resource sql >>= \case
+    Right () -> pure ()
+    Left err -> failApp $ "psql failed running: " <> T.unpack sql <> "\n" <> err
+
+-- | Run a statement that must fail with an error mentioning the given text
+-- (e.g. a constraint name), so tests can assert on expected database errors.
+execSqlExpectingError :: (HasCallStack) => BackendResource -> String -> Text -> App ()
+execSqlExpectingError resource needle sql =
+  tryExecSql resource sql >>= \case
+    Right () -> assertFailure ("statement unexpectedly succeeded: " <> T.unpack sql)
+    Left err -> assertBool ("expected " <> show needle <> " in: " <> err) (needle `isInfixOf` err)
+
+-- | Like 'execSql', but returns @psql@'s standard error output as 'Left'
+-- when the statement fails instead of failing the test.
+tryExecSql :: (HasCallStack) => BackendResource -> Text -> App (Either String ())
+tryExecSql resource sql = do
   cfg <- readServiceConfig Galley
   host <- cfgStr cfg "postgresql.host"
   port <- cfgStr cfg "postgresql.port"
@@ -54,16 +70,10 @@ execSql resource sql = do
         )
           { env = Just (maybe baseEnv (\pw -> ("PGPASSWORD", pw) : filter ((/= "PGPASSWORD") . fst) baseEnv) mPassword)
           }
-  (_, _, _, ph) <- liftIO $ createProcess cp
-  exitCode <- liftIO $ waitForProcess ph
-  case exitCode of
-    ExitSuccess -> pure ()
-    ExitFailure code ->
-      failApp
-        $ "psql failed (exit "
-        <> show code
-        <> ") running: "
-        <> T.unpack sql
+  (exitCode, _out, err) <- liftIO $ readCreateProcessWithExitCode cp ""
+  pure $ case exitCode of
+    ExitSuccess -> Right ()
+    ExitFailure code -> Left ("psql exited with " <> show code <> ": " <> err)
 
 -- | Resolve the DB password: the @postgresqlPassword@ secret file wins over
 -- the inline @postgresql.password@ value. The file is expected to hold a
