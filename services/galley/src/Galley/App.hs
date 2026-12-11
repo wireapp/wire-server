@@ -109,7 +109,7 @@ import Wire.CodeStore.Cassandra
 import Wire.CodeStore.DualWrite
 import Wire.CodeStore.Postgres
 import Wire.ConversationStore (ConversationStore, MLSCommitLockStore)
-import Wire.ConversationStore.Cassandra (MigrationError (..), interpretConversationStoreByMigration, interpretMLSCommitLockStoreToCassandra)
+import Wire.ConversationStore.Cassandra (MigrationError (..), interpretConversationStoreByMigration)
 import Wire.ConversationSubsystem
 import Wire.ConversationSubsystem.Interpreter (ConversationSubsystemError, GroupInfoCheckEnabled (..), IntraListing (IntraListing), interpretConversationSubsystem)
 import Wire.CustomBackendStore
@@ -142,6 +142,7 @@ import Wire.Licensing.License qualified as Licensing
 import Wire.ListItems (ListItems)
 import Wire.ListItems.Team.Cassandra (interpretTeamListToCassandra)
 import Wire.ListItems.Team.Postgres (interpretTeamListToPostgres)
+import Wire.MLSCommitLockStore.CassandraAndPostgres (interpretMLSCommitLockStoreToCassandraAndPostgres, newCommitLockSlots)
 import Wire.MeetingNotifier (MeetingNotifier)
 import Wire.MeetingNotifier.Interpreter (interpretMeetingNotifier)
 import Wire.MeetingsStore (MeetingsStore)
@@ -364,8 +365,9 @@ createEnv o l = do
   h2mgr <- initHttp2Manager
   codeURIcfg <- validateOptions o
   postgres <- initPostgresPool o._postgresqlPool o._postgresql o._postgresqlPassword
+  commitLockSlots <- newCommitLockSlots (max 1 (o._postgresqlPool.size `div` 2))
   let disableTlsV1 = True
-  Env (RequestId defRequestId) o l mgr h2mgr (o ^. O.federator) (o ^. O.brig) cass postgres
+  Env (RequestId defRequestId) o l mgr h2mgr (o ^. O.federator) (o ^. O.brig) cass postgres commitLockSlots
     <$> Q.new 16000
     <*> initExtEnv disableTlsV1
     <*> maybe (pure Nothing) (\jo -> fmap Just (Aws.mkEnv l mgr (jo ^. O.endpoint) (jo ^. O.queueName))) (o ^. journal)
@@ -602,7 +604,7 @@ evalGalley e =
         . teamMemberStoreWithPagingInterpreter
         . teamMemberStoreInterpreter
         . teamFeatureStoreInterpreter
-        . interpretMLSCommitLockStoreToCassandra (e ^. cstate)
+        . interpretMLSCommitLockStoreToCassandraAndPostgres (e ^. cstate) (e ^. hasqlPool) (e ^. mlsCommitLockGuard)
         . convStoreInterpreter
         . interpretTeamNotificationStoreToCassandra
         . interpretServiceStoreToCassandra (e ^. cstate)

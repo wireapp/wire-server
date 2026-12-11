@@ -428,6 +428,7 @@ library
     Wire.MeetingsSubsystem.Notification
     Wire.Migration
     Wire.MigrationLock
+    Wire.MLSCommitLockStore.CassandraAndPostgres
     Wire.MlsKeyPackageStore
     Wire.MlsKeyPackageStore.Cassandra
     Wire.MlsKeyPackageSubsystem
