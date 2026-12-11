@@ -60,8 +60,8 @@ inMemoryInvitationStoreInterpreter = interpret \case
   LookupInvitationsByEmail em ->
     let c i = guard (i.email == em) $> i
      in mapMaybe c . elems <$> get @(Map (TeamId, InvitationId) _)
-  CleanupScimInvitationClaims _ -> error "CleanupScimInvitationClaims"
-  ReserveScimInvitation tid email iid _expiresAt -> do
+  CleanupInvitationEmailClaims _ -> error "CleanupInvitationEmailClaims"
+  ReserveInvitationEmail tid email iid _expiresAt -> do
     let key = (tid, emailKeyUniq (mkEmailKey email))
     previous <- gets (!? key)
     available <- case previous of
@@ -70,9 +70,9 @@ inMemoryInvitationStoreInterpreter = interpret \case
       Just (_, False) -> pure False
     when available $ modify (M.insert key (iid, False))
     pure available
-  CompleteScimInvitation tid email iid ->
+  CompleteInvitationEmailClaim tid email iid ->
     modify $ M.adjust (\claim@(owner, _) -> if owner == iid then (iid, True) else claim) (tid, emailKeyUniq (mkEmailKey email))
-  CancelScimInvitation tid email iid ->
+  CancelInvitationEmailClaim tid email iid ->
     modify $ M.update (\claim -> if claim == (iid, False) then Nothing else Just claim) (tid, emailKeyUniq (mkEmailKey email))
   InsertPendingScimUser tid email uid ->
     modify @(Map (TeamId, EmailAddress) [UserId]) (M.insertWith (++) (tid, email) [uid])
