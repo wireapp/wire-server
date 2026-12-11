@@ -1,6 +1,6 @@
 tags:
   nginz: true
-  federation: true 
+  federation: true
   backoffice: true
   legalhold: false
   sftd: false
@@ -324,6 +324,8 @@ galley:
       oauthAuthCode: {{ .Values.oauthAuthCodeStore }}
       properties: {{ .Values.propertiesStore }}
       notifications: {{ .Values.notificationsStore }}
+      federationDomainConfig: {{ .Values.federationDomainConfigStore }}
+
     settings:
       maxConvAndTeamSize: 16
       maxTeamSize: 32
