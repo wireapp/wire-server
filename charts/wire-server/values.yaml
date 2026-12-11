@@ -112,6 +112,7 @@ galley:
       properties: cassandra
       notifications: cassandra
       clients: cassandra
+      providerPassword: cassandra
     settings:
       httpPoolSize: 128
       maxTeamSize: 10000

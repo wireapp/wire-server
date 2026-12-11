@@ -192,6 +192,7 @@ postgresMigration:
   oauthAuthCode: postgresql
   properties: postgresql
   notifications: postgresql
+  providerPassword: postgresql
 
 optSettings:
   setActivationTimeout: 4
