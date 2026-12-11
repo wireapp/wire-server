@@ -1,0 +1,1 @@
+New installations can store MLS key packages in PostgreSQL by setting `postgresMigration.mlsKeyPackages` to `postgresql`. Keep `cassandra` on existing Cassandra installations until a data migration is available. Brig rejects `migration-to-postgresql` for this store. PostgreSQL claims consume packages atomically across Brig instances.

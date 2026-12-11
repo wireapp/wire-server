@@ -21,6 +21,7 @@ module Wire.MlsKeyPackageStore where
 
 import Data.Id
 import Data.Map qualified as Map
+import Imports
 import Polysemy
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
@@ -31,6 +32,10 @@ data MlsKeyPackageStore m a where
   LookupKeyPackagesBulk :: [(UserId, ClientId, CipherSuiteTag)] -> MlsKeyPackageStore m (Map.Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)])
   DeleteKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
   DeleteAllKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
-  DeleteKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> KeyPackageRef -> MlsKeyPackageStore m ()
+  -- | Remove and return one of the previously read, validated candidates.
+  -- PostgreSQL claims from the supplied refs atomically and returns 'Nothing'
+  -- if no candidate can be claimed. Cassandra uses the supplied package data
+  -- and deletes the chosen ref without reading the partition again.
+  ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
 
 makeSem ''MlsKeyPackageStore

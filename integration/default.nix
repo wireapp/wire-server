@@ -40,6 +40,7 @@
 , extra
 , filepath
 , haskell-src-exts
+, hasql
 , hex
 , HsOpenSSL
 , http-client
@@ -55,6 +56,7 @@
 , network
 , network-uri
 , optparse-applicative
+, pqi-ffi
 , process
 , proto-lens
 , QuickCheck
@@ -91,7 +93,9 @@
 , warp
 , warp-tls
 , websockets
+, wire-api
 , wire-message-proto-lens
+, wire-subsystems
 , wreq
 , xml
 , xml-conduit
@@ -147,6 +151,7 @@ mkDerivation {
     extended
     extra
     filepath
+    hasql
     hex
     HsOpenSSL
     http-client
@@ -161,6 +166,7 @@ mkDerivation {
     network
     network-uri
     optparse-applicative
+    pqi-ffi
     process
     proto-lens
     QuickCheck
@@ -197,7 +203,9 @@ mkDerivation {
     warp
     warp-tls
     websockets
+    wire-api
     wire-message-proto-lens
+    wire-subsystems
     wreq
     xml
     xml-conduit

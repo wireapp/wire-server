@@ -308,6 +308,7 @@ library
     , extended
     , extra
     , filepath
+    , hasql
     , hex
     , HsOpenSSL
     , http-client
@@ -322,6 +323,7 @@ library
     , network
     , network-uri
     , optparse-applicative
+    , pqi-ffi
     , process
     , proto-lens
     , QuickCheck
@@ -358,7 +360,9 @@ library
     , warp
     , warp-tls
     , websockets
+    , wire-api
     , wire-message-proto-lens
+    , wire-subsystems
     , wreq
     , xml
     , xml-conduit
