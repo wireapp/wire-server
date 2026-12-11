@@ -65,7 +65,24 @@ testBasicFederationAcrossVersions pair = do
         runWithStableDomain stableDomain = do
           localDomain <- resolveDomain pair'.localFedVersion stableDomain
           remoteDomain <- resolveDomain pair'.remoteFedVersion stableDomain
+          warmFederatorIngress localDomain remoteDomain
           action localDomain remoteDomain
+
+        -- Ride out transient federator-ingress unavailability on the remote
+        -- side (remote ingress controller answering 503, surfaced to the test
+        -- as 533), the same way 'warmupFederation' handles the static
+        -- domain1 <-> domain2 and domain1 -> fed-v* paths.  Probing for every
+        -- pair also covers what no startup warmup reaches: legacy origins
+        -- (fed-v* -> anything) and current-stable -> fed-v*.  The probe is the
+        -- @brig/api-version@ RPC every federation version serves, with the
+        -- usual origin header, so legacy federators handle it unchanged.
+        warmFederatorIngress :: (HasCallStack) => Value -> Value -> App ()
+        warmFederatorIngress localVal remoteVal = do
+          localDomain <- asString localVal
+          remoteDomain <- asString remoteVal
+          retryRequestUntil
+            (checkFederationIngress localDomain remoteDomain)
+            ("Federator ingress (" <> localDomain <> " -> " <> remoteDomain <> ")")
 
         resolveDomain :: (HasCallStack) => FedVersion -> Maybe String -> App Value
         resolveDomain (FedVersionLegacy version) _ = make (AnyFedDomain version)
