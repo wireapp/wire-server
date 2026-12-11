@@ -1156,6 +1156,32 @@ optSettings:
 
 any key package whose expiry date is set further than 15 days after upload time will be rejected.
 
+#### `publishMlsKeyRevisions`
+
+Optional boolean. Defaults to `false` when omitted. Set
+`brig.config.optSettings.publishMlsKeyRevisions` in Helm values, or set the
+following in Brig's configuration file:
+
+```yaml
+# brig.yaml
+optSettings:
+  publishMlsKeyRevisions: true
+```
+
+When enabled, rotating an MLS signature key publishes a new package revision
+and invalidates all prior packages for that client across cipher suites.
+Revisioned packages use PostgreSQL. Legacy packages stay in their configured
+store and require no backfill.
+
+1. Apply the database migrations and finish upgrading every Brig replica with
+   the flag off. An older replica can serve invalidated packages if a newer
+   replica publishes a revision during the upgrade.
+2. Set the flag to `true` and roll out the Brig configuration.
+
+Turning the flag off prevents first publication for other clients. Clients that
+already published a revision continue to use revisioned packages. After the
+first publication, only roll back to Brig versions that understand revisions.
+
 ### Federated domain specific configuration settings
 
 #### Restrict user search
@@ -2532,7 +2558,7 @@ The current settings and their background-worker flags are:
 - `properties` -> none. Data migration is not supported yet: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` does not carry over user properties already stored in Cassandra, so use `postgresql` only for fresh deployments.
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
-- `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `mlsKeyPackages` -> none. Selects Brig's store for legacy MLS key packages. Packages scoped to a key revision always use PostgreSQL. See [MLS key revision publication](#publishmlskeyrevisions) and [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,

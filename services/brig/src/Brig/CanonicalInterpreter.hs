@@ -121,10 +121,11 @@ import Wire.InvitationStore.Postgres (interpretInvitationStore)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
-import Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreToCassandra)
+import Wire.MlsKeyPackageStore.Cassandra (interpretMlsKeyPackageStoreWithCassandraLegacy)
 import Wire.MlsKeyPackageStore.Postgres (interpretMlsKeyPackageStoreToPostgres)
 import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem)
 import Wire.MlsKeyPackageSubsystem.Interpreter (interpretMlsKeyPackageSubsystem)
+import Wire.MlsKeyRotationSubsystem (MlsKeyRotationSubsystem, interpretMlsKeyRotationSubsystem)
 import Wire.NonceStore
 import Wire.NonceStore.Cassandra
 import Wire.NonceStore.DualWrite
@@ -235,6 +236,7 @@ type BrigLowerLevelEffects =
      BackgroundJobPublisher,
      RateLimit,
      UserKeyStore,
+     MlsKeyRotationSubsystem,
      MlsKeyPackageSubsystem,
      MlsKeyPackageStore,
      UserStore,
@@ -420,11 +422,13 @@ runBrigToIO e (AppT ma) = do
                 e.randomPrekeyLocalLock,
             casClient = e.casClient
           }
+      publishRevisions = fromMaybe False e.settings.publishMlsKeyRevisions
       clientSubsystemConfig =
         ClientSubsystemConfig
           { userMaxPermClients = fromMaybe Opt.defUserMaxPermClients e.settings.userMaxPermClients,
             consumableNotificationsEnabled = e.settings.consumableNotifications,
-            keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime
+            keyPackageMaximumLifetime = e.settings.keyPackageMaximumLifetime,
+            publishMlsKeyRevisions = publishRevisions
           }
       backendNotificationQueueEnv =
         BackendNotificationQueueAccess.Env
@@ -450,8 +454,8 @@ runBrigToIO e (AppT ma) = do
       -- Clients have no dual-write interpreter; 'MigrationToPostgresql' is
       -- rejected at startup in 'Brig.App.newEnv'.
       clientStore = case e.postgresMigration.clients of
-        CassandraStorage -> interpretClientStoreCassandra clientStoreCassandraEnv
-        PostgresqlStorage -> interpretClientStoreToPostgres
+        CassandraStorage -> interpretClientStoreCassandra publishRevisions clientStoreCassandraEnv
+        PostgresqlStorage -> interpretClientStoreToPostgres publishRevisions
         MigrationToPostgresql ->
           error "brig.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
 
@@ -511,7 +515,7 @@ runBrigToIO e (AppT ma) = do
               . raiseUnder2
 
       mlsKeyPackageStore = case e.postgresMigration.mlsKeyPackages of
-        CassandraStorage -> interpretMlsKeyPackageStoreToCassandra e.casClient
+        CassandraStorage -> interpretMlsKeyPackageStoreWithCassandraLegacy e.casClient
         MigrationToPostgresql ->
           error "brig.yaml: postgresMigration.mlsKeyPackages: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
         PostgresqlStorage -> interpretMlsKeyPackageStoreToPostgres
@@ -645,6 +649,7 @@ runBrigToIO e (AppT ma) = do
               . userStoreInterpreter
               . mlsKeyPackageStore
               . interpretMlsKeyPackageSubsystem e.settings.keyPackageMaximumLifetime e.keyPackageLocalLock
+              . interpretMlsKeyRotationSubsystem
               . interpretUserKeyStoreCassandra e.casClient
               . interpretRateLimit e.rateLimitEnv
               . interpretBackgroundJobPublisherRabbitMQ e.requestId e.amqpJobsPublisherChannel

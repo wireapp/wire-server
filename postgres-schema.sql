@@ -1935,7 +1935,8 @@ CREATE TABLE public.clients (
     cookie text,
     model text,
     capabilities integer[],
-    last_active timestamp with time zone
+    last_active timestamp with time zone,
+    mls_key_revision uuid
 );
 
 
@@ -2198,6 +2199,19 @@ CREATE TABLE public.meetings (
 ALTER TABLE public.meetings OWNER TO "wire-server";
 
 --
+-- Name: mls_client_retirements; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_client_retirements (
+    user_id uuid NOT NULL,
+    client_id text NOT NULL,
+    next_revision uuid NOT NULL
+);
+
+
+ALTER TABLE public.mls_client_retirements OWNER TO "wire-server";
+
+--
 -- Name: mls_group_member_client; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2228,18 +2242,6 @@ CREATE TABLE public.mls_history_client (
 ALTER TABLE public.mls_history_client OWNER TO "wire-server";
 
 --
--- Name: mls_public_keys; Type: TABLE; Schema: public; Owner: wire-server
---
-
-CREATE TABLE public.mls_public_keys (
-    user_id uuid NOT NULL,
-    client_id text NOT NULL,
-    sig_scheme text NOT NULL,
-    key bytea NOT NULL
-);
-
-
-ALTER TABLE public.mls_public_keys OWNER TO "wire-server";
 -- Name: mls_key_packages; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2253,6 +2255,36 @@ CREATE TABLE public.mls_key_packages (
 
 
 ALTER TABLE public.mls_key_packages OWNER TO "wire-server";
+
+--
+-- Name: mls_key_packages_by_revision; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_key_packages_by_revision (
+    user_id uuid NOT NULL,
+    client text NOT NULL,
+    revision uuid NOT NULL,
+    cipher_suite integer NOT NULL,
+    ref bytea NOT NULL,
+    data bytea NOT NULL
+);
+
+
+ALTER TABLE public.mls_key_packages_by_revision OWNER TO "wire-server";
+
+--
+-- Name: mls_public_keys; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_public_keys (
+    user_id uuid NOT NULL,
+    client_id text NOT NULL,
+    sig_scheme text NOT NULL,
+    key bytea NOT NULL
+);
+
+
+ALTER TABLE public.mls_public_keys OWNER TO "wire-server";
 
 --
 -- Name: nonce; Type: TABLE; Schema: public; Owner: wire-server
@@ -2315,6 +2347,7 @@ CREATE TABLE public.prekeys (
 
 ALTER TABLE public.prekeys OWNER TO "wire-server";
 
+--
 -- Name: properties; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2450,7 +2483,6 @@ CREATE TABLE public.team_member (
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
 
-
 --
 -- Name: user_client_index; Type: TABLE; Schema: public; Owner: wire-server
 --
@@ -2462,7 +2494,6 @@ CREATE TABLE public.user_client_index (
 
 
 ALTER TABLE public.user_client_index OWNER TO "wire-server";
-
 
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
@@ -2968,6 +2999,14 @@ ALTER TABLE ONLY public.meetings
 
 
 --
+-- Name: mls_client_retirements mls_client_retirements_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.mls_client_retirements
+    ADD CONSTRAINT mls_client_retirements_pkey PRIMARY KEY (user_id, client_id);
+
+
+--
 -- Name: mls_group_member_client mls_group_member_client_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -2984,16 +3023,27 @@ ALTER TABLE ONLY public.mls_history_client
 
 
 --
--- Name: mls_public_keys mls_public_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+-- Name: mls_key_packages_by_revision mls_key_packages_by_revision_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
-ALTER TABLE ONLY public.mls_public_keys
-    ADD CONSTRAINT mls_public_keys_pkey PRIMARY KEY (user_id, client_id, sig_scheme);
+ALTER TABLE ONLY public.mls_key_packages_by_revision
+    ADD CONSTRAINT mls_key_packages_by_revision_pkey PRIMARY KEY (user_id, client, revision, cipher_suite, ref);
+
+
+--
 -- Name: mls_key_packages mls_key_packages_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
 ALTER TABLE ONLY public.mls_key_packages
     ADD CONSTRAINT mls_key_packages_pkey PRIMARY KEY (user_id, client, cipher_suite, ref);
+
+
+--
+-- Name: mls_public_keys mls_public_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.mls_public_keys
+    ADD CONSTRAINT mls_public_keys_pkey PRIMARY KEY (user_id, client_id, sig_scheme);
 
 
 --
@@ -3027,6 +3077,8 @@ ALTER TABLE ONLY public.password_reset
 ALTER TABLE ONLY public.prekeys
     ADD CONSTRAINT prekeys_pkey PRIMARY KEY (user_id, client_id, key);
 
+
+--
 -- Name: properties properties_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 

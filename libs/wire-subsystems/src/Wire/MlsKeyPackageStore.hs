@@ -26,16 +26,19 @@ import Polysemy
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 
+-- | 'Nothing' addresses the packages that predate key revision tracking.
+-- A revision scopes every operation, including deletion and consumption.
+type KeyPackageScope = (Maybe MLSKeyRevision, UserId, ClientId, CipherSuiteTag)
+
 data MlsKeyPackageStore m a where
-  InsertKeyPackages :: UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> MlsKeyPackageStore m ()
-  LookupKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> MlsKeyPackageStore m [(KeyPackageRef, KeyPackageData)]
-  LookupKeyPackagesBulk :: [(UserId, ClientId, CipherSuiteTag)] -> MlsKeyPackageStore m (Map.Map (UserId, ClientId, CipherSuiteTag) [(KeyPackageRef, KeyPackageData)])
-  DeleteKeyPackages :: UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
-  DeleteAllKeyPackages :: UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
+  InsertKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> [(KeyPackageRef, CipherSuiteTag, KeyPackageData)] -> MlsKeyPackageStore m ()
+  LookupKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> MlsKeyPackageStore m [(KeyPackageRef, KeyPackageData)]
+  LookupKeyPackagesBulk :: [KeyPackageScope] -> MlsKeyPackageStore m (Map.Map KeyPackageScope [(KeyPackageRef, KeyPackageData)])
+  DeleteKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
+  DeleteAllKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
   -- | Remove and return one of the previously read, validated candidates.
-  -- PostgreSQL claims from the supplied refs atomically and returns 'Nothing'
-  -- if no candidate can be claimed. Cassandra uses the supplied package data
-  -- and deletes the chosen ref without reading the partition again.
-  ClaimKeyPackage :: UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
+  -- Return a package only if it was consumed by this claim. PostgreSQL tries
+  -- all supplied refs, while Cassandra attempts a conditional delete of one.
+  ClaimKeyPackage :: Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> [(KeyPackageRef, KeyPackageData)] -> MlsKeyPackageStore m (Maybe (KeyPackageRef, KeyPackageData))
 
 makeSem ''MlsKeyPackageStore

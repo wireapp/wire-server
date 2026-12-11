@@ -31,6 +31,7 @@ import Data.Qualified
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, getCurrentTime, nominalDay)
+import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.Error
@@ -71,9 +72,10 @@ import Wire.FederationAPIAccess
 import Wire.FederationAPIAccess.Interpreter
 import Wire.GalleyAPIAccess hiding (newClient)
 import Wire.InternalEvent
-import Wire.MlsKeyPackageStore (MlsKeyPackageStore, deleteKeyPackages, insertKeyPackages)
-import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..))
+import Wire.MlsKeyPackageStore (MlsKeyPackageStore, claimKeyPackage, deleteAllKeyPackages, deleteKeyPackages, insertKeyPackages, lookupKeyPackagesBulk)
+import Wire.MlsKeyPackageSubsystem (MlsKeyPackageSubsystem (..), insertMlsKeyPackages)
 import Wire.MlsKeyPackageSubsystem.Interpreter (deleteMlsKeyPackagesNotSignedBy)
+import Wire.MlsKeyRotationSubsystem
 import Wire.MockInterpreters
 import Wire.MockInterpreters.MlsKeyPackageStore
 import Wire.NotificationSubsystem
@@ -81,6 +83,7 @@ import Wire.Sem.Concurrency
 import Wire.Sem.Concurrency.Sequential
 import Wire.Sem.Logger
 import Wire.Sem.Now (Now)
+import Wire.Sem.Random (Random)
 import Wire.StoredUser
 import Wire.Util
 
@@ -94,7 +97,9 @@ data ClientSubsystemTestResult a = ClientSubsystemTestResult
   }
 
 type ClientSubsystemTestEffects =
-  [ ClientStore,
+  [ MlsKeyRotationSubsystem,
+    Random,
+    ClientStore,
     State ClientStoreState,
     MlsKeyPackageSubsystem,
     MlsKeyPackageStore,
@@ -153,7 +158,7 @@ runClientSubsystemTestWith now initialKeyPackages users action =
           . noopLogger
           . noFederationAPIAccess @_ @FederatorClient
           . runInputConst (toLocalUnsafe testDomain ())
-          . runInputConst (ClientSubsystemConfig 7 False Nothing)
+          . runInputConst (ClientSubsystemConfig 7 False Nothing True)
           . inMemoryDeleteQueueInterpreter
           . noopEmailSubsystemInterpreter
           . miniEventInterpreter
@@ -164,13 +169,15 @@ runClientSubsystemTestWith now initialKeyPackages users action =
           . clientMlsKeyPackageSubsystem
           . evalState emptyClientStoreState
           . runInMemoryClientStoreInterpreterWithState
+          . runRandomPure
+          . interpretMlsKeyRotationSubsystem
           $ interpreted
    in ClientSubsystemTestResult {authState, result = fromRight (error "unexpected federation error") result, deletions, events, pushes, keyPackages}
 
 -- | The key package operations used by the client subsystem.
 clientMlsKeyPackageSubsystem :: (Member MlsKeyPackageStore r) => InterpreterFor MlsKeyPackageSubsystem r
 clientMlsKeyPackageSubsystem = interpret \case
-  InsertMlsKeyPackages uid cid packages -> insertKeyPackages uid cid packages
+  InsertMlsKeyPackages uid cid packages -> insertKeyPackages Nothing uid cid packages
   DeleteMlsKeyPackagesNotSignedBy uid cid scheme key -> deleteMlsKeyPackagesNotSignedBy uid cid scheme key
   _ -> error "Unimplemented MlsKeyPackageSubsystem operation in mock"
 
@@ -557,12 +564,119 @@ instance Arbitrary FakeUpdateClient where
 
 keyRotationSpec :: Spec
 keyRotationSpec = describe "MLS key rotation" do
-  it "replaces the key, stores the key package and deletes the key packages not signed with the new key" do
+  it "gives a recreated client a fresh package scope when its last prekey is reused" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        testResult = runWithRotationClient fixture \uid cid -> do
+          updateClient uid cid (rotationUpdate fixture)
+          previous <- lookupMLSKeySnapshot uid cid
+          delete uid cid
+          deleted <- lookupMLSKeySnapshot uid cid
+          let registration =
+                (newClient PermanentClientType fixture.lastKey)
+                  { newClientMLSPublicKeys = Map.singleton Ed25519 fixture.newKey
+                  }
+          recreated <- addClient (toLocalUnsafe testDomain uid) Nothing registration
+          current <- lookupMLSKeySnapshot uid recreated.clientId
+          packages <- lookupKeyPackagesBulk [(current.revision, uid, recreated.clientId, rotationSuite)]
+          previousPackages <- lookupKeyPackagesBulk [(previous.revision, uid, cid, rotationSuite)]
+          pure (cid == recreated.clientId, previous.revision, deleted.keys, current.revision, packages, map fst (concat (Map.elems previousPackages)))
+    testResult.result `shouldSatisfy` \case
+      Right (True, Just previous, deletedKeys, Just current, packages, oldRefs) ->
+        Map.null deletedKeys && previous /= current && Map.null packages && oldRefs == [ref]
+      _ -> False
+
+  it "keeps staged packages only when publication succeeds" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        seed = KeyPackageData fixture.rotation.keyPackage.raw
+        packages = [(ref, rotationSuite, seed)]
+        oldKey = ed25519PublicKey fixture.oldKey
+        testResult = runWithRotationClient fixture \uid cid -> do
+          published <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (oldKey, fixture.newKey)) packages
+          stalePublication <- publishMLSKeyRotation uid cid Nothing (Map.singleton Ed25519 (fixture.newKey, "another-key")) packages
+          pure (published, stalePublication)
+    case testResult.result of
+      Right (Just revision, Nothing) ->
+        Map.filterWithKey (\(scope, _, _, _) _ -> isJust scope) testResult.keyPackages
+          `shouldBe` Map.singleton (Just revision, fixture.user.id, fixture.clientId, rotationSuite) [(ref, seed)]
+      _ -> expectationFailure "Expected one successful publication and one stale publication"
+
+  it "publishes all key changes together only for the expected revision and keys" do
+    fixture <- mkRotationFixture
+    let revision = Id (UUID.fromWords 0 0 0 10)
+        nextRevision = Id (UUID.fromWords 0 0 0 11)
+        oldKey = ed25519PublicKey fixture.oldKey
+        changes = Map.fromList [(Ed25519, (oldKey, fixture.newKey)), (Ecdsa_secp256r1_sha256, ("old", "new"))]
+        testResult = runWithRotationClient fixture \uid cid -> do
+          void $ addMLSPublicKeys uid cid [(Ecdsa_secp256r1_sha256, "old")]
+          rejectedKey <- publishMLSKeyRevision uid cid Nothing revision (Map.adjust (const ("wrong", "new")) Ecdsa_secp256r1_sha256 changes)
+          unchanged <- lookupMLSKeySnapshot uid cid
+          published <- publishMLSKeyRevision uid cid Nothing revision changes
+          rejectedRevision <- publishMLSKeyRevision uid cid Nothing nextRevision (Map.map (\(_, new) -> (new, "later")) changes)
+          current <- lookupMLSKeySnapshot uid cid
+          pure (rejectedKey, unchanged, published, rejectedRevision, current)
+    testResult.result
+      `shouldSatisfy` \case
+        Right (False, unchanged, True, False, current) ->
+          unchanged == MLSKeySnapshot Nothing (Map.map fst changes)
+            && current == MLSKeySnapshot (Just revision) (Map.map snd changes)
+        _ -> False
+
+  it "isolates lookups, claims and cleanup between package revisions" do
+    fixture <- mkRotationFixture
+    let ref = keyPackageRef fixture.staleKeyPackage
+        candidate = (ref, fixture.staleKeyPackage)
+        testResult = runWithRotationClient fixture \uid cid -> do
+          let current = Just (Id (UUID.fromWords 0 0 0 1))
+          insertKeyPackages current uid cid [(ref, rotationSuite, fixture.staleKeyPackage)]
+          claimed <- claimKeyPackage Nothing uid cid rotationSuite [candidate]
+          deleteAllKeyPackages Nothing uid cid [rotationSuite]
+          remaining <- lookupKeyPackagesBulk [(Nothing, uid, cid, rotationSuite), (current, uid, cid, rotationSuite)]
+          pure (claimed, Map.lookup (current, uid, cid, rotationSuite) remaining, Map.size remaining)
+    testResult.result `shouldSatisfy` \case
+      Right (Just claimed, Just remaining, 1) -> claimed == candidate && remaining == [candidate]
+      _ -> False
+
+  it "advances the client revision only when a registered signature key changes" do
+    fixture <- mkRotationFixture
+    let testResult = runWithRotationClient fixture \uid cid -> do
+          initial <- lookupMLSKeySnapshot uid cid
+          updateClient uid cid (rotationUpdate fixture)
+          rotated <- lookupMLSKeySnapshot uid cid
+          staleReplacement <- replaceMLSPublicKey uid cid Ed25519 (ed25519PublicKey fixture.oldKey) fixture.newKey
+          updateClient uid cid (rotationUpdate fixture)
+          afterRetry <- lookupMLSKeySnapshot uid cid
+          pure (initial, rotated, staleReplacement, afterRetry)
+    case testResult.result of
+      Right (initial, rotated, staleReplacement, afterRetry) -> do
+        initial.revision `shouldBe` Nothing
+        rotated.revision `shouldSatisfy` isJust
+        rotated.keys `shouldBe` Map.singleton Ed25519 fixture.newKey
+        staleReplacement `shouldBe` Left (Just fixture.newKey)
+        afterRetry `shouldBe` rotated
+      Left failure -> expectationFailure (show failure)
+
+  it "replaces the key and makes only the seed package available in the new revision" do
     fixture <- mkRotationFixture
     let testResult = runWithRotationClient fixture \uid cid -> do
           updateClient uid cid (rotationUpdate fixture)
           lookupLocalClient uid cid
     shouldBeRotated fixture testResult
+
+  it "invalidates packages from other cipher suites for the same client" do
+    fixture <- mkRotationFixture
+    let otherSuite = MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+        otherRef = kpRef otherSuite fixture.staleKeyPackage
+        testResult = runWithRotationClient fixture \uid cid -> do
+          insertMlsKeyPackages uid cid [(otherRef, otherSuite, fixture.staleKeyPackage)]
+          updateClient uid cid (rotationUpdate fixture)
+          snapshot <- lookupMLSKeySnapshot uid cid
+          current <- lookupKeyPackagesBulk [(snapshot.revision, uid, cid, otherSuite)]
+          pure (snapshot.revision, current)
+    case testResult.result of
+      Right (Just _, current) -> current `shouldBe` mempty
+      _ -> expectationFailure "Expected rotation to publish a revision"
 
   it "accepts a retry" do
     fixture <- mkRotationFixture
@@ -577,10 +691,11 @@ keyRotationSpec = describe "MLS key rotation" do
     let testResult = runWithRotationClient fixture \uid cid -> do
           updateClient uid cid (rotationUpdate fixture)
           -- the key package of the rotation is claimed
-          deleteKeyPackages uid cid rotationSuite [rotationKeyPackageRef fixture]
+          snapshot <- lookupMLSKeySnapshot uid cid
+          deleteKeyPackages snapshot.revision uid cid rotationSuite [rotationKeyPackageRef fixture]
           updateClient uid cid (rotationUpdate fixture)
-    testResult.result `shouldSatisfy` isRight
-    storedKeyPackageRefs fixture testResult `shouldBe` Set.singleton (keyPackageRef fixture.newKeyPackage)
+          lookupKeyPackagesBulk [(snapshot.revision, uid, cid, rotationSuite)]
+    testResult.result `shouldSatisfy` either (const False) Map.null
 
   it "rejects a signature which is not made with the registered key, without updating the client" do
     fixture <- mkRotationFixture
@@ -643,12 +758,13 @@ keyRotationSpec = describe "MLS key rotation" do
       Left (ClientDataError (MLSKeyRotationError _)) -> True
       _ -> False
 
--- | The client is registered with the new key, has the key package of the
--- rotation, and the other key package signed with the new key.
+-- | The client is registered with the new key. Only the seed is in the
+-- published revision, even if a legacy row has the same signing key.
 shouldBeRotated :: RotationFixture -> ClientSubsystemTestResult (Maybe Client) -> Expectation
 shouldBeRotated fixture testResult = do
   (.clientMLSPublicKeys) <$> (join . hush) testResult.result `shouldBe` Just (Map.singleton Ed25519 fixture.newKey)
-  storedKeyPackageRefs fixture testResult `shouldBe` Set.fromList [rotationKeyPackageRef fixture, keyPackageRef fixture.newKeyPackage]
+  let published = Map.filterWithKey (\(revision, _, _, _) _ -> isJust revision) testResult.keyPackages
+  map (map fst) (Map.elems published) `shouldBe` [[rotationKeyPackageRef fixture]]
 
 data RotationFixture = RotationFixture
   { user :: StoredUser,
@@ -747,10 +863,10 @@ runWithRotationClient fixture action =
   where
     initialKeyPackages =
       Map.singleton
-        (fixture.user.id, fixture.clientId, rotationSuite)
+        (Nothing, fixture.user.id, fixture.clientId, rotationSuite)
         [(keyPackageRef kp, kp) | kp <- [fixture.newKeyPackage, fixture.staleKeyPackage]]
 
 storedKeyPackageRefs :: RotationFixture -> ClientSubsystemTestResult a -> Set KeyPackageRef
 storedKeyPackageRefs fixture testResult =
   Set.fromList . map fst $
-    Map.findWithDefault [] (fixture.user.id, fixture.clientId, rotationSuite) testResult.keyPackages
+    Map.findWithDefault [] (Nothing, fixture.user.id, fixture.clientId, rotationSuite) testResult.keyPackages

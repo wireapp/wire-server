@@ -21,6 +21,7 @@ module Wire.ClientStore where
 
 import Data.Id
 import Data.Json.Util (UTCTimeMillis)
+import Data.Map.Strict qualified as Map
 import Data.Time
 import Imports
 import Polysemy
@@ -30,6 +31,21 @@ import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
 
 data DuplicateMLSPublicKey = DuplicateMLSPublicKey
+
+-- | Keys and their package revision read from the same storage snapshot.
+-- Clients whose keys predate revision tracking have no revision.
+data MLSKeySnapshot = MLSKeySnapshot
+  { revision :: Maybe MLSKeyRevision,
+    keys :: Map SignatureSchemeTag ByteString
+  }
+  deriving stock (Eq, Show)
+
+toMLSKeySnapshot :: [(Maybe MLSKeyRevision, SignatureSchemeTag, ByteString)] -> MLSKeySnapshot
+toMLSKeySnapshot rows =
+  MLSKeySnapshot
+    { revision = listToMaybe rows >>= \(revision, _, _) -> revision,
+      keys = Map.fromList [(scheme, key) | (_, scheme, key) <- rows]
+    }
 
 data ClientStore m a where
   -- Lifecycle
@@ -54,8 +70,22 @@ data ClientStore m a where
   -- MLS
   AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
-  -- | Replace the MLS public key of a client if it is the expected one.
-  -- Otherwise, returns the key which is registered.
+  LookupMLSKeySnapshot :: UserId -> ClientId -> ClientStore m MLSKeySnapshot
+  -- | Return snapshots only for requested clients with usable snapshot keys.
+  LookupMLSKeySnapshotsBulk :: [(UserId, ClientId)] -> ClientStore m (Map (UserId, ClientId) MLSKeySnapshot)
+  -- | Publish a fresh revision together with all changed signature keys.
+  -- False means the write was rejected. Storage errors can leave its outcome
+  -- unknown, so a caller must not discard staged packages on an exception.
+  PublishMLSKeyRevision ::
+    UserId ->
+    ClientId ->
+    Maybe MLSKeyRevision ->
+    MLSKeyRevision ->
+    -- | Expected and replacement keys, indexed by signature scheme.
+    Map SignatureSchemeTag (ByteString, ByteString) ->
+    ClientStore m Bool
+  -- | Replace an expected MLS public key on the legacy path. A client
+  -- that has published a package revision must use 'PublishMLSKeyRevision'.
   ReplaceMLSPublicKey ::
     UserId ->
     ClientId ->
@@ -67,3 +97,7 @@ data ClientStore m a where
     ClientStore m (Either (Maybe ByteString) ())
 
 makeSem ''ClientStore
+
+canPublishMLSKeyRevision :: Maybe MLSKeyRevision -> MLSKeyRevision -> Map SignatureSchemeTag (ByteString, ByteString) -> Bool
+canPublishMLSKeyRevision expected fresh changes =
+  expected /= Just fresh && any (uncurry (/=)) changes

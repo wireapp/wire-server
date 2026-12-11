@@ -195,6 +195,7 @@ postgresMigration:
   mlsKeyPackages: postgresql
 
 optSettings:
+  publishMlsKeyRevisions: true
   setActivationTimeout: 4
   setVerificationTimeout: 4
   setTeamInvitationTimeout: 4

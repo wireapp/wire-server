@@ -433,6 +433,7 @@ library
     Wire.MlsKeyPackageStore.Postgres
     Wire.MlsKeyPackageSubsystem
     Wire.MlsKeyPackageSubsystem.Interpreter
+    Wire.MlsKeyRotationSubsystem
     Wire.NonceStore
     Wire.NonceStore.Cassandra
     Wire.NonceStore.DualWrite

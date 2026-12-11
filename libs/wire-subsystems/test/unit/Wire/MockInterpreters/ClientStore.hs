@@ -21,6 +21,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Id
 import Data.Map qualified as Map
 import Data.Set qualified as Set
+import Data.UUID qualified as UUID
 import Imports
 import Polysemy
 import Polysemy.State
@@ -31,15 +32,18 @@ import Wire.ClientStore
 
 data StoredClient = StoredClient
   { client :: Client,
-    prekeys :: [UncheckedPrekeyBundle]
+    prekeys :: [UncheckedPrekeyBundle],
+    mlsRevision :: Maybe MLSKeyRevision
   }
 
-newtype ClientStoreState = ClientStoreState
-  { byUser :: Map UserId (Map ClientId StoredClient)
+data ClientStoreState = ClientStoreState
+  { byUser :: Map UserId (Map ClientId StoredClient),
+    retirements :: Map (UserId, ClientId) MLSKeyRevision,
+    retirementCount :: Word64
   }
 
 emptyClientStoreState :: ClientStoreState
-emptyClientStoreState = ClientStoreState mempty
+emptyClientStoreState = ClientStoreState mempty mempty 0
 
 runInMemoryClientStoreInterpreter :: InterpreterFor ClientStore r
 runInMemoryClientStoreInterpreter =
@@ -51,6 +55,7 @@ runInMemoryClientStoreInterpreterWithState = interpret handleClientStore
 handleClientStore :: (Member (State ClientStoreState) r) => ClientStore m a -> Sem r a
 handleClientStore = \case
   Upsert uid cid now new -> do
+    initialRevision <- gets (Map.lookup (uid, cid) . (.retirements))
     let client =
           Client
             { clientId = cid,
@@ -67,12 +72,31 @@ handleClientStore = \case
         stored =
           StoredClient
             { client,
-              prekeys = unpackLastPrekey new.newClientLastKey : new.newClientPrekeys
+              prekeys = unpackLastPrekey new.newClientLastKey : new.newClientPrekeys,
+              mlsRevision = initialRevision
             }
-    modify \st -> st {byUser = Map.alter (Just . Map.insert cid stored . fromMaybe mempty) uid st.byUser}
+    modify \st ->
+      st
+        { byUser =
+            Map.alter
+              (Just . Map.insertWith (\replacement previous -> replacement {mlsRevision = previous.mlsRevision}) cid stored . fromMaybe mempty)
+              uid
+              st.byUser
+        }
     pure Nothing
   Delete uid cid ->
-    modify \st -> st {byUser = Map.update (\clients -> Just $ Map.delete cid clients) uid st.byUser}
+    modify \st ->
+      let existing = Map.lookup uid st.byUser >>= Map.lookup cid
+          removed = st {byUser = Map.update (Just . Map.delete cid) uid st.byUser}
+       in case existing of
+            Just stored
+              | isJust stored.mlsRevision || not (Map.null stored.client.clientMLSPublicKeys) ->
+                  let generation = st.retirementCount + 1
+                   in removed
+                        { retirements = Map.insert (uid, cid) (Id (UUID.fromWords64 maxBound generation)) st.retirements,
+                          retirementCount = generation
+                        }
+            _ -> removed
   UpdateLabel uid cid label ->
     modifyStoredClient uid cid \stored ->
       stored {client = stored.client {clientLabel = label}}
@@ -148,12 +172,35 @@ handleClientStore = \case
             )
               <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
           )
+  LookupMLSKeySnapshot uid cid ->
+    gets $
+      maybe (MLSKeySnapshot Nothing mempty) (\stored -> MLSKeySnapshot stored.mlsRevision stored.client.clientMLSPublicKeys)
+        . Map.lookup cid
+        . Map.findWithDefault mempty uid
+        . (.byUser)
+  LookupMLSKeySnapshotsBulk pairs -> do
+    snapshots <- for pairs $ \pair@(uid, cid) -> (pair,) <$> handleClientStore (LookupMLSKeySnapshot uid cid)
+    pure $ Map.fromList [(pair, snapshot) | (pair, snapshot) <- snapshots, not (Map.null snapshot.keys)]
+  PublishMLSKeyRevision uid cid expected fresh changes -> do
+    snapshot <- handleClientStore (LookupMLSKeySnapshot uid cid)
+    if canPublishMLSKeyRevision expected fresh changes
+      && snapshot.revision == expected
+      && Map.isSubmapOf (Map.map fst changes) snapshot.keys
+      then do
+        modifyStoredClient uid cid \stored ->
+          stored
+            { client = stored.client {clientMLSPublicKeys = Map.union (Map.map snd changes) snapshot.keys},
+              mlsRevision = Just fresh
+            }
+        pure True
+      else pure False
   ReplaceMLSPublicKey uid cid scheme expected new -> do
     current <-
       gets $
         (Map.lookup scheme . (.client.clientMLSPublicKeys))
           <=< (Map.lookup cid . Map.findWithDefault mempty uid . (.byUser))
-    if current == Just expected
+    snapshot <- handleClientStore (LookupMLSKeySnapshot uid cid)
+    if current == Just expected && isNothing snapshot.revision
       then do
         modifyStoredClient uid cid \stored ->
           stored {client = stored.client {clientMLSPublicKeys = Map.insert scheme new stored.client.clientMLSPublicKeys}}
