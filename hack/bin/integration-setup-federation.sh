@@ -43,7 +43,7 @@ if [[ -n "${INTEGRATION_CHART_REPOSITORY:-}${INTEGRATION_CHART_VERSION:-}" ]]; t
     export INTEGRATION_PUBLISHED_CHARTS_DIR="$CHARTS_DIR"
 
     charts=(wire-server wire-server-enterprise fake-aws databases-ephemeral
-            redis-ephemeral elasticsearch-ephemeral k8ssandra-test-cluster)
+            redis-ephemeral opensearch-ephemeral k8ssandra-test-cluster)
     if [[ "$WIRE_INGRESS_MODE" == "nginx" ]]; then
         charts+=(nginx-ingress-services)
     else
