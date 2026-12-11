@@ -63,7 +63,8 @@ import Wire.UserStore.IndexUser
 interpretUserStorePostgres :: (PGConstraints r, Member TinyLog r) => InterpreterFor UserStore r
 interpretUserStorePostgres =
   interpret $ \case
-    CreateUser new mbConv -> createUserImpl new mbConv
+    CreateUser new mbConv -> void $ runTransaction Serializable Write $ createUserImpl new mbConv Nothing
+    CreateUserWithHandle new h -> runTransaction ReadCommitted Write $ createUserImpl new Nothing (Just h)
     ActivateUser uid identity -> activateUserImpl uid identity
     DeactivateUser uid -> deactivateUserImpl uid
     GetUsers uids -> getUsersImpl uids
@@ -107,7 +108,7 @@ type InsertUserRow =
   ( UserId, Name, Maybe TextStatus, Pict, Maybe EmailAddress,
     Maybe UserSSOId, ColourId, Maybe Password, Bool, AccountStatus,
     Maybe UTCTimeMillis, Language, Maybe Country, Maybe ProviderId, Maybe ServiceId,
-    Maybe TeamId, ManagedBy, Set BaseProtocolTag, Bool, UserType
+    Maybe TeamId, ManagedBy, Set BaseProtocolTag, Bool, UserType, Maybe Handle
   )
 type
   SelectUserRow =
@@ -165,14 +166,17 @@ indexUserFromDeletedRow (uid, teamId, createdAt, deletedAt) =
       userType = UserTypeRegular
     }
 
-createUserImpl :: (PGConstraints r) => NewStoredUser -> Maybe (ConvId, Maybe TeamId) -> Sem r ()
-createUserImpl new mbConv =
-  runTransaction Serializable Write $ do
-    Transaction.statement userRow insertUser
+createUserImpl :: NewStoredUser -> Maybe (ConvId, Maybe TeamId) -> Maybe Handle -> Transaction.Transaction Bool
+createUserImpl new mbConv h = do
+  created <- case h of
+    Nothing -> True <$ Transaction.statement userRow insertUser
+    Just _ -> (> 0) <$> Transaction.statement userRow insertUserWithHandle
+  when created $ do
     Transaction.statement new.id deleteAssetsStatement
     Transaction.statement (mkAssetRows new.id new.assets) insertAssetsStatement
     for_ mbConv $ \(convId, mTeamId) -> do
       Transaction.statement (new.id, convId, mTeamId) insertBotConv
+  pure created
   where
     userRow =
       ( new.id,
@@ -194,8 +198,28 @@ createUserImpl new mbConv =
         new.managedBy,
         new.supportedProtocols,
         new.searchable,
-        new.userType
+        new.userType,
+        h
       )
+
+    -- Use the same unique constraint as ordinary handle updates. A competing
+    -- insert or update can win, but no account is inserted for the loser.
+    insertUserWithHandle :: Hasql.Statement InsertUserRow Int64
+    insertUserWithHandle =
+      lmapPG
+        [rowsAffectedStatement|
+           INSERT INTO wire_user
+           (id, name, text_status, picture, email,
+           sso_id, accent_id, password, activated, account_status,
+           expires, language, country, provider, service,
+           team, managed_by, supported_protocols, searchable, user_type, handle)
+           VALUES
+           ($1 :: uuid, $2 :: text, $3 :: text?, $4 :: jsonb, $5 :: text?,
+            $6 :: jsonb?, $7 :: integer, $8 :: text?, $9 :: boolean, $10 :: integer,
+            $11 :: timestamptz?, $12 :: text, $13 :: text?, $14 :: uuid?, $15 :: uuid?,
+            $16 :: uuid?, $17 :: integer, $18 :: integer, $19 :: boolean, $20 :: integer, $21 :: text?)
+           ON CONFLICT (handle) DO NOTHING
+        |]
 
     insertUser :: Hasql.Statement InsertUserRow ()
     insertUser =
@@ -205,12 +229,12 @@ createUserImpl new mbConv =
            (id, name, text_status, picture, email,
            sso_id, accent_id, password, activated, account_status,
            expires, language, country, provider, service,
-           team, managed_by, supported_protocols, searchable, user_type)
+           team, managed_by, supported_protocols, searchable, user_type, handle)
            VALUES
            ($1 :: uuid, $2 :: text, $3 :: text?, $4 :: jsonb, $5 :: text?,
             $6 :: jsonb?, $7 :: integer, $8 :: text?, $9 :: boolean, $10 :: integer,
             $11 :: timestamptz?, $12 :: text, $13 :: text?, $14 :: uuid?, $15 :: uuid?,
-            $16 :: uuid?, $17 :: integer, $18 :: integer, $19 :: boolean, $20 :: integer)
+            $16 :: uuid?, $17 :: integer, $18 :: integer, $19 :: boolean, $20 :: integer, $21 :: text?)
            ON CONFLICT (id) DO UPDATE
            SET name = EXCLUDED.name,
                text_status = EXCLUDED.text_status,
