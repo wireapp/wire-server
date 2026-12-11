@@ -17,8 +17,9 @@
 
 -- | Tests for the post-quantum cipher suites.
 --
--- The key packages in @test/resources/pq@ were made by core-crypto, one per
--- cipher suite, together with the key package ref core-crypto computed for each.
+-- The key packages in @test/resources/pq@ were made by mls-test-cli (on the
+-- same openmls revision as core-crypto), one per cipher suite, together with the
+-- key package ref it computed for each.
 module Test.Wire.API.MLS.PostQuantum (tests) where
 
 import Crypto.Error (throwCryptoErrorIO)
@@ -57,9 +58,9 @@ tests :: TestTree
 tests =
   testGroup
     "MLS post-quantum cipher suites"
-    [ testCase "codepoints match core-crypto" testCodepoints,
+    [ testCase "codepoints match draft-ietf-mls-pq-ciphersuites-07" testCodepoints,
       testCase "signature schemes match core-crypto" testSignatureSchemes,
-      testGroup "core-crypto key packages" $ map keyPackageTests pqSuites,
+      testGroup "openmls key packages" $ map keyPackageTests pqSuites,
       testGroup
         "ML-DSA"
         [ testCase "verifies a signature with the empty context" testMLDSARoundtrip,
@@ -71,7 +72,7 @@ tests =
 
 testCodepoints :: Assertion
 testCodepoints = do
-  map (cipherSuiteNumber . tagCipherSuite) pqSuites @?= [0xF001 .. 0xF00B]
+  map (cipherSuiteNumber . tagCipherSuite) pqSuites @?= [0x0010 .. 0x0017] <> [0x0020 .. 0x0022]
   for_ [minBound .. maxBound] $ \t ->
     cipherSuiteTag (tagCipherSuite t) @?= Just t
 
@@ -104,7 +105,7 @@ keyPackageTests cs =
     [ testCase "validates" $ do
         (kp, _) <- loadKeyPackage
         fmap fst (validateKeyPackage Nothing kp) @?= Right cs,
-      testCase "has the same ref as in core-crypto" $ do
+      testCase "has the same ref as in openmls" $ do
         (_, kpData) <- loadKeyPackage
         ref <- BS.readFile (fixturePath cs ".ref")
         kpRef cs (KeyPackageData kpData) @?= KeyPackageRef ref,

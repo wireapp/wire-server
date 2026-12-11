@@ -145,6 +145,9 @@ dynamicBackends:
         ecdsa_secp256r1_sha256: "test/resources/dynBackend1/ecdsa_secp256r1_sha256.pem"
         ecdsa_secp384r1_sha384: "test/resources/dynBackend1/ecdsa_secp384r1_sha384.pem"
         ecdsa_secp521r1_sha512: "test/resources/dynBackend1/ecdsa_secp521r1_sha512.pem"
+        mldsa44: "test/resources/dynBackend1/mldsa44.pem"
+        mldsa65: "test/resources/dynBackend1/mldsa65.pem"
+        mldsa87: "test/resources/dynBackend1/mldsa87.pem"
   dynamic-backend-2:
     domain: d2.example.com
     federatorExternalPort: 11098
@@ -154,6 +157,9 @@ dynamicBackends:
         ecdsa_secp256r1_sha256: "test/resources/dynBackend2/ecdsa_secp256r1_sha256.pem"
         ecdsa_secp384r1_sha384: "test/resources/dynBackend2/ecdsa_secp384r1_sha384.pem"
         ecdsa_secp521r1_sha512: "test/resources/dynBackend2/ecdsa_secp521r1_sha512.pem"
+        mldsa44: "test/resources/dynBackend2/mldsa44.pem"
+        mldsa65: "test/resources/dynBackend2/mldsa65.pem"
+        mldsa87: "test/resources/dynBackend2/mldsa87.pem"
   dynamic-backend-3:
     domain: d3.example.com
     federatorExternalPort: 12098
@@ -163,6 +169,9 @@ dynamicBackends:
         ecdsa_secp256r1_sha256: "test/resources/dynBackend3/ecdsa_secp256r1_sha256.pem"
         ecdsa_secp384r1_sha384: "test/resources/dynBackend3/ecdsa_secp384r1_sha384.pem"
         ecdsa_secp521r1_sha512: "test/resources/dynBackend3/ecdsa_secp521r1_sha512.pem"
+        mldsa44: "test/resources/dynBackend3/mldsa44.pem"
+        mldsa65: "test/resources/dynBackend3/mldsa65.pem"
+        mldsa87: "test/resources/dynBackend3/mldsa87.pem"
 
 rabbitmq:
   host: localhost

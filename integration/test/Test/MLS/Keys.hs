@@ -49,6 +49,12 @@ testRawPublicKeys = do
     pubkey <- assertOne . toList . B64.decode $ B8.pack pubkeyS
     B8.length pubkey `shouldMatchInt` 133
 
+  -- FIPS 204 public key sizes
+  for_ [("mldsa44", 1312), ("mldsa65", 1952), ("mldsa87", 2592)] $ \(scheme, size) -> do
+    pubkeyS <- keys %. ("removal." <> scheme) & asString
+    pubkey <- assertOne . toList . B64.decode $ B8.pack pubkeyS
+    B8.length pubkey `shouldMatchInt` size
+
 testJWKPublicKeys :: (HasCallStack) => App ()
 testJWKPublicKeys = do
   u <- randomUserId OwnDomain
@@ -90,6 +96,10 @@ testJWKPublicKeys = do
     pubkeyYS <- asString $ keys %. "removal.ecdsa_secp521r1_sha512.y"
     pubkeyY <- assertOne . toList . B64U.decodeUnpadded $ B8.pack pubkeyYS
     B8.length pubkeyY `shouldMatchInt` 66
+
+  -- ML-DSA keys have no JWK representation yet
+  for_ ["mldsa44", "mldsa65", "mldsa87"] $ \scheme ->
+    lookupField keys ("removal." <> scheme) `shouldMatch` (Nothing :: Maybe Value)
 
 testPublicKeysMLSNotEnabled :: (HasCallStack) => App ()
 testPublicKeysMLSNotEnabled = withModifiedBackend

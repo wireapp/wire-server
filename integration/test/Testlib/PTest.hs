@@ -91,6 +91,11 @@ instance TestCases Ciphersuite where
           testCase = suite
         }
 
+instance TestCases AnyCiphersuite where
+  mkTestCases = pure $ do
+    suite <- allCiphersuites <> pqCiphersuites
+    pure $ MkTestCase (mkName (Left "suite") suite.code) (AnyCiphersuite suite)
+
 instance TestCases CredentialType where
   mkTestCases =
     pure

@@ -11,6 +11,15 @@ data:
   {{ $name }}-mls-removal-key-ecdsa_secp256r1_sha256.pem:  {{ $dynamicBackend.mlsPrivateKeys.removal.ecdsa_secp256r1_sha256 | quote }}
   {{ $name }}-mls-removal-key-ecdsa_secp384r1_sha384.pem: {{ $dynamicBackend.mlsPrivateKeys.removal.ecdsa_secp384r1_sha384 | quote }}
   {{ $name }}-mls-removal-key-ecdsa_secp521r1_sha512.pem: {{ $dynamicBackend.mlsPrivateKeys.removal.ecdsa_secp521r1_sha512 | quote }}
+  {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa44 }}
+  {{ $name }}-mls-removal-key-mldsa44.pem: {{ $dynamicBackend.mlsPrivateKeys.removal.mldsa44 | quote }}
+  {{- end }}
+  {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa65 }}
+  {{ $name }}-mls-removal-key-mldsa65.pem: {{ $dynamicBackend.mlsPrivateKeys.removal.mldsa65 | quote }}
+  {{- end }}
+  {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa87 }}
+  {{ $name }}-mls-removal-key-mldsa87.pem: {{ $dynamicBackend.mlsPrivateKeys.removal.mldsa87 | quote }}
+  {{- end }}
   {{- end }}
   integration.yaml: |
     brig:
@@ -192,6 +201,15 @@ data:
             ecdsa_secp256r1_sha256: "/etc/wire/integration/{{ $name }}-mls-removal-key-ecdsa_secp256r1_sha256.pem"
             ecdsa_secp384r1_sha384: "/etc/wire/integration/{{ $name }}-mls-removal-key-ecdsa_secp384r1_sha384.pem"
             ecdsa_secp521r1_sha512: "/etc/wire/integration/{{ $name }}-mls-removal-key-ecdsa_secp521r1_sha512.pem"
+            {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa44 }}
+            mldsa44: "/etc/wire/integration/{{ $name }}-mls-removal-key-mldsa44.pem"
+            {{- end }}
+            {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa65 }}
+            mldsa65: "/etc/wire/integration/{{ $name }}-mls-removal-key-mldsa65.pem"
+            {{- end }}
+            {{- if $dynamicBackend.mlsPrivateKeys.removal.mldsa87 }}
+            mldsa87: "/etc/wire/integration/{{ $name }}-mls-removal-key-mldsa87.pem"
+            {{- end }}
       {{- end }}
     cassandra:
       host: {{ .Values.config.cassandra.host }}

@@ -535,6 +535,50 @@ testAddUserSimple suite ctype = do
       "Users added to an MLS group should find it when listing conversations"
       (qcnv `elem` convIds)
 
+-- | Create an MLS conversation, add a member and exchange application messages
+-- in both directions, for every supported ciphersuite (post-quantum included).
+testCreateAndUseMLSConversation :: (HasCallStack) => AnyCiphersuite -> App ()
+testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
+  (suiteCode, _) <- assertOne $ T.hexadecimal (T.pack suite.code)
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
+  void $ uploadNewKeyPackage suite bob1
+
+  convId <- withWebSocket alice $ \ws -> do
+    convId <- createNewGroup suite alice1
+    n <- awaitMatch isConvCreateNotif ws
+    n %. "payload.0.data.epoch" `shouldMatchInt` 0
+    pure convId
+
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  -- Exchange application messages in both directions and verify delivery to
+  -- the respective recipient client, including metadata, payload and
+  -- timestamp, and that the recipient can decrypt the message.
+  withWebSockets [alice1, bob1] $ \[wsAlice, wsBob] -> do
+    let sendAndReceive :: (HasCallStack) => ClientIdentity -> ClientIdentity -> WebSocket -> String -> App ()
+        sendAndReceive sender recipient recipientWs body = do
+          mp <- createApplicationMessage convId sender body
+          resp <- postMLSMessage mp.sender mp.message >>= getJSON 201
+          n <- awaitMatch isNewMLSMessageNotif recipientWs
+          event <- nPayload n
+          event %. "qualified_conversation" `shouldMatch` convIdToQidObject convId
+          event %. "from" `shouldMatch` mp.sender.user
+          event %. "data" `shouldMatch` T.decodeUtf8 (Base64.encode mp.message)
+          -- The sender and recipient must store the same message timestamp
+          -- for reply quote verification to succeed.
+          event %. "time" `shouldMatch` (resp %. "time")
+          void $ mlsCliConsume convId suite recipient mp.message
+    sendAndReceive alice1 bob1 wsBob "hello from alice"
+    sendAndReceive bob1 alice1 wsAlice "hello from bob"
+
+  for_ [alice, bob] $ \user ->
+    bindResponse (getConversation user (convIdToQidObject convId)) $ \resp -> do
+      resp.status `shouldMatchInt` 200
+      resp.json %. "protocol" `shouldMatch` "mls"
+      resp.json %. "epoch" `shouldMatchInt` 1
+      resp.json %. "cipher_suite" `shouldMatchInt` suiteCode
+
 testRemoteAddUser :: (HasCallStack) => App ()
 testRemoteAddUser = do
   [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, OtherDomain, OwnDomain]
@@ -934,8 +978,8 @@ testUnsupportedCiphersuite = do
     resp.status `shouldMatchInt` 400
     resp.json %. "label" `shouldMatch` "mls-protocol-error"
 
-testBackendRemoveProposal :: (HasCallStack) => Ciphersuite -> Domain -> App ()
-testBackendRemoveProposal suite domain = do
+testBackendRemoveProposal :: (HasCallStack) => AnyCiphersuite -> Domain -> App ()
+testBackendRemoveProposal (AnyCiphersuite suite) domain = do
   [alice, bob] <- createAndConnectUsers [OwnDomain, domain]
   (alice1 : bobClients) <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob, bob]
   traverse_ (uploadNewKeyPackage suite) bobClients
