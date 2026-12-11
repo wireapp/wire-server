@@ -24,6 +24,7 @@ module Wire.ScimExternalIdStore.Cassandra
 where
 
 import Cassandra
+import Cassandra.Settings qualified as C
 import Data.Bifunctor (second)
 import Data.Id
 import Imports
@@ -56,8 +57,10 @@ scimExternalIdStoreToCassandra =
       Insert tid eid uid -> insertScimExternalId tid eid uid
       Lookup tid eid -> lookupScimExternalId tid eid
       Delete tid eid -> deleteScimExternalId tid eid
-      InsertStatus tid veid buid status -> insertScimExternalIdStatus tid veid buid status
       LookupStatus tid veid -> lookupScimExternalIdStatus tid veid
+      ReserveCreation tid veid previous uid -> reserveCreationImpl tid veid.validScimIdExternal previous uid
+      CancelCreation tid veid uid -> cancelCreationImpl tid veid.validScimIdExternal uid
+      CompleteCreation tid veid uid -> completeCreationImpl tid veid.validScimIdExternal uid
 
 -- | If a scim externalId does not have an associated saml idp issuer, it cannot be stored in
 -- table @spar.user@.  In those cases, and only in those cases, we store the mapping to
@@ -86,13 +89,6 @@ deleteScimExternalId tid eid =
     delete :: PrepQuery W (TeamId, Text) ()
     delete = "DELETE FROM scim_external WHERE team = ? and external_id = ?"
 
-insertScimExternalIdStatus :: (HasCallStack, MonadClient m) => TeamId -> ValidScimId -> UserId -> ScimUserCreationStatus -> m ()
-insertScimExternalIdStatus tid veid uid status =
-  retry x5 . write insert $ params LocalQuorum (tid, validScimIdExternal veid, uid, status)
-  where
-    insert :: PrepQuery W (TeamId, Text, UserId, ScimUserCreationStatus) ()
-    insert = "INSERT INTO scim_external (team, external_id, user, creation_status) VALUES (?, ?, ?, ?)"
-
 lookupScimExternalIdStatus :: (HasCallStack, MonadClient m) => TeamId -> ValidScimId -> m (Maybe (UserId, ScimUserCreationStatus))
 lookupScimExternalIdStatus tid veid = do
   mResult <- retry x1 . query1 sel $ params LocalQuorum (tid, validScimIdExternal veid)
@@ -101,3 +97,33 @@ lookupScimExternalIdStatus tid veid = do
   where
     sel :: PrepQuery R (TeamId, Text) (UserId, Maybe ScimUserCreationStatus)
     sel = "SELECT user, creation_status FROM scim_external WHERE team = ? and external_id = ?"
+
+reserveCreationImpl :: (MonadClient m) => TeamId -> Text -> Maybe UserId -> UserId -> m Bool
+reserveCreationImpl tid eid previous uid =
+  case previous of
+    Nothing -> wasApplied <$> trans reserve (params LocalQuorum (tid, eid, uid, ScimUserCreating))
+    Just old -> wasApplied <$> trans replace (params LocalQuorum (uid, ScimUserCreating, tid, eid, old))
+  where
+    reserve :: PrepQuery W (TeamId, Text, UserId, ScimUserCreationStatus) Row
+    reserve = "INSERT INTO scim_external (team, external_id, user, creation_status) VALUES (?, ?, ?, ?) IF NOT EXISTS"
+
+    replace :: PrepQuery W (UserId, ScimUserCreationStatus, TeamId, Text, UserId) Row
+    replace = "UPDATE scim_external SET user = ?, creation_status = ? WHERE team = ? AND external_id = ? IF user = ?"
+
+cancelCreationImpl :: (MonadClient m) => TeamId -> Text -> UserId -> m ()
+cancelCreationImpl tid eid uid =
+  void $ trans cancel (params LocalQuorum (tid, eid, uid, ScimUserCreating))
+  where
+    cancel :: PrepQuery W (TeamId, Text, UserId, ScimUserCreationStatus) Row
+    cancel = "DELETE FROM scim_external WHERE team = ? AND external_id = ? IF user = ? AND creation_status = ?"
+
+completeCreationImpl :: (MonadClient m) => TeamId -> Text -> UserId -> m Bool
+completeCreationImpl tid eid uid =
+  wasApplied <$> trans complete (params LocalQuorum (ScimUserCreated, tid, eid, uid, ScimUserCreating))
+  where
+    complete :: PrepQuery W (ScimUserCreationStatus, TeamId, Text, UserId, ScimUserCreationStatus) Row
+    complete = "UPDATE scim_external SET creation_status = ? WHERE team = ? AND external_id = ? IF user = ? AND creation_status = ?"
+
+wasApplied :: [Row] -> Bool
+wasApplied [row] = C.fromRow 0 row == Right (Just True)
+wasApplied _ = False

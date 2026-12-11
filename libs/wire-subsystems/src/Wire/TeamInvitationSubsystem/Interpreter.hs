@@ -26,6 +26,7 @@ import Data.Qualified
 import Data.Set qualified as Set
 import Data.Text.Ascii qualified as AsciiText
 import Data.Text.Encoding qualified as Text
+import Data.Time.Clock (UTCTime, addUTCTime)
 import Imports
 import Network.Wai.Utilities.Exception (displayExceptionNoBacktrace)
 import Polysemy
@@ -86,11 +87,22 @@ runTeamInvitationSubsystem ::
     Member UserKeyStore r
   ) =>
   TeamInvitationSubsystemConfig ->
+  (UserId -> UTCTime -> Sem r Bool -> Sem r Bool) ->
   InterpreterFor TeamInvitationSubsystem r
-runTeamInvitationSubsystem cfg = interpret $ \case
+runTeamInvitationSubsystem cfg withPendingActivation = interpret $ \case
   InviteUser luid tid request -> runInputConst cfg $ inviteUserImpl luid tid request
-  InternalCreateInvitation tid mExpectedInvId role mbInviterUid inviterEmail invRequest ->
-    runInputConst cfg $ createInvitation' tid mExpectedInvId role mbInviterUid inviterEmail invRequest
+  InternalCreateInvitation tid iid account handle role mbInviterUid inviterEmail invRequest -> do
+    let createAccount expiresAt =
+          raise $
+            withPendingActivation
+              (invitationIdToUserId iid)
+              expiresAt
+              ( maybe
+                  (True <$ UserStore.createUser account Nothing)
+                  (UserStore.createUserWithHandle account)
+                  handle
+              )
+    runInputConst cfg $ createInvitation' tid (Just (iid, createAccount)) role mbInviterUid inviterEmail invRequest
 
 data ScimInvitationState
   = ScimInvitationConflict
@@ -214,13 +226,13 @@ createInvitation' ::
     Member UserKeyStore r
   ) =>
   TeamId ->
-  Maybe InvitationId ->
+  Maybe (InvitationId, UTCTime -> Sem r Bool) ->
   Role ->
   Local (Maybe UserId) ->
   EmailAddress ->
   InvitationRequest ->
   Sem r (Invitation, InvitationCode)
-createInvitation' tid mExpectedInvId inviteeRole mbInviterUid inviterEmail invRequest = do
+createInvitation' tid scimAccount inviteeRole mbInviterUid inviterEmail invRequest = do
   let email = invRequest.inviteeEmail
   let uke = qualifyAs mbInviterUid $ mkEmailKey email
   blacklistedEm <- isBlocked email
@@ -253,10 +265,22 @@ createInvitation' tid mExpectedInvId inviteeRole mbInviterUid inviterEmail invRe
   showInvitationUrl <- GalleyAPIAccess.getExposeInvitationURLsToTeamAdmin tid
 
   do
-    iid <- maybe (Id <$> Random.uuid) pure mExpectedInvId
+    iid <- maybe (Id <$> Random.uuid) (pure . fst) scimAccount
     now <- Now.get
     timeout <- teamInvitationTimeout <$> input
     code <- mkInvitationCode
+    let expiresAt = addUTCTime (realToFrac timeout) now
+        -- A paused SCIM request may hold the claim without having written the
+        -- invitation yet. Give it 72 extra hours to resume before cleanup can
+        -- free the email for another request.
+        claimExpiresAt = addUTCTime (72 * 60 * 60) expiresAt
+    for_ scimAccount $ \(_, createAccount) -> do
+      reserved <- Store.reserveScimInvitation tid email iid claimExpiresAt
+      unless reserved $ throw ScimInvitationEmailTaken
+      created <- createAccount expiresAt
+      unless created $ do
+        Store.cancelScimInvitation tid email iid
+        throw ScimInvitationHandleTaken
     newInv <-
       let insertInv =
             Store.MkInsertInvitation

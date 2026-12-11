@@ -573,8 +573,6 @@ vsUserEmail usr = justHere $ ST.validScimIdAuthInfo usr.externalId
 -- suspended users?  (i think it won't, but i haven't checked.)  easy solution would be to
 -- disallow creation of suspended users.
 --
--- FUTUREWORK(fisx): race conditions.  details in source commends marked with @{}@.
---
 -- FUTUREWORK(arianvp): Get rid of manual lifting. Needs to be SCIM instances for ExceptT
 -- This is the pain and the price you pay for the horribleness called MTL
 createValidScimUser ::
@@ -589,8 +587,7 @@ createValidScimUser ::
     Member BrigAPIAccess r,
     Member ScimExternalIdStore r,
     Member ScimUserMetaStore r,
-    Member SAMLUserStore r,
-    Member IdPConfigStore r
+    Member SAMLUserStore r
   ) =>
   ScimTokenInfo ->
   ST.ValidScimUser ->
@@ -603,45 +600,46 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
     )
     logScimUserId
     $ do
-      lift (ScimExternalIdStore.lookupStatus stiTeam externalId) >>= \case
-        Just (buid, ScimUserCreated) ->
-          -- If the user has been created, but can't be found in brig anymore,
-          -- the invitation has timed out and the user has been deleted on brig's side.
-          -- If this is the case we can safely create the user again, AFTER THE
-          -- HALF-CREATED ACCOUNT HAS BEEN GARBAGE-COLLECTED.
-          -- Otherwise we return a conflict error.
-          lift (BrigAPIAccess.getStatusMaybe buid) >>= \case
-            Just Active -> throwError (externalIdTakenError ("user with status Active exists: " <> Text.pack (show (externalId, buid))))
-            Just Suspended -> throwError (externalIdTakenError ("user with status Suspended exists" <> Text.pack (show (externalId, buid))))
-            Just Ephemeral -> throwError (externalIdTakenError ("user with status Ephemeral exists" <> Text.pack (show (externalId, buid))))
-            Just PendingInvitation -> throwError (externalIdTakenError ("user with status PendingInvitation exists" <> Text.pack (show (externalId, buid))))
-            Just Deleted -> incompleteUserCreationCleanUp buid
-            Nothing -> incompleteUserCreationCleanUp buid
-        Just (buid, ScimUserCreating) ->
-          incompleteUserCreationCleanUp buid
-        Nothing -> pure ()
+      previousOwner <-
+        lift (ScimExternalIdStore.lookupStatus stiTeam externalId) >>= \case
+          Just (uid, ScimUserCreated) ->
+            -- An expired invitation may leave a mapping behind after Brig deletes the account.
+            -- Replace that mapping only if it still points to this user.
+            lift (BrigAPIAccess.getStatusMaybe uid) >>= \case
+              Just Deleted -> pure (Just uid)
+              Nothing -> pure (Just uid)
+              Just _ -> throwError externalIdTakenError
+          -- A missing Brig account does not prove that the creator has crashed:
+          -- it may simply not have reached Brig yet. Do not steal its reservation.
+          Just (_, ScimUserCreating) -> throwError externalIdTakenError
+          Nothing -> pure Nothing
 
-      -- ensure uniqueness constraints of all affected identifiers.
-      -- {if we crash now, retry POST will just work}
       assertExternalIdUnused stiTeam externalId
       assertHandleUnused handle
-      -- {if we crash now, retry POST will just work, or user gets told the handle
-      -- is already in use and stops POSTing}
       buid <- lift $ Id <$> Random.uuid
+      reserved <- lift $ ScimExternalIdStore.reserveCreation stiTeam externalId previousOwner buid
+      unless reserved $ throwError externalIdTakenError
 
-      lift $ ScimExternalIdStore.insertStatus stiTeam externalId buid ScimUserCreating
-
-      -- Generate a UserId will be used both for scim user in spar and for brig.
+      let doUref uref = lift $ do
+            -- FUTUREWORK: outsource this and some other fragments from
+            -- `createValidScimUser` into a function `createValidScimUserBrig` similar
+            -- to `createValidScimUserSpar`?
+            void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
+          doEmail email = do
+            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
+            case created of
+              -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
+              -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
+              Right _ -> lift $ BrigAPIAccess.setHandle buid handle
+              Left conflict -> do
+                -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.
+                lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
+                throwError $ Scim.conflict {Scim.detail = Just (conflictDetail conflict)}
+          conflictDetail = \case
+            BrigAPIAccess.ScimInviteEmailTaken -> "The given e-mail address is in use."
+            BrigAPIAccess.ScimInviteHandleTaken -> "The given handle is already taken."
+      these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
       lift $ do
-        let doUref uref = do
-              -- FUTUREWORK: outsource this and some other fragments from
-              -- `createValidScimUser` into a function `createValidScimUserBrig` similar
-              -- to `createValidScimUserSpar`?
-              void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
-            doEmail email = do
-              void $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role)
-              BrigAPIAccess.setHandle buid handle -- FUTUREWORK: possibly do the same one req as we do for saml?
-        these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
         Logger.debug ("createValidScimUser: brig says " <> show buid)
 
         BrigAPIAccess.setRichInfo buid richInfo
@@ -661,8 +659,8 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
         synthesizeStoredUser acc externalId (Just (emailType, emailPrimary))
       lift $ Logger.debug ("createValidScimUser: spar says " <> show storedUser)
 
-      -- {(arianvp): these two actions we probably want to make transactional.}
-      createValidScimUserSpar stiTeam buid externalId
+      -- The external-ID mapping is already reserved. The SAML mapping is separate.
+      lift $ for_ (justThere externalId.validScimIdAuthInfo) (`SAMLUserStore.insert` buid)
 
       -- If applicable, trigger email validation procedure on brig.
       -- FUTUREWORK: validate fallback emails?
@@ -676,20 +674,12 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
             active' = Scim.active . Scim.value . Scim.thing $ storedUser
         when (new /= old) $ BrigAPIAccess.setStatus buid new
 
-      lift $ ScimExternalIdStore.insertStatus stiTeam externalId buid ScimUserCreated
+      completed <- lift $ ScimExternalIdStore.completeCreation stiTeam externalId buid
+      unless completed $ throwError $ Scim.serverError "Server error: SCIM creation reservation was lost"
       pure storedUser
   where
-    incompleteUserCreationCleanUp :: UserId -> Scim.ScimHandler (Sem r) ()
-    incompleteUserCreationCleanUp buid = do
-      -- something went wrong while storing the user in brig
-      -- we can try clean up now, but if brig is down, we can't do much
-      -- and just fail with a 5xx.
-      lift $ Logger.warn $ Log.msg @Text "An earlier attempt of creating a user with this external ID has failed and left some inconsistent data. Attempting to clean up."
-      deleteScimUser tokeninfo buid
-      lift $ Logger.info $ Log.msg @Text "Clean up complete."
-
-    externalIdTakenError :: Text -> Scim.ScimError
-    externalIdTakenError msg = Scim.conflict {Scim.detail = Just ("ExternalId is already taken: " <> msg)}
+    externalIdTakenError :: Scim.ScimError
+    externalIdTakenError = Scim.conflict {Scim.detail = Just "externalId is already taken"}
 
 -- | Store saml credentials, scim externalId locally in spar.  Table
 -- `spar.scim_external` gets an entry iff there is no `UserRef`: if there is, we don't do a
