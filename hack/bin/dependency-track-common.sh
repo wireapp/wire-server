@@ -7,9 +7,12 @@
 #
 # Project hierarchy (all versions are the release version, e.g. 5.28.22):
 #
-#   <project-name>                               root        (APPLICATION)
-#   └── <project-name>/<source>                  collection  (one per SBOM directory)
-#       └── <project-name>/<source>/<leaf-id>    leaf        (one per SBOM)
+#   <project-name>                 root        (APPLICATION)
+#   └── <source>                   collection  (one per SBOM directory, e.g. "Helm charts")
+#       └── [<prefix>: ]<purl>     leaf        (one per SBOM)
+#
+# Collection and leaf names are the ones the uploader used before projects got
+# the release version (see sbom_source_name and sbom_leaf_id).
 #
 # Root and collections aggregate their direct children. Every project of the
 # current upload is marked `isLatest`, so Dependency Track groups the versions
@@ -25,7 +28,9 @@
 #   DEPENDENCY_TRACK_DEACTIVATE_PREVIOUS=1
 #                             Opt-in retention: after a successful upload, set all other
 #                             versions of the same root/collection/leaf names inactive.
-#                             Off by default.
+#                             Off by default. Collection names such as "Helm charts" are
+#                             not unique to one product: only enable this while no other
+#                             product uploads projects with these names.
 
 # Initialise and validate the environment. Sets DT_API.
 dt_init() {
@@ -349,30 +354,69 @@ dt_deactivate_other_versions() {
   return 0
 }
 
-# Derive the stable (version-less) leaf id of an SBOM from its metadata:
-#
-#   [<helm chart name>/]<metadata.component.purl without @version>
-#
-# The chart prefix comes from the "Helm chart" external reference (present in
-# Helm chart SBOMs, where the same image may be used by several charts).
-# Purl qualifiers (e.g. `repository_url`) are kept: they are generated from
-# the image reference, do not contain the version and distinguish the same
-# image name in different registries. Without purl, metadata.component.name is
-# used as is. With `versioned`, the purl version is kept (only used to keep
-# apart SBOMs whose version-less ids collide).
-# Args: SBOM file, [versioned]
-# Output: leaf id
+# Collection (source) project name of an SBOM directory below tmp/sboms.
+# These are the names the uploader used before release-versioned projects, so
+# existing Dependency Track projects keep their names. Unknown directories get
+# their relative path with `/` replaced by `-`.
+# Args: directory relative to tmp/sboms
+sbom_source_name() {
+  local dir="$1"
+
+  case "$dir" in
+    helm | helm/*) echo "Helm charts" ;;
+    helmfile | helmfile/*) echo "helmfile" ;;
+    docker-compose | docker-compose/*) echo "docker-compose" ;;
+    nix-docker-images/runtime) echo "nix-docker-runtime" ;;
+    nix-docker-images/buildtime) echo "nix-docker-buildtime" ;;
+    nix-devshell/runtime) echo "nix-devshell-runtime" ;;
+    nix-devshell/buildtime) echo "nix-devshell-buildtime" ;;
+    *) echo "${dir//\//-}" ;;
+  esac
+}
+
+# Leaf name prefix of an SBOM, as the uploader used it before:
+#   Helm:           <chart name> (from the "Helm chart" external reference)
+#   Nix images:     <image> [runtime|buildtime]
+#   Nix devShells:  devshell-<name> [runtime|buildtime]
+#   otherwise:      empty
+# Args: SBOM file, directory relative to tmp/sboms
+sbom_leaf_prefix() {
+  local sbom_file="$1"
+  local dir="$2"
+
+  local base
+  base=$(basename "$sbom_file")
+  case "$dir" in
+    nix-docker-images/runtime | nix-docker-images/buildtime)
+      # sbom-nix-docker-{name}.{version}.cyclonedx.json
+      echo "$(echo "$base" | sed -e 's/sbom-nix-docker-//' -e 's/\.[0-9].*//' -e 's/\.cyclonedx\.json$//') [${dir##*/}]"
+      ;;
+    nix-devshell/runtime | nix-devshell/buildtime)
+      # sbom-nix-devshell-{name}.{version}.cyclonedx.json
+      echo "devshell-$(echo "$base" | sed -e 's/sbom-nix-devshell-//' -e 's/\.[0-9].*//' -e 's/\.cyclonedx\.json$//') [${dir##*/}]"
+      ;;
+    *)
+      jq -r '[.metadata.component.externalReferences[]? | select(.comment == "Helm chart") | .url]
+        | first // "" | sub("^pkg:helm/"; "") | (split("@")[0] // "")' "$sbom_file"
+      ;;
+  esac
+}
+
+# Leaf project name of an SBOM: `[<prefix>: ]<metadata.component.purl>`, the
+# name the uploader used before. The purl keeps its version; the project
+# version is the release version (see upload-sbom.sh). Without purl,
+# metadata.component.name is used.
+# Args: SBOM file, [prefix]
+# Output: leaf name
 sbom_leaf_id() {
   local sbom_file="$1"
-  local versioned="${2:-}"
+  local prefix="${2:-}"
 
-  jq -er --arg versioned "$versioned" '
+  jq -er --arg prefix "$prefix" '
     .metadata.component as $c
-    | (([$c.externalReferences[]? | select(.comment == "Helm chart") | .url] | first // "")
-        | sub("^pkg:[^/]+/"; "") | sub("[@?#].*$"; "")) as $chart
-    | (if ($c.purl // "") != "" then $c.purl | (if $versioned != "" then . else sub("@[^?#]*"; "") end) else $c.name // empty end) as $id
+    | (if ($c.purl // "") != "" then $c.purl else $c.name // empty end) as $id
     | if $id == null or $id == "" then empty
-      elif $chart != "" then "\($chart)/\($id)"
+      elif $prefix != "" then "\($prefix): \($id)"
       else $id end
   ' "$sbom_file"
 }

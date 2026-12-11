@@ -5,11 +5,10 @@ set -euo pipefail
 # Script to upload all generated SBOMs to Dependency Track
 #
 # Sources are discovered from the directory layout: every directory below
-# tmp/sboms that contains CycloneDX JSON files is one source, named after its
-# relative path with `/` replaced by `-` (e.g. tmp/sboms/nix-docker-images/runtime
-# -> `nix-docker-images-runtime`). Hidden directories (e.g. `.oci-cache`) are
-# skipped. Each source becomes a collection project `<project-name>/<source>`
-# below the root project `<project-name>`; see upload-sbom.sh.
+# tmp/sboms that contains CycloneDX JSON files is one source. Hidden directories
+# (e.g. `.oci-cache`) are skipped. Each source becomes a collection project
+# below the root project `<project-name>`, named as before (e.g. `Helm charts`,
+# `nix-docker-runtime`, see sbom_source_name); see upload-sbom.sh.
 #
 # See dependency-track-common.sh for the environment variables.
 
@@ -48,39 +47,23 @@ if [[ -z "$sbom_dirs" ]]; then
 fi
 
 while IFS= read -r dir; do
-  source_name="${dir//\//-}"
+  source_name=$(sbom_source_name "$dir")
   echo "=== Source '$source_name' ($SBOMS_DIR/$dir) ==="
 
-  # Map each CycloneDX SBOM to its stable leaf id: "<leaf-id>\t<file>"
-  entries=""
   while IFS= read -r sbom; do
     if [[ "$(jq -r '.bomFormat // empty' "$sbom" 2>/dev/null)" != "CycloneDX" ]]; then
       echo "Skipping $sbom (not a CycloneDX SBOM)"
       continue
     fi
-    if ! leaf_id=$(sbom_leaf_id "$sbom"); then
+    if ! leaf_id=$(sbom_leaf_id "$sbom" "$(sbom_leaf_prefix "$sbom" "$dir")"); then
       echo "ERROR: Neither metadata.component.purl nor metadata.component.name found in $sbom" >&2
       exit 1
     fi
-    entries+="${leaf_id}"$'\t'"${sbom}"$'\n'
+    "$SCRIPT_DIR/upload-sbom.sh" "$sbom" "$source_name" "$PROJECT_NAME" "$VERSION" "$leaf_id"
   done < <(find "$SBOMS_DIR/$dir" -maxdepth 1 -type f -name '*.json' | sort)
 
-  # Several SBOMs with the same leaf id (e.g. one chart using two tags of the
-  # same image) would overwrite each other. Keep them apart by keeping the
-  # purl version in these ids only.
-  duplicates=$(printf %s "$entries" | cut -f1 | sort | uniq -d)
-
-  while IFS=$'\t' read -r leaf_id sbom; do
-    [[ -z "$sbom" ]] && continue
-    if [[ -n "$duplicates" ]] && grep -qxF -- "$leaf_id" <<< "$duplicates"; then
-      leaf_id=$(sbom_leaf_id "$sbom" versioned)
-      echo "WARNING: Leaf id is not unique in source '$source_name', using '$leaf_id' for $sbom" >&2
-    fi
-    "$SCRIPT_DIR/upload-sbom.sh" "$sbom" "$source_name" "$PROJECT_NAME" "$VERSION" "$leaf_id"
-  done <<< "$entries"
-
   # Opt-in retention: other versions of this collection (including their leaves)
-  dt_deactivate_other_versions "$PROJECT_NAME/$source_name" "$VERSION" yes
+  dt_deactivate_other_versions "$source_name" "$VERSION" yes
 done <<< "$sbom_dirs"
 
 # Opt-in retention: other versions of the root. Without cascading: collections

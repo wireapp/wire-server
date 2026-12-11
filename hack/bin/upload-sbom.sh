@@ -3,8 +3,12 @@
 # Upload a SBOM file and ensure the project structure exists.
 #
 #   <project-name> @ <version>
-#   └── <project-name>/<source> @ <version>
-#       └── <project-name>/<source>/<leaf-id> @ <version>   <- this SBOM
+#   └── <source> @ <version>              e.g. "Helm charts", "nix-docker-runtime"
+#       └── <leaf-id> @ <version>         e.g. "brig: pkg:oci/..."   <- this SBOM
+#
+# The names are the ones the uploader used before. Source names are not unique
+# to wire-server; if a source project of this version already has another
+# parent, the upload stops instead of moving it.
 #
 # The leaf version is the release version, not the component version (that one
 # stays in the BOM and the project purl). So a leaf belongs to exactly one
@@ -27,10 +31,10 @@ LEAF_ID="${5:-}"
 if [[ -z "$SBOM_FILE" ]] || [[ -z "$SOURCE_NAME" ]] || [[ -z "$PROJECT_NAME" ]] || [[ -z "$VERSION" ]]; then
   echo "Usage: $0 <sbom-file> <source-name> <project-name> <version> [leaf-id]"
   echo "  sbom-file: Path to SBOM JSON file to upload"
-  echo "  source-name: Source of the SBOM (e.g. 'helm', 'nix-docker-images-runtime')"
+  echo "  source-name: Collection project name (e.g. 'Helm charts', 'nix-docker-runtime')"
   echo "  project-name: Root project name (e.g. 'wire-server')"
   echo "  version: Release version, used for all created projects"
-  echo "  leaf-id: Stable leaf id (optional, derived from the SBOM metadata by default)"
+  echo "  leaf-id: Leaf project name (optional, default: [<chart>: ]<purl> from the SBOM metadata)"
   echo ""
   echo "Environment variables:"
   echo "  DEPENDENCY_TRACK_URL: Base URL of Dependency Track (required)"
@@ -47,13 +51,13 @@ fi
 
 dt_init
 
-if [[ -z "$LEAF_ID" ]] && ! LEAF_ID=$(sbom_leaf_id "$SBOM_FILE"); then
+if [[ -z "$LEAF_ID" ]] && ! LEAF_ID=$(sbom_leaf_id "$SBOM_FILE" "$(sbom_leaf_prefix "$SBOM_FILE" "")"); then
   echo "ERROR: Neither metadata.component.purl nor metadata.component.name found in $SBOM_FILE" >&2
   exit 1
 fi
 
-COLLECTION_NAME="$PROJECT_NAME/$SOURCE_NAME"
-LEAF_NAME="$COLLECTION_NAME/$LEAF_ID"
+COLLECTION_NAME="$SOURCE_NAME"
+LEAF_NAME="$LEAF_ID"
 
 purl=$(jq -r '.metadata.component.purl // empty' "$SBOM_FILE")
 external_refs=$(jq -c '.metadata.component.externalReferences // null' "$SBOM_FILE")
