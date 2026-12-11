@@ -80,8 +80,10 @@ type FeatureAPI =
     :<|> From 'V5 ::> FeatureAPIGetPut MlsMigrationConfig
     :<|> From 'V5 ::> FeatureAPIGetPut EnforceFileDownloadLocationConfig
     :<|> From 'V5 ::> FeatureAPIGet LimitedEventFanoutConfig
-    :<|> AllTeamFeaturesUserGet
-    :<|> AllTeamFeaturesTeamGet
+    :<|> Until 'V20 ::> AllTeamFeaturesUserGet "get-all-feature-configs-for-user@v19" AllTeamFeatures
+    :<|> From 'V20 ::> AllTeamFeaturesUserGet "get-all-feature-configs-for-user" (Versioned 'V20 AllTeamFeatures)
+    :<|> Until 'V20 ::> AllTeamFeaturesTeamGet "get-all-feature-configs-for-team@v19" AllTeamFeatures
+    :<|> From 'V20 ::> AllTeamFeaturesTeamGet "get-all-feature-configs-for-team" (Versioned 'V20 AllTeamFeatures)
     :<|> DeprecatedFeatureAPI
     :<|> AllDeprecatedFeatureConfigAPI DeprecatedFeatureConfigs
     :<|> FeatureAPIGet DomainRegistrationConfig
@@ -95,7 +97,7 @@ type FeatureAPI =
     :<|> FeatureAPIGet AllowedGlobalOperationsConfig
     :<|> FeatureAPIGet AssetAuditLogConfig
     :<|> FeatureAPIGet ConsumableNotificationsConfig
-    :<|> FeatureAPIGet ChatBubblesConfig
+    :<|> Until 'V20 ::> FeatureAPIGet ChatBubblesConfig
     :<|> FeatureAPIGet AppsConfig
     :<|> FeatureAPIGet SimplifiedUserConnectionRequestQRCodeConfig
     :<|> FeatureAPIGet StealthUsersConfig
@@ -265,9 +267,9 @@ type FeatureConfigDeprecatedGet desc featureConfig =
         :> Get '[Servant.JSON] (LockableFeature featureConfig)
     )
 
-type AllTeamFeaturesUserGet =
+type AllTeamFeaturesUserGet name features =
   Named
-    "get-all-feature-configs-for-user"
+    name
     ( Summary
         "Gets feature configs for a user"
         :> Description
@@ -279,12 +281,12 @@ type AllTeamFeaturesUserGet =
         :> CanThrow OperationDenied
         :> CanThrow 'TeamNotFound
         :> "feature-configs"
-        :> Get '[Servant.JSON] AllTeamFeatures
+        :> Get '[Servant.JSON] features
     )
 
-type AllTeamFeaturesTeamGet =
+type AllTeamFeaturesTeamGet name features =
   Named
-    "get-all-feature-configs-for-team"
+    name
     ( Summary "Gets feature configs for a team"
         :> Description "Gets feature configs for a team. User must be a member of the team and have permission to view team features."
         :> CanThrow 'NotATeamMember
@@ -294,7 +296,7 @@ type AllTeamFeaturesTeamGet =
         :> "teams"
         :> Capture "tid" TeamId
         :> "features"
-        :> Get '[JSON] AllTeamFeatures
+        :> Get '[JSON] features
     )
 
 type SearchVisibilityGet =
