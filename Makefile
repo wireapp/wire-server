@@ -38,6 +38,7 @@ HELM_PARALLELISM      ?= 1 # 1 for sequential tests; 6 for all-parallel tests
 PSQL_DB               ?= backendA
 export PSQL_DB
 DEPENDENCY_TRACK_PROJECT_NAME ?= wire-server
+DEPENDENCY_TRACK_URL ?= https://deptrack.wire.link
 
 package ?= all
 EXE_SCHEMA := ./dist/$(package)-schema
@@ -794,14 +795,16 @@ validate-sboms:
 	@echo "All SBOMs validated successfully"
 
 # Upload all SBOMs to Dependency Track
-# Requires DEPENDENCY_TRACK_API_KEY environment variable
+# Requires the DEPENDENCY_TRACK_API_KEY environment variable.
+# DEPENDENCY_TRACK_URL defaults to https://deptrack.wire.link. Optional: DRY_RUN=1,
+# DEPENDENCY_TRACK_DEACTIVATE_PREVIOUS=1 (see hack/bin/dependency-track-common.sh)
 .PHONY: upload-sboms
 upload-sboms:
 	@if [ "$(HELM_SEMVER)" = "0.0.42" ]; then \
 		echo "Environment variable HELM_SEMVER not set to non-default value. Re-run with HELM_SEMVER=<version>"; \
 		exit 1; \
 	fi
-	./hack/bin/upload-all-sboms.sh $(DEPENDENCY_TRACK_PROJECT_NAME) "$(HELM_SEMVER)"
+	DEPENDENCY_TRACK_URL="$(DEPENDENCY_TRACK_URL)" ./hack/bin/upload-all-sboms.sh $(DEPENDENCY_TRACK_PROJECT_NAME) "$(HELM_SEMVER)"
 
 .PHONY: openapi-validate
 openapi-validate:
