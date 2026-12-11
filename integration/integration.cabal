@@ -242,6 +242,7 @@ library
     Test.TOTP.Nginz
     Test.TOTP.OtherRequestBodies
     Test.TOTP.Routes
+    Test.TOTP.Util
     Test.TOTP.VersionGate
     Test.User
     Test.UserGroup
