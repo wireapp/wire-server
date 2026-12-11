@@ -146,6 +146,8 @@ import Wire.PropertyStore.Cassandra
 import Wire.PropertyStore.Postgres (interpretPropertyStoreToPostgres)
 import Wire.PropertySubsystem
 import Wire.PropertySubsystem.Interpreter
+import Wire.ProviderServiceStore
+import Wire.ProviderServiceStore.Cassandra
 import Wire.RateLimit
 import Wire.RateLimit.Interpreter
 import Wire.Rpc
@@ -242,6 +244,7 @@ type BrigLowerLevelEffects =
      DomainVerificationChallengeStore,
      NonceStore,
      BlockListStore,
+     ProviderServiceStore,
      Error AppSubsystemError,
      Error TeamCollaboratorsError,
      ClientStore,
@@ -442,6 +445,8 @@ runBrigToIO e (AppT ma) = do
         PostgresqlStorage -> interpretBlockListStoreToPostgres
         MigrationToPostgresql -> interpretBlockListStoreToCassandraAndPostgres e.casClient
 
+      providerServiceStore = interpretProviderServiceStoreToCassandra e.casClient
+
       nonceStore = case e.postgresMigration.nonce of
         CassandraStorage -> interpretNonceStoreToCassandra e.casClient
         PostgresqlStorage -> interpretNonceStoreToPostgres
@@ -630,6 +635,7 @@ runBrigToIO e (AppT ma) = do
               . clientStore
               . mapError teamCollaboratorsSubsystemErrorToHttpError
               . mapError appSubsystemErrorToHttpError
+              . providerServiceStore
               . blockListStore
               . nonceStore
               . domainVerificationChallengeStore
