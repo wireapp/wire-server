@@ -2368,7 +2368,7 @@ server, verification can be turned off by settings `insecureSkipVerifyTls` to
 ## Configure PostgreSQL
 
 `brig`, `galley`, and `background-worker` require a PostgreSQL database;
-for `gundeck` it is optional (see below). The configured user needs to
+for `gundeck` and `spar` it is optional (see below). The configured user needs to
 be able to write data and change the schema (e.g. create and alter tables.)
 
 The internal configuration YAML file format and the Helm charts for `brig` and
@@ -2426,7 +2426,7 @@ Besides the password file (`postgresqlPassword`), the fields correspond to
 [libpq-connect
 parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
 The `postgresqlPassword` file is read by `brig`, `galley`, `background-worker`, and
-(when `postgresql` is set) `gundeck`. Its content is used as `password` field.
+(when `postgresql` is set) `gundeck` and `spar`. Its content is used as `password` field.
 
 ### Using PostgreSQL for storing Cassandra-backed data
 
@@ -2486,6 +2486,17 @@ in Cassandra.
   other stores. Keep that setting until a client data migration is released,
   then follow its cutover instructions. In this release, Brig, Galley, and
   background-worker reject `migration-to-postgresql` for `clients` at startup.
+
+`spar` additionally exposes its own `spar.config.postgresMigration` block, using the
+same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
+external ids) are added to it by their respective migration tasks; until then the
+block mirrors the shared defaults and stays on Cassandra.
+
+PostgreSQL is optional for `spar` until one of its stores moves there: when
+`spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
+runs schema migrations. When it is set, `spar.config.postgresqlPool` is
+required as well. `spar.config.postgresMigration` is optional too, but must be
+complete when set. The chart ships no default for these settings.
 
 #### Migration for existing installations
 

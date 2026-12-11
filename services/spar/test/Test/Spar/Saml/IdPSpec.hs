@@ -1033,7 +1033,11 @@ defaultTestOpts =
       disabledAPIVersions = mempty,
       scimBaseUri = [uri|http://localhost:8088/scim/v2|],
       enableIdPByEmailDiscovery = False,
-      idpCertFingerprintAllowlist = Nothing
+      idpCertFingerprintAllowlist = Nothing,
+      postgresql = Nothing,
+      postgresqlPool = Nothing,
+      postgresMigration = Nothing,
+      postgresqlPassword = Nothing
     }
 
 galleyAccessMock :: Sem (GalleyAPIAccess ': r) a -> Sem r a
