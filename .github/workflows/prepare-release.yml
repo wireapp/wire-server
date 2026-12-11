@@ -196,7 +196,7 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/charts
         run: .github/scripts/package-charts.sh
 
-      - name: Images the charts deploy
+      - name: Collect the images to promote
         id: images
         env:
           CHARTS_DIR: .local/charts
