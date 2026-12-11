@@ -192,6 +192,10 @@ data UserUpdatedData = UserUpdatedData
     eupPict :: !(Maybe Pict),
     eupAccentId :: !(Maybe ColourId),
     eupAssets :: !(Maybe [Asset]),
+    -- | 'Just Nothing' means the virtual background was removed. Events carrying
+    -- this field are only sent to the user themselves, so it must never be
+    -- combined with fields meant for contacts (see 'Brig.IO.Intra.dispatchNotifications').
+    eupVirtualBackground :: !(Maybe (Maybe Asset)),
     eupHandle :: !(Maybe Handle),
     eupLocale :: !(Maybe Locale),
     eupManagedBy :: !(Maybe ManagedBy),
@@ -246,6 +250,7 @@ emptyUserUpdatedData u =
       eupPict = Nothing,
       eupAccentId = Nothing,
       eupAssets = Nothing,
+      eupVirtualBackground = Nothing,
       eupHandle = Nothing,
       eupLocale = Nothing,
       eupManagedBy = Nothing,
@@ -288,6 +293,7 @@ eventObjectSchema =
                               <*> eupPict .= maybe_ (optField "picture" schema) -- DEPRECATED
                               <*> eupAccentId .= maybe_ (optField "accent_id" schema)
                               <*> eupAssets .= maybe_ (optField "assets" (array schema))
+                              <*> eupVirtualBackground .= maybe_ (optField' "virtual_background" (nullable (unnamed schema)))
                               <*> eupHandle .= maybe_ (optField "handle" schema)
                               <*> eupLocale .= maybe_ (optField "locale" schema)
                               <*> eupManagedBy .= maybe_ (optField "managed_by" schema)

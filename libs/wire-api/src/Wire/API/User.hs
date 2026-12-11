@@ -686,6 +686,9 @@ data User = User
     -- | DEPRECATED
     userPict :: Pict,
     userAssets :: [Asset],
+    -- | Virtual background used during calls. Only visible to the user themselves
+    -- (see 'mkUserProfileWithEmail'), never exposed to other users or remotes.
+    userVirtualBackground :: Maybe Asset,
     userAccentId :: ColourId,
     userStatus :: AccountStatus,
     userLocale :: Locale,
@@ -744,6 +747,8 @@ userObjectSchema =
       .= (fromMaybe noPict <$> optField "picture" schema)
     <*> userAssets
       .= (fromMaybe [] <$> optField "assets" (array schema))
+    <*> userVirtualBackground
+      .= maybe_ (optField "virtual_background" schema)
     <*> userAccentId .= field "accent_id" schema
     <*> userStatus .= field "status" schema
     <*> userLocale .= field "locale" schema
@@ -817,6 +822,7 @@ mkUserProfileWithEmail :: Maybe EmailAddress -> User -> Maybe AppInfo -> UserLeg
 mkUserProfileWithEmail memail u mba legalHoldStatus =
   -- This profile would be visible to any other user. When a new field is
   -- added, please make sure it is OK for other users to have access to it.
+  -- 'userVirtualBackground' is deliberately not exposed: it is private to the user.
   UserProfile
     { profileQualifiedId = userQualifiedId u,
       profileHandle = userHandle u,
@@ -1508,6 +1514,9 @@ data UserUpdate = UserUpdate
     -- | DEPRECATED
     uupPict :: Maybe Pict,
     uupAssets :: Maybe [Asset],
+    -- | 'Nothing' leaves the virtual background unchanged, 'Just Nothing'
+    -- removes it, 'Just (Just asset)' sets or replaces it.
+    uupVirtualBackground :: Maybe (Maybe Asset),
     uupAccentId :: Maybe ColourId
   }
   deriving stock (Eq, Show, Generic)
@@ -1526,6 +1535,8 @@ instance ToSchema UserUpdate where
           .= maybe_ (optField "picture" schema)
         <*> uupAssets
           .= maybe_ (optField "assets" (array schema))
+        <*> uupVirtualBackground
+          .= maybe_ (optField' "virtual_background" (nullable (unnamed schema)))
         <*> uupAccentId
           .= maybe_ (optField "accent_id" schema)
 

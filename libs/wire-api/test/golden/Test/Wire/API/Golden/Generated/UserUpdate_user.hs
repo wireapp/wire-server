@@ -32,6 +32,7 @@ testObject_UserUpdate_user_1 =
       uupTextStatus = Nothing,
       uupPict = Nothing,
       uupAssets = Nothing,
+      uupVirtualBackground = Nothing,
       uupAccentId = Nothing
     }
 
@@ -42,5 +43,18 @@ testObject_UserUpdate_user_2 =
       uupTextStatus = rightToMaybe $ mkTextStatus "text status",
       uupPict = Just (Pict {fromPict = []}),
       uupAssets = Just [ImageAsset (AssetKeyV3 (Id (fromJust (UUID.fromString "5cd81cc4-c643-4e9c-849c-c596a88c27fd"))) AssetExpiring) (Just AssetComplete)],
+      uupVirtualBackground = Just (Just (ImageAsset (AssetKeyV3 (Id (fromJust (UUID.fromString "5cd81cc4-c643-4e9c-849c-c596a88c27fd"))) AssetEternal) (Just AssetComplete))),
       uupAccentId = Just (ColourId {fromColourId = 3})
+    }
+
+-- | Removes the virtual background ("virtual_background": null).
+testObject_UserUpdate_user_3 :: UserUpdate
+testObject_UserUpdate_user_3 =
+  UserUpdate
+    { uupName = Nothing,
+      uupTextStatus = Nothing,
+      uupPict = Nothing,
+      uupAssets = Nothing,
+      uupVirtualBackground = Just Nothing,
+      uupAccentId = Nothing
     }

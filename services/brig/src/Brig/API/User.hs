@@ -1203,7 +1203,7 @@ deleteAccount user = do
 
   traverse_ (removeUserFromAllGroups uid) user.userTeam
 
-  Intra.rmUser uid (userAssets user)
+  Intra.rmUser uid (userAssets user <> maybeToList (userVirtualBackground user))
   ClientStore.lookupClients uid >>= mapM_ (ClientStore.delete uid . (.clientId))
   luid <- embed $ qualifyLocal uid
   User.internalUpdateSearchIndex uid

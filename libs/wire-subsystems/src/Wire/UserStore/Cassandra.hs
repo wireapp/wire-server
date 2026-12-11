@@ -408,6 +408,7 @@ updateUserImpl uid update =
     for_ update.textStatus \s -> addPrepQuery userTextStatusUpdate (s, uid)
     for_ update.pict \p -> addPrepQuery userPictUpdate (p, uid)
     for_ update.assets \a -> addPrepQuery userAssetsUpdate (a, uid)
+    for_ update.virtualBackground \vb -> addPrepQuery userVirtualBackgroundUpdate (vb, uid)
     for_ update.locale \a -> addPrepQuery userLocaleUpdate (a.lLanguage, a.lCountry, uid)
     for_ update.accentId \c -> addPrepQuery userAccentIdUpdate (c, uid)
     for_ update.supportedProtocols \a -> addPrepQuery userSupportedProtocolsUpdate (a, uid)
@@ -684,7 +685,7 @@ selectUsers :: PrepQuery R (Identity [UserId]) (TupleType StoredUser)
 selectUsers =
   [sql|
   SELECT id, user_type, name, text_status, picture, email, email_unvalidated, sso_id, accent_id, assets,
-  activated, status, expires, language, country, provider,
+  virtual_background, activated, status, expires, language, country, provider,
   service, handle, team, managed_by, supported_protocols, searchable
   FROM user WHERE id IN ?
   |]
@@ -700,6 +701,9 @@ userPictUpdate = "UPDATE user SET picture = ? WHERE id = ?"
 
 userAssetsUpdate :: PrepQuery W ([Asset], UserId) ()
 userAssetsUpdate = "UPDATE user SET assets = ? WHERE id = ?"
+
+userVirtualBackgroundUpdate :: PrepQuery W (Maybe Asset, UserId) ()
+userVirtualBackgroundUpdate = "UPDATE user SET virtual_background = ? WHERE id = ?"
 
 userAccentIdUpdate :: PrepQuery W (ColourId, UserId) ()
 userAccentIdUpdate = "UPDATE user SET accent_id = ? WHERE id = ?"
@@ -725,7 +729,7 @@ userHandleUpdate = "UPDATE user SET handle = ? WHERE id = ?"
 updateUserToTombstone :: PrepQuery W (AccountStatus, Name, ColourId, Pict, [Asset], UserId) ()
 updateUserToTombstone =
   "UPDATE user SET status = ?, name = ?,\
-  \ accent_id = ?, picture = ?, assets = ?, handle = null, country = null,\
+  \ accent_id = ?, picture = ?, assets = ?, virtual_background = null, handle = null, country = null,\
   \ language = null, email = null, sso_id = null WHERE id = ?"
 
 statusSelect :: PrepQuery R (Identity UserId) (Identity (Maybe AccountStatus))

@@ -83,6 +83,7 @@ inMemoryUserStoreInterpreterWithDeleteHook onDelete = interpret $ \case
           then
             maybe Imports.id setStoredUserAccentId update.accentId
               . maybe Imports.id setStoredUserAssets update.assets
+              . maybe Imports.id setStoredUserVirtualBackground update.virtualBackground
               . maybe Imports.id setStoredUserPict update.pict
               . maybe Imports.id setStoredUserName update.name
               . maybe Imports.id setStoredUserLocale update.locale

@@ -200,7 +200,7 @@ getUserData uid = do
       \expires, feature_conference_calling, handle, language, managed_by, \
       \name, password, provider, searchable, service,\
       \sso_id, status, supported_protocols, team, text_status,\
-      \user_type, assets, picture, writetime(activated)\
+      \user_type, assets, virtual_background, picture, writetime(activated)\
       \FROM user WHERE id = ?"
 
     selectServiceConv :: PrepQuery R (ProviderId, ServiceId, UserId) (TupleType ServiceConv)
@@ -216,17 +216,19 @@ data InvalidUserError = UserHasNoName | UserHasNoActivated
   deriving (Show)
 
 filterValidAssets :: (Member TinyLog r) => UserId -> [PotentiallyInvalidAsset] -> Sem r [Asset]
-filterValidAssets uid potentiallyInvalidAssets = do
-  let results = zip potentiallyInvalidAssets (map parseAsset potentiallyInvalidAssets)
-  flip mapMaybeM results $ \case
-    (invalidAsset, Left e) -> do
+filterValidAssets uid = mapMaybeM (validAsset uid)
+
+validAsset :: (Member TinyLog r) => UserId -> PotentiallyInvalidAsset -> Sem r (Maybe Asset)
+validAsset uid potentiallyInvalidAsset =
+  case parseAsset potentiallyInvalidAsset of
+    Left e -> do
       warn $
         Log.msg (Log.val "Invalid asset found, the asset will not be migrated, user still gets migrated")
           . Log.field "id" (idToText uid)
           . Log.field "error" (show e)
-          . Log.field "invalidAsset" (show invalidAsset)
+          . Log.field "invalidAsset" (show potentiallyInvalidAsset)
       pure Nothing
-    (_, Right asset) -> pure $ Just asset
+    Right asset -> pure $ Just asset
 
 mkUserRowPG :: (Member TinyLog r) => UserId -> UserRowCass -> HandleClaimValidity -> Maybe RichInfoAssocList -> Sem r (Either InvalidUserError UserRowPG)
 mkUserRowPG id_ cass@UserRowCass {..} handleClaimValidity richInfo = runError $ do
@@ -234,6 +236,7 @@ mkUserRowPG id_ cass@UserRowCass {..} handleClaimValidity richInfo = runError $ 
   pgActivated <- note UserHasNoActivated cass.activated
   createdAt <- note UserHasNoActivated $ writetimeToUTC <$> cass.activatedWriteTime
   assets <- traverse (filterValidAssets id_) potentiallyInvalidAssets
+  virtualBackground <- join <$> traverse (validAsset id_) potentiallyInvalidVirtualBackground
   pure $
     UserRowPG
       { accentId = fromMaybe defaultAccentId cass.accentId,
@@ -297,6 +300,8 @@ saveToPostgres user mServiceConv = do
         for_ user.assets $ \assets -> do
           Transaction.statement user.id_ deleteAssetsStatement
           Transaction.statement (mkAssetRows user.id_ assets) insertAssetsStatement
+        -- always written, so that re-running the migration also clears it
+        Transaction.statement (user.id_, user.virtualBackground) updateVirtualBackgroundStatement
         when (user.status /= Just Deleted) $ do
           for_ mServiceConv $ \serviceConv ->
             Transaction.statement (user.id_, serviceConv.convId, serviceConv.teamId) insertBotConv

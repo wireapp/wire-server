@@ -1,0 +1,1 @@
+Add an optional `virtual_background` asset to the self user. Set it with `PUT /self` (`null` removes it) and read it with `GET /self`. It is only visible to the user themselves.

@@ -964,6 +964,9 @@ tests =
             ),
             ( Test.Wire.API.Golden.Generated.UserUpdate_user.testObject_UserUpdate_user_2,
               "testObject_UserUpdate_user_2.json"
+            ),
+            ( Test.Wire.API.Golden.Generated.UserUpdate_user.testObject_UserUpdate_user_3,
+              "testObject_UserUpdate_user_3.json"
             )
           ],
       testGroup "Golden: PasswordChange_user" $

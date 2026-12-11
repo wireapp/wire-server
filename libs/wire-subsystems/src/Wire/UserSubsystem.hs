@@ -93,6 +93,8 @@ data UserProfileUpdate = MkUserProfileUpdate
     textStatus :: Maybe TextStatus,
     pict :: Maybe Pict, -- DEPRECATED
     assets :: Maybe [Asset],
+    -- | 'Just Nothing' removes the virtual background.
+    virtualBackground :: Maybe (Maybe Asset),
     accentId :: Maybe ColourId,
     locale :: Maybe Locale,
     supportedProtocols :: Maybe (Set BaseProtocolTag)
@@ -107,6 +109,7 @@ instance Default UserProfileUpdate where
         textStatus = Nothing,
         pict = Nothing, -- DEPRECATED
         assets = Nothing,
+        virtualBackground = Nothing,
         accentId = Nothing,
         locale = Nothing,
         supportedProtocols = Nothing
