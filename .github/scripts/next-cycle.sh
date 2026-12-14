@@ -14,7 +14,7 @@
 #
 # Environment:
 #   SOURCE_BRANCH  develop, or release/X.Y
-#   TICKET         Jira key written in the commit and pull request titles, WPB-NNNNN
+#   TICKET         optional Jira key (WPB-NNNNN) ending the commit and pull request titles
 #   REMOTE         remote to push to (default origin)
 #   RELEASE_DATE   date of the GA as YYYY-MM-DD (default: read from its GitHub Release)
 #   DRY_RUN        any value: change the working tree and commit, but push and open nothing
@@ -26,11 +26,12 @@ die() {
   exit 1
 }
 
-: "${SOURCE_BRANCH:?}" "${TICKET:?}"
+: "${SOURCE_BRANCH:?}"
+TICKET=${TICKET:-}
 REMOTE=${REMOTE:-origin}
 DRY_RUN=${DRY_RUN:-}
 [[ "$SOURCE_BRANCH" =~ ^(develop|release/[0-9]+\.[0-9]+)$ ]] || die "source branch '${SOURCE_BRANCH}' is neither develop nor a release/X.Y line"
-[[ "$TICKET" =~ ^WPB-[0-9]+$ ]] || die "ticket '${TICKET}' is not a WPB-NNNNN key"
+[[ -z "$TICKET" || "$TICKET" =~ ^WPB-[0-9]+$ ]] || die "ticket '${TICKET}' is not a WPB-NNNNN key"
 git config user.name >/dev/null || die "git user.name is not set"
 git config user.email >/dev/null || die "git user.email is not set"
 [[ -z "$(git status --porcelain)" ]] || die "the working tree is not clean"
@@ -68,7 +69,12 @@ else
 fi
 [[ -z "$(git tag --list "v${next}")" ]] || die "tag v${next} exists already"
 
-branch="$(tr '[:upper:]' '[:lower:]' <<<"$TICKET")-next-development-cycle-${next}"
+branch="chore/next-development-cycle-${next}"
+title="chore: next development cycle"
+if [[ -n "$TICKET" ]]; then
+  branch="chore/$(tr '[:upper:]' '[:lower:]' <<<"$TICKET")-next-development-cycle-${next}"
+  title="${title} - ${TICKET}"
+fi
 if git ls-remote --exit-code --heads "$REMOTE" "$branch" >/dev/null 2>&1; then
   echo "::notice::branch ${branch} exists already: the next cycle is being prepared in its pull request"
   summary "Branch \`${branch}\` exists already: the pull request of the next cycle is open."
@@ -158,7 +164,6 @@ cp "${work}/declaration.json" publication/declaration.json
 
 git add CHANGELOG.md changelog.d publication/release-note.md publication/declaration.json
 git diff --cached --quiet && die "nothing changed: the next cycle was not prepared"
-title="chore: next development cycle - ${TICKET}"
 git commit -q -m "$title"
 
 body="${work}/pr-body.md"

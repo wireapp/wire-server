@@ -11,10 +11,10 @@ on:
         default: develop
         required: true
       ticket:
-        description: 'Jira key of the commit and pull request titles'
+        description: 'Jira key (WPB-NNNNN) ending the commit and pull request titles, empty for none'
         type: string
-        default: WPB-29766
-        required: true
+        default: ''
+        required: false
 
 permissions: {}
 
@@ -31,7 +31,7 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      APP_ID: ${{ secrets.NEXT_CYCLE_APP_ID }}
+      APP_ID: ${{ vars.WIRE_CI_APP_ID }}
     steps:
       - name: Checkout the workflow scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,8 +47,8 @@ jobs:
         if: ${{ env.APP_ID != '' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.NEXT_CYCLE_APP_ID }}
-          private-key: ${{ secrets.NEXT_CYCLE_APP_PRIVATE_KEY }}
+          app-id: ${{ vars.WIRE_CI_APP_ID }}
+          private-key: ${{ secrets.WIRE_CI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
 
