@@ -27,10 +27,15 @@ import Data.Map qualified as Map
 import Data.UUID (UUID)
 import Data.Vector (Vector)
 import Data.Vector qualified as Vector
+import Hasql.Pool qualified as HasqlPool
 import Hasql.Statement qualified as Hasql
 import Hasql.TH
 import Imports
 import Polysemy
+import Polysemy.Error (catch)
+import Polysemy.TinyLog (TinyLog)
+import Polysemy.TinyLog qualified as TinyLog
+import System.Logger.Message (field, msg)
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage hiding (DeleteKeyPackages)
 import Wire.API.PostgresMarshall
@@ -38,11 +43,11 @@ import Wire.MlsKeyPackageStore (KeyPackageScope, MlsKeyPackageStore (..))
 import Wire.Postgres
 
 interpretMlsKeyPackageStoreToPostgres ::
-  (PGConstraints r) =>
+  (PGConstraints r, Member TinyLog r) =>
   InterpreterFor MlsKeyPackageStore r
 interpretMlsKeyPackageStoreToPostgres = interpret runMlsKeyPackageStorePostgres
 
-runMlsKeyPackageStorePostgres :: (PGConstraints r) => MlsKeyPackageStore m a -> Sem r a
+runMlsKeyPackageStorePostgres :: (PGConstraints r, Member TinyLog r) => MlsKeyPackageStore m a -> Sem r a
 runMlsKeyPackageStorePostgres = \case
   InsertKeyPackages revision u c kps -> insertKeyPackagesPg revision u c kps
   LookupKeyPackages revision u c s ->
@@ -56,6 +61,14 @@ runMlsKeyPackageStorePostgres = \case
   DeleteAllKeyPackages revision u c ss -> unless (null ss) $ case revision of
     Nothing -> runStatement (u, c, Vector.fromList ss) deleteAllKeyPackagesStatement
     Just rev -> runStatement (u, c, rev, Vector.fromList ss) deleteAllRevisionKeyPackagesStatement
+  DeleteObsoleteKeyPackages u c revision ->
+    catch @HasqlPool.UsageError
+      (runStatement (u, c, revision) deleteObsoleteKeyPackagesStatement)
+      ( \err ->
+          TinyLog.warn $
+            field "error" (show err :: String)
+              . msg ("Could not delete obsolete MLS key packages" :: ByteString)
+      )
   ClaimKeyPackage revision u c s candidates
     | null candidates -> pure Nothing
     | otherwise -> case revision of
@@ -232,6 +245,15 @@ deleteAllRevisionKeyPackagesStatement =
                          WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid AND cipher_suite = ANY ($4 :: int4[])
                         |] ::
         Hasql.Statement (UUID, Text, UUID, Vector Int32) ()
+    )
+
+deleteObsoleteKeyPackagesStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision) ()
+deleteObsoleteKeyPackagesStatement =
+  lmapPG
+    ( [resultlessStatement|DELETE FROM mls_key_packages_by_revision
+                         WHERE user_id = $1 :: uuid AND client = $2 :: text AND revision = $3 :: uuid
+                        |] ::
+        Hasql.Statement (UUID, Text, UUID) ()
     )
 
 claimRevisionKeyPackageStatement :: Hasql.Statement (UserId, ClientId, MLSKeyRevision, CipherSuiteTag, Vector KeyPackageRef) (Maybe (KeyPackageRef, KeyPackageData))

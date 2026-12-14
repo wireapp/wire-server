@@ -54,6 +54,9 @@ inMemoryMlsKeyPackageStoreInterpreter = interpret \case
     modify $ Map.update (nothingIfEmpty . dropRefs refs) (revision, userId, clientId, suite)
   DeleteAllKeyPackages revision userId clientId suites ->
     modify \store -> foldr (\suite -> Map.delete (revision, userId, clientId, suite)) store suites
+  DeleteObsoleteKeyPackages userId clientId revision ->
+    modify $ Map.filterWithKey \(scope, owner, client, _) _ ->
+      (scope, owner, client) /= (Just revision, userId, clientId)
   ClaimKeyPackage revision userId clientId suite candidates -> do
     stored <- gets $ Map.findWithDefault [] (revision, userId, clientId, suite)
     let refs = Set.fromList (map fst candidates)

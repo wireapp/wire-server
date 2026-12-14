@@ -53,7 +53,9 @@ interpretMlsKeyRotationSubsystem = interpret $ \case
         Package.insertKeyPackages (Just fresh) user client packages
         published <- Client.publishMLSKeyRevision user client expected fresh changes
         if published
-          then pure (Just fresh)
+          then do
+            for_ expected (Package.deleteObsoleteKeyPackages user client)
+            pure (Just fresh)
           else do
             -- A storage error exits before this branch. Only a definite
             -- rejection makes it safe to remove packages from this attempt.

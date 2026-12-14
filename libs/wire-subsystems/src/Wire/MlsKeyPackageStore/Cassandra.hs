@@ -27,6 +27,7 @@ import Data.Map qualified as Map
 import Data.Set qualified as Set
 import Imports
 import Polysemy
+import Polysemy.TinyLog (TinyLog)
 import UnliftIO.Async (pooledForConcurrentlyN_, pooledMapConcurrentlyN)
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage (KeyPackageData, KeyPackageRef)
@@ -35,8 +36,7 @@ import Wire.MlsKeyPackageStore.Postgres (runMlsKeyPackageStorePostgres)
 import Wire.Postgres (PGConstraints)
 
 -- | Use Cassandra for legacy packages and PostgreSQL for every revision.
--- A failure in either backend propagates to the caller.
-interpretMlsKeyPackageStoreWithCassandraLegacy :: forall r. (PGConstraints r) => ClientState -> InterpreterFor MlsKeyPackageStore r
+interpretMlsKeyPackageStoreWithCassandraLegacy :: forall r. (PGConstraints r, Member TinyLog r) => ClientState -> InterpreterFor MlsKeyPackageStore r
 interpretMlsKeyPackageStoreWithCassandraLegacy cas = interpret $ \case
   InsertKeyPackages Nothing u c ps -> runLegacy $ insertKeyPackages u c ps
   LookupKeyPackages Nothing u c s -> runLegacy $ lookupKeyPackages u c s

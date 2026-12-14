@@ -36,6 +36,8 @@ data MlsKeyPackageStore m a where
   LookupKeyPackagesBulk :: [KeyPackageScope] -> MlsKeyPackageStore m (Map.Map KeyPackageScope [(KeyPackageRef, KeyPackageData)])
   DeleteKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> CipherSuiteTag -> [KeyPackageRef] -> MlsKeyPackageStore m ()
   DeleteAllKeyPackages :: Maybe MLSKeyRevision -> UserId -> ClientId -> [CipherSuiteTag] -> MlsKeyPackageStore m ()
+  -- | Best-effort cleanup of a revision that can no longer be published.
+  DeleteObsoleteKeyPackages :: UserId -> ClientId -> MLSKeyRevision -> MlsKeyPackageStore m ()
   -- | Remove and return one of the previously read, validated candidates.
   -- Return a package only if it was consumed by this claim. PostgreSQL tries
   -- all supplied refs, while Cassandra attempts a conditional delete of one.
