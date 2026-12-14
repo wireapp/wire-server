@@ -177,10 +177,14 @@ rotationInvalidatesEveryCipherSuite storage =
       deleteClient alice alice1.client >>= assertSuccess
       recreated <- createWireClient alice registration
       recreated.client `shouldMatch` alice1.client
-      updateClient recreated def {mlsPublicKeys = Just rotation.publicKeys} >>= assertSuccess
+      recreatedKeys <- initMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} recreated
+      recreatedKeys `shouldNotMatch` rotation.publicKeys
       recreated `shouldHaveKeyPackages` 0
-      void $ uploadNewKeyPackage rotationSuite recreated
-      recreated `shouldHaveKeyPackages` 1
+      newRef <- uploadNewKeyPackage rotationSuite recreated
+      bindResponse (claimKeyPackages rotationSuite alice alice) $ \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "key_packages.0.key_package_ref" `shouldMatch` newRef
+      recreated `shouldHaveKeyPackages` 0
 
 testRotateMLSKeyRetry :: (HasCallStack) => App ()
 testRotateMLSKeyRetry = do
