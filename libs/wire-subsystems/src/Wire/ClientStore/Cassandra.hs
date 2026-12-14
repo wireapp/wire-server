@@ -116,8 +116,8 @@ upsertImpl uid newId now c = do
             [ BatchQuery clearMLSKeyQuery (uid, newId, scheme)
             | scheme <- Map.keys (snapshot.keys `Map.difference` newKeys)
             ]
-              <> [ BatchQuery installMLSKeyQuery (uid, newId, scheme, Blob (LBS.fromStrict key))
-                 | (scheme, key) <- Map.assocs newKeys
+              <> [ BatchQuery installMLSKeyQuery (uid, newId, scheme, Blob (LBS.fromStrict publicKey))
+                 | (scheme, publicKey) <- Map.assocs newKeys
                  ]
       applied <- changeMLSRevisionWithKeys uid newId snapshot.revision (Just fresh) keyUpdates
       unless applied $ liftIO $ fail "Could not reactivate the MLS keys for this client"
@@ -130,7 +130,7 @@ upsertImpl uid newId now c = do
 lookupClientImpl :: (MonadClient m) => UserId -> ClientId -> m (Maybe Client)
 lookupClientImpl u c = do
   keys <- retry x1 (query selectMLSPublicKeys (params LocalQuorum (u, c)))
-  fmap (toClient [(scheme, key) | (Just scheme, Just key) <- keys])
+  fmap (toClient [(scheme, publicKey) | (Just scheme, Just publicKey) <- keys])
     <$> retry x1 (query1 selectClient (params LocalQuorum (u, c)))
 
 lookupClientsBulkImpl :: (MonadClient m) => [UserId] -> m (UserMap (Imports.Set Client))
@@ -352,7 +352,7 @@ lookupStoredMLSKeySnapshot u c = do
   pure $
     MLSKeySnapshot
       { revision = listToMaybe rows >>= \(revision, _, _) -> revision,
-        keys = Map.fromList [(scheme, LBS.toStrict (fromBlob key)) | (_, Just scheme, Just key) <- rows]
+        keys = Map.fromList [(scheme, LBS.toStrict (fromBlob publicKey)) | (_, Just scheme, Just publicKey) <- rows]
       }
 
 addMLSPublicKeysImpl ::
