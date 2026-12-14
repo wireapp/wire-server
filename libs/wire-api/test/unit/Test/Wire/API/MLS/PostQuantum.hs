@@ -25,10 +25,12 @@ module Test.Wire.API.MLS.PostQuantum (tests) where
 import Crypto.Error (throwCryptoErrorIO)
 import Crypto.PubKey.MLDSA (MLDSA)
 import Crypto.PubKey.MLDSA qualified as Crypton
+import Data.Aeson.Types qualified as Aeson
 import Data.Bits (complement)
 import Data.ByteArray qualified as BA
 import Data.ByteString qualified as BS
 import Data.Proxy
+import Data.Schema (schemaParseJSON, schemaToJSON)
 import Imports
 import Numeric (showHex)
 import Test.Tasty
@@ -38,6 +40,7 @@ import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.MLDSA qualified as MLDSA
 import Wire.API.MLS.Serialisation
 import Wire.API.MLS.Validation
+import Wire.API.PostgresMarshall
 
 pqSuites :: [CipherSuiteTag]
 pqSuites =
@@ -59,6 +62,13 @@ tests =
   testGroup
     "MLS post-quantum cipher suites"
     [ testCase "codepoints match draft-ietf-mls-pq-ciphersuites-07" testCodepoints,
+      testGroup
+        "private-use codepoints of #5738"
+        [ testCase "stored ones decode to the draft-07 suite" testPrivateUseStored,
+          testCase "are re-encoded with the draft-07 codepoints" testPrivateUseReencoded,
+          testCase "are rejected in MLS messages" testPrivateUseMLS,
+          testCase "unknown codepoints are still rejected" testUnknownCodepoints
+        ],
       testCase "signature schemes match core-crypto" testSignatureSchemes,
       testGroup "openmls key packages" $ map keyPackageTests pqSuites,
       testGroup
@@ -75,6 +85,40 @@ testCodepoints = do
   map (cipherSuiteNumber . tagCipherSuite) pqSuites @?= [0x0010 .. 0x0017] <> [0x0020 .. 0x0022]
   for_ [minBound .. maxBound] $ \t ->
     cipherSuiteTag (tagCipherSuite t) @?= Just t
+
+-- | The codepoints #5738 used, in the order of 'pqSuites'.
+privateUseCodepoints :: [Word16]
+privateUseCodepoints = [0xF001 .. 0xF00B]
+
+decodeStoredInt :: Word16 -> Either Text CipherSuiteTag
+decodeStoredInt = postgresUnmarshall @Int32 . fromIntegral
+
+decodeJSON :: Word16 -> Either String CipherSuiteTag
+decodeJSON = Aeson.parseEither schemaParseJSON . Aeson.toJSON
+
+testPrivateUseStored :: Assertion
+testPrivateUseStored = do
+  length privateUseCodepoints @?= length pqSuites
+  for_ (zip privateUseCodepoints pqSuites) $ \(n, t) -> do
+    decodeStoredInt n @?= Right t
+    decodeJSON n @?= Right t
+
+testPrivateUseReencoded :: Assertion
+testPrivateUseReencoded =
+  for_ (zip privateUseCodepoints pqSuites) $ \(n, t) -> do
+    fmap (postgresMarshall @Int32) (decodeStoredInt n) @?= Right (fromIntegral (cipherSuiteNumber (tagCipherSuite t)))
+    fmap schemaToJSON (decodeJSON n) @?= Right (Aeson.toJSON (cipherSuiteNumber (tagCipherSuite t)))
+
+testPrivateUseMLS :: Assertion
+testPrivateUseMLS =
+  for_ privateUseCodepoints $ \n ->
+    cipherSuiteTag (CipherSuite n) @?= Nothing
+
+testUnknownCodepoints :: Assertion
+testUnknownCodepoints =
+  for_ [0x0000, 0x0003, 0x0018, 0x0023, 0xF000, 0xF00C, 0xFFFF] $ \n -> do
+    assertBool ("int " <> showHex n "") (isLeft (decodeStoredInt n))
+    assertBool ("JSON " <> showHex n "") (isLeft (decodeJSON n))
 
 testSignatureSchemes :: Assertion
 testSignatureSchemes =

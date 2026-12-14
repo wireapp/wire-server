@@ -162,7 +162,7 @@ instance ToSchema CipherSuiteTag where
         maybe
           (fail "Not a valid index number of a ciphersuite. See https://messaginglayersecurity.rocks/mls-protocol/draft-ietf-mls-protocol.html#table-5.")
           pure
-          (cipherSuiteTag (CipherSuite index))
+          (cipherSuiteTagFromStored (CipherSuite index))
 
 instance C.Cql CipherSuiteTag where
   ctype = Tagged IntColumn
@@ -181,11 +181,36 @@ cipherSuitTagToInt32 :: CipherSuiteTag -> Int32
 cipherSuitTagToInt32 = fromIntegral . cipherSuiteNumber . tagCipherSuite
 
 cipherSuiteTagFromInt32 :: Int32 -> Either Text CipherSuiteTag
-cipherSuiteTagFromInt32 index = case cipherSuiteTag (CipherSuite (fromIntegral index)) of
+cipherSuiteTagFromInt32 index = case cipherSuiteTagFromStored (CipherSuite (fromIntegral index)) of
   Just t -> Right t
   Nothing -> Left "CipherSuiteTag: unexpected index"
 
--- | See https://messaginglayersecurity.rocks/mls-protocol/draft-ietf-mls-protocol.html#table-5.
+-- | Decode a cipher suite stored by wire-server: Cassandra, Postgres and JSON
+-- (which also covers team feature configs and API input). Besides the codepoints
+-- of 'tagCipherSuite', it accepts the private-use codepoints 0xF001 to 0xF00B
+-- that #5738 used before the draft-07 ones, so data persisted by that version
+-- still loads; it is written back with the draft-07 codepoints. MLS messages
+-- must go through 'cipherSuiteTag', which rejects them.
+cipherSuiteTagFromStored :: CipherSuite -> Maybe CipherSuiteTag
+cipherSuiteTagFromStored cs = cipherSuiteTag cs <|> privateUseCipherSuiteTag cs
+
+privateUseCipherSuiteTag :: CipherSuite -> Maybe CipherSuiteTag
+privateUseCipherSuiteTag (CipherSuite n) = case n of
+  0xF001 -> Just MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519
+  0xF002 -> Just MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519
+  0xF003 -> Just MLS_128_MLKEM768P256_AES128GCM_SHA256_P256
+  0xF004 -> Just MLS_128_MLKEM768P256_AES256GCM_SHA384_P256
+  0xF005 -> Just MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384
+  0xF006 -> Just MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519
+  0xF007 -> Just MLS_128_MLKEM768_AES256GCM_SHA384_P256
+  0xF008 -> Just MLS_192_MLKEM1024_AES256GCM_SHA384_P384
+  0xF009 -> Just MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44
+  0xF00A -> Just MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65
+  0xF00B -> Just MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87
+  _ -> Nothing
+
+-- | Strict decoding for MLS messages (key packages, group info, ...).
+-- See https://messaginglayersecurity.rocks/mls-protocol/draft-ietf-mls-protocol.html#table-5.
 cipherSuiteTag :: CipherSuite -> Maybe CipherSuiteTag
 cipherSuiteTag cs = listToMaybe $ do
   t <- [minBound .. maxBound]
