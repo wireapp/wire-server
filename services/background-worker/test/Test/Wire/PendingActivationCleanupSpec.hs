@@ -80,7 +80,7 @@ spec = describe "cleanupEntry" $ do
       expired uid = UserPendingActivation uid (addUTCTime (-1) now)
       world uid status =
         World
-          { accountStatuses = maybe mempty (Map.singleton uid) status,
+          { accountStatuses = foldMap (Map.singleton uid) status,
             pendingRows = Set.singleton uid,
             brigFailures = mempty,
             brigDeletions = []
