@@ -51,7 +51,9 @@ data Opts = Opts
     migrateConversationCodes :: !Bool,
     migrateTeamFeatures :: !Bool,
     migrateDomainRegistration :: !Bool,
-    backgroundJobs :: BackgroundJobsConfig
+    backgroundJobs :: BackgroundJobsConfig,
+    -- | 'Nothing' means 'defaultPendingActivationCleanupConfig'.
+    pendingActivationCleanup :: Maybe PendingActivationCleanupConfig
   }
   deriving (Show, Generic)
   deriving (FromJSON) via Generically Opts
@@ -93,3 +95,29 @@ data BackgroundJobsConfig = BackgroundJobsConfig
   }
   deriving (Show, Generic)
   deriving (FromJSON) via Generically BackgroundJobsConfig
+
+-- | Deletion of users whose SCIM invitation has expired (table
+-- @brig.users_pending_activation@; only SCIM, see "Wire.PendingActivationCleanup"
+-- for why).  Always runs; to slow it down in an
+-- emergency, raise 'delayMillis' and/or 'passIntervalSeconds'.
+--
+-- Only one background-worker replica may run this, or the load on brig and
+-- galley multiplies (duplicate passes are harmless otherwise).
+data PendingActivationCleanupConfig = PendingActivationCleanupConfig
+  { -- | Pause after each deletion attempt (milliseconds).  Upper bound on
+    -- throughput: @86_400_000 / delayMillis@ users per day.
+    delayMillis :: Word,
+    -- | Pause between two passes over the table (seconds), randomized to
+    -- 50-100%.  The first pass starts after 0-50% of this.  Values below 1
+    -- are treated as 1.
+    passIntervalSeconds :: Word
+  }
+  deriving (Show, Generic)
+  deriving (FromJSON) via Generically PendingActivationCleanupConfig
+
+defaultPendingActivationCleanupConfig :: PendingActivationCleanupConfig
+defaultPendingActivationCleanupConfig =
+  PendingActivationCleanupConfig
+    { delayMillis = 1000,
+      passIntervalSeconds = 3600
+    }

@@ -890,6 +890,8 @@ spar:
     #   uploadXmlAwsSecretAccessKey: <secret>
 
 background-worker:
+  # Keep at 1: every replica runs its own pendingActivationCleanup passes
+  # (harmless for the data, but multiplies the load on brig and galley).
   replicaCount: 1
   image:
     repository: quay.io/wire/background-worker
@@ -981,6 +983,14 @@ background-worker:
       jobTimeout: 60s
       # Total attempts, including the first try
       maxAttempts: 3
+
+    # Deletion of users whose SCIM invitation has expired (always runs; raise
+    # the values below to slow it down).
+    pendingActivationCleanup:
+      # Pause after each deletion attempt; at most 86400000 / delayMillis users per day
+      delayMillis: 1000
+      # Pause between passes, randomized to 50-100% (minimum 1); first pass after 0-50%
+      passIntervalSeconds: 3600
 
   secrets:
     {}

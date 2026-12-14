@@ -36,6 +36,7 @@
 , polysemy-wire-zoo
 , prometheus-client
 , QuickCheck
+, random
 , retry
 , servant
 , servant-client
@@ -44,6 +45,7 @@
 , ssl-util
 , tagged
 , text
+, time
 , tinylog
 , transformers
 , transformers-base
@@ -87,12 +89,14 @@ mkDerivation {
     polysemy-conc
     polysemy-wire-zoo
     prometheus-client
+    random
     retry
     servant-client
     servant-server
     ssl-util
     tagged
     text
+    time
     tinylog
     transformers
     transformers-base
@@ -124,6 +128,8 @@ mkDerivation {
     http-media
     http-types
     imports
+    polysemy
+    polysemy-wire-zoo
     prometheus-client
     QuickCheck
     servant
@@ -131,6 +137,7 @@ mkDerivation {
     servant-client-core
     servant-server
     text
+    time
     tinylog
     transformers
     types-common

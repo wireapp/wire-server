@@ -21,6 +21,7 @@ library
     Wire.BackgroundWorker.Options
     Wire.BackgroundWorker.Util
     Wire.DeadUserNotificationWatcher
+    Wire.PendingActivationCleanup
     Wire.PostgresMigrations
 
   hs-source-dirs:     src
@@ -55,12 +56,14 @@ library
     , polysemy-conc
     , polysemy-wire-zoo
     , prometheus-client
+    , random
     , retry
     , servant-client
     , servant-server
     , ssl-util
     , tagged
     , text
+    , time
     , tinylog
     , transformers
     , transformers-base
@@ -189,6 +192,7 @@ test-suite background-worker-test
   other-modules:
     Main
     Test.Wire.BackendNotificationPusherSpec
+    Test.Wire.PendingActivationCleanupSpec
     Test.Wire.Util
 
   build-depends:
@@ -206,6 +210,8 @@ test-suite background-worker-test
     , http-media
     , http-types
     , imports
+    , polysemy
+    , polysemy-wire-zoo
     , prometheus-client
     , QuickCheck
     , servant
@@ -213,6 +219,7 @@ test-suite background-worker-test
     , servant-client-core
     , servant-server
     , text
+    , time
     , tinylog
     , transformers
     , types-common

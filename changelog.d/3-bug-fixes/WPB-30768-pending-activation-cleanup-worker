@@ -1,0 +1,5 @@
+Expired SCIM invitations no longer flood galley with user deletions: the
+cleanup of `users_pending_activation` is done by background-worker, one user
+at a time via brig's internal `DELETE /i/users/{uid}`, throttled and with a
+randomized pass interval.  See "Background worker: cleanup of expired SCIM
+invitations" in the config options docs.

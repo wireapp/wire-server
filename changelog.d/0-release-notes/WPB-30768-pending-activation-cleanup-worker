@@ -1,0 +1,23 @@
+background-worker now deletes users whose SCIM invitation has expired (new
+Helm values `background-worker.config.pendingActivationCleanup`, defaults:
+`delayMillis: 1000`, i.e. at most 86400 deletions/day, and
+`passIntervalSeconds: 3600`).  It always runs; to slow it down, raise these
+values.  What operators need to check:
+
+- **Network access from background-worker to brig.**  background-worker now
+  sends HTTP requests to brig's internal API (`DELETE /i/users/{uid}` on
+  `background-worker.config.brig`, default `brig:8080`).  The endpoint was
+  configured before but not called.  With the default chart nothing needs
+  to be done.  If you restrict traffic between pods (NetworkPolicies, service
+  mesh authorization, firewalls), allow background-worker -> brig.
+  Otherwise every deletion fails (warnings in background-worker's log,
+  metric `wire_pending_activation_cleanup_failed` grows) and expired
+  invitations are never cleaned up.  Access to brig's cassandra keyspace
+  (`cassandraBrig`) was required before and is unchanged.
+- **Keep `background-worker.replicaCount: 1`.**  Every replica runs its own
+  passes; this is harmless for the data but multiplies the load on brig and
+  galley.
+- **Deployments not using the wire-server chart** need no config change:
+  if `pendingActivationCleanup` is missing from `background-worker.yaml`,
+  the defaults above apply.
+- **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`.
