@@ -4,41 +4,27 @@ Helm values `background-worker.config.pendingActivationCleanup`, defaults:
 `passIntervalSeconds: 3600`).  It always runs; to slow it down, raise these
 values.  What operators need to check:
 
-- **Network access from background-worker to brig.**  background-worker now
-  sends HTTP requests to brig's internal API (`DELETE /i/users/{uid}` on
-  `background-worker.config.brig`, default `brig:8080`).  The endpoint was
-  configured before but not called.  With the default chart nothing needs
-  to be done.  If you restrict traffic between pods (NetworkPolicies, service
-  mesh authorization, firewalls), allow background-worker -> brig.
-  Otherwise every deletion fails (warnings in background-worker's log,
-  metric `wire_pending_activation_cleanup_failed` grows) and expired
-  invitations are never cleaned up.  Access to brig's cassandra keyspace
-  (`cassandraBrig`) was required before and is unchanged.
-- **Keep `background-worker.replicaCount: 1`.**  Every replica runs its own
-  passes; this is harmless for the data but multiplies the load on brig and
-  galley.
-- **Deployments not using the wire-server chart** need no config change:
-  if `pendingActivationCleanup` is missing from `background-worker.yaml`,
-  the defaults above apply.
+- **Network access from background-worker to brig.** background-worker
+  now sends HTTP requests to brig's internal (the endpoint was
+  configured before but not called).  With the default chart nothing
+  needs to be done.  If you restrict traffic between pods
+  (NetworkPolicies, service mesh authorization, firewalls), allow
+  background-worker -> brig.
+- **Keep `background-worker.replicaCount: 1`.** Every replica runs its
+  own passes; this is harmless for the data but multiplies the load on
+  brig and galley. The changelog of a future release will inform you
+  when this has been fixed.
 - **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`,
   and label `worker="pending-activation-cleanup"` on
   `wire_background_worker_running_workers` (0 after a failed pass, until the
   next pass succeeds; failures of single users only count in
   `wire_pending_activation_cleanup_failed`).
-- **Known race (unchanged):** a user who accepts the invitation right
-  between the status check and the deletion is still deleted.
 - **Brig no longer cleans up expired invitations.**  Its option
   `brig.config.optSettings.setExpiredUserCleanupTimeout` is removed and
-  ignored if set; use
-  `background-worker.config.pendingActivationCleanup.passIntervalSeconds`
-  instead.  Brig's metric `user_enqueue_multi_delete{,_calls}_total` is
-  gone; move dashboards and alerts on brig's `pendingActivationCleanup` logs
-  to the new metrics above.
-- **Deletion path and timing change.**  Before: one burst per brig replica
-  every `setExpiredUserCleanupTimeout` (default 24h), enqueued to the
-  internal delete queue.  Now: synchronous `DELETE /i/users/{uid}`, at most
-  one per `delayMillis`.  The end result for the user is the same.  A large
-  backlog (e.g. right after the upgrade) drains at that pace.
-- **During the rollout**, old brig pods and the new background-worker may
-  both clean up.  This is harmless (idempotent) and only adds load
-  temporarily.
+  ignored if set. Brig's metrics `user_enqueue_multi_delete{,_calls}_total` is
+  gone.
+- **External cleanup workarounds can be removed.**  If you currently run a
+  workaround that deletes expired SCIM invitations at a slower pace than brig
+  (e.g. the `pending-cleanup` Helm chart provided by Wire), you no longer need
+  it after upgrading to this release.  Remove it after the upgrade; running
+  both in the meantime is harmless.
