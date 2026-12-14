@@ -1,0 +1,77 @@
+name: Next development cycle
+
+run-name: Next cycle of ${{ inputs.source_branch }} (by @${{ github.actor }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: 'Branch a GA was published from: develop, or the release/X.Y line'
+        type: string
+        default: develop
+        required: true
+      ticket:
+        description: 'Jira key of the commit and pull request titles'
+        type: string
+        default: WPB-29766
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: next-cycle-${{ inputs.source_branch }}
+  cancel-in-progress: false
+
+jobs:
+  next-cycle:
+    name: Prepare the next development cycle
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      APP_ID: ${{ secrets.NEXT_CYCLE_APP_ID }}
+    steps:
+      - name: Checkout the workflow scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ci
+          sparse-checkout: .github
+          persist-credentials: false
+
+      # A pull request opened with the token of the workflow does not start the checks of the
+      # repository. The app below does; without it the pull request needs a push to get them.
+      - name: Generate the app token
+        id: app-token
+        if: ${{ env.APP_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.NEXT_CYCLE_APP_ID }}
+          private-key: ${{ secrets.NEXT_CYCLE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout the source branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_branch }}
+          path: src
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: true
+
+      - name: Prepare the next development cycle
+        working-directory: src
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          TICKET: ${{ inputs.ticket }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          git config user.name "$GIT_AUTHOR_NAME"
+          git config user.email "$GIT_AUTHOR_EMAIL"
+          bash ../ci/.github/scripts/next-cycle.sh
