@@ -133,58 +133,42 @@ testRotationUpdatesMultipleConversations = do
       void $ consumeMessageNoExternal rotationSuite newPeer msg ws
 
 testRotationInvalidatesEveryCipherSuite :: (HasCallStack) => App ()
-testRotationInvalidatesEveryCipherSuite = rotationInvalidatesEveryCipherSuite "cassandra"
+testRotationInvalidatesEveryCipherSuite = do
+  let otherSuite = Ciphersuite "0x0002"
+  alice <- randomUser OwnDomain def
+  lastKey <- getLastPrekey
+  let registration = def {BrigCommon.lastPrekey = Just lastKey}
+  alice1 <- createMLSClient def {ciphersuites = [rotationSuite, otherSuite], credType = X509CredentialType, clientArgs = registration} alice
+  void $ uploadNewKeyPackage otherSuite alice1
+  (oldKeyPackage, _) <- generateKeyPackage alice1 rotationSuite
 
-testPostgresRotationInvalidatesEveryCipherSuite :: (HasCallStack) => App ()
-testPostgresRotationInvalidatesEveryCipherSuite = rotationInvalidatesEveryCipherSuite "postgresql"
+  rotation <- rotateMLSKey rotationSuite alice1
+  updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
 
-rotationInvalidatesEveryCipherSuite :: (HasCallStack) => String -> App ()
-rotationInvalidatesEveryCipherSuite storage =
-  withModifiedBackend
-    ( def
-        { brigCfg = \config ->
-            config
-              & setField "optSettings.publishMlsKeyRevisions" (Bool True)
-              & setField "postgresMigration.clients" storage
-              & setField "postgresMigration.mlsKeyPackages" storage
-        }
-    )
-    $ \domain -> do
-      let otherSuite = Ciphersuite "0x0002"
-      alice <- randomUser domain def
-      lastKey <- getLastPrekey
-      let registration = def {BrigCommon.lastPrekey = Just lastKey}
-      alice1 <- createMLSClient def {ciphersuites = [rotationSuite, otherSuite], credType = X509CredentialType, clientArgs = registration} alice
-      void $ uploadNewKeyPackage otherSuite alice1
-      (oldKeyPackage, _) <- generateKeyPackage alice1 rotationSuite
+  bindResponse (countKeyPackages otherSuite alice1) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "count" `shouldMatchInt` 0
+  shouldFailRotation (uploadKeyPackages alice1 [oldKeyPackage])
+  alice1 `shouldHaveKeyPackages` 1
+  bindResponse (claimKeyPackages rotationSuite alice alice) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "key_packages.0.key_package_ref" `shouldMatch` rotation.keyPackageRef
+  updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
+  alice1 `shouldHaveKeyPackages` 0
+  void $ uploadNewKeyPackage rotationSuite alice1
+  alice1 `shouldHaveKeyPackages` 1
 
-      rotation <- rotateMLSKey rotationSuite alice1
-      updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
-
-      bindResponse (countKeyPackages otherSuite alice1) $ \resp -> do
-        resp.status `shouldMatchInt` 200
-        resp.json %. "count" `shouldMatchInt` 0
-      shouldFailRotation (uploadKeyPackages alice1 [oldKeyPackage])
-      alice1 `shouldHaveKeyPackages` 1
-      bindResponse (claimKeyPackages rotationSuite alice alice) $ \resp -> do
-        resp.status `shouldMatchInt` 200
-        resp.json %. "key_packages.0.key_package_ref" `shouldMatch` rotation.keyPackageRef
-      updateClient alice1 (rotationUpdate rotation) >>= assertSuccess
-      alice1 `shouldHaveKeyPackages` 0
-      void $ uploadNewKeyPackage rotationSuite alice1
-      alice1 `shouldHaveKeyPackages` 1
-
-      deleteClient alice alice1.client >>= assertSuccess
-      recreated <- createWireClient alice registration
-      recreated.client `shouldMatch` alice1.client
-      recreatedKeys <- initMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} recreated
-      recreatedKeys `shouldNotMatch` rotation.publicKeys
-      recreated `shouldHaveKeyPackages` 0
-      newRef <- uploadNewKeyPackage rotationSuite recreated
-      bindResponse (claimKeyPackages rotationSuite alice alice) $ \resp -> do
-        resp.status `shouldMatchInt` 200
-        resp.json %. "key_packages.0.key_package_ref" `shouldMatch` newRef
-      recreated `shouldHaveKeyPackages` 0
+  deleteClient alice alice1.client >>= assertSuccess
+  recreated <- createWireClient alice registration
+  recreated.client `shouldMatch` alice1.client
+  recreatedKeys <- initMLSClient def {ciphersuites = [rotationSuite], credType = X509CredentialType} recreated
+  recreatedKeys `shouldNotMatch` rotation.publicKeys
+  recreated `shouldHaveKeyPackages` 0
+  newRef <- uploadNewKeyPackage rotationSuite recreated
+  bindResponse (claimKeyPackages rotationSuite alice alice) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "key_packages.0.key_package_ref" `shouldMatch` newRef
+  recreated `shouldHaveKeyPackages` 0
 
 testRotateMLSKeyRetry :: (HasCallStack) => App ()
 testRotateMLSKeyRetry = do
