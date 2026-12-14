@@ -602,6 +602,53 @@ keyRotationSpec = describe "MLS key rotation" do
           `shouldBe` Map.singleton (Just revision, fixture.user.id, fixture.clientId, rotationSuite) [(ref, seed)]
       _ -> expectationFailure "Expected one successful publication and one stale publication"
 
+  it "removes packages from all cipher suites of the previous revision after publication" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        seed = KeyPackageData fixture.rotation.keyPackage.raw
+        testResult = runWithRotationClient fixture \uid cid -> do
+          previous <- seedPreviousRevision fixture uid cid
+          published <-
+            publishMLSKeyRotation
+              uid
+              cid
+              (Just previous)
+              (Map.singleton Ed25519 (fixture.newKey, ed25519PublicKey fixture.oldKey))
+              [(ref, rotationSuite, seed)]
+          current <- lookupMLSKeySnapshot uid cid
+          pure (published, current)
+    case testResult.result of
+      Right (Just revision, current) -> do
+        current.revision `shouldBe` Just revision
+        Map.filterWithKey (\(scope, _, _, _) _ -> isJust scope) testResult.keyPackages
+          `shouldBe` Map.singleton (Just revision, fixture.user.id, fixture.clientId, rotationSuite) [(ref, seed)]
+      result -> expectationFailure ("Expected a successful rotation, got " <> show result)
+
+  it "keeps packages in the current revision when publication is rejected" do
+    fixture <- mkRotationFixture
+    let ref = rotationKeyPackageRef fixture
+        seed = KeyPackageData fixture.rotation.keyPackage.raw
+        testResult = runWithRotationClient fixture \uid cid -> do
+          previous <- seedPreviousRevision fixture uid cid
+          published <-
+            publishMLSKeyRotation
+              uid
+              cid
+              (Just previous)
+              (Map.singleton Ed25519 ("incorrect-key", ed25519PublicKey fixture.oldKey))
+              [(ref, rotationSuite, seed)]
+          current <- lookupMLSKeySnapshot uid cid
+          pure (previous, published, current)
+    case testResult.result of
+      Right (previous, Nothing, current) -> do
+        current.revision `shouldBe` Just previous
+        Map.filterWithKey (\(scope, _, _, _) _ -> isJust scope) testResult.keyPackages
+          `shouldBe` Map.fromList
+            [ ((Just previous, fixture.user.id, fixture.clientId, suite), [(kpRef suite seed, seed)])
+            | suite <- [rotationSuite, cleanupOtherSuite]
+            ]
+      result -> expectationFailure ("Expected publication to be rejected, got " <> show result)
+
   it "publishes all key changes together only for the expected revision and keys" do
     fixture <- mkRotationFixture
     let revision = Id (UUID.fromWords 0 0 0 10)
@@ -757,6 +804,24 @@ keyRotationSpec = describe "MLS key rotation" do
     isKeyRotationError = \case
       Left (ClientDataError (MLSKeyRotationError _)) -> True
       _ -> False
+
+-- | Seed an active revision with rows in two suites to exercise storage cleanup.
+seedPreviousRevision ::
+  (Members '[ClientStore, MlsKeyPackageStore] r) =>
+  RotationFixture ->
+  UserId ->
+  ClientId ->
+  Sem r MLSKeyRevision
+seedPreviousRevision fixture uid cid = do
+  let revision = Id (UUID.fromWords 0 0 0 10)
+      seed = KeyPackageData fixture.rotation.keyPackage.raw
+  published <- publishMLSKeyRevision uid cid Nothing revision (Map.singleton Ed25519 (ed25519PublicKey fixture.oldKey, fixture.newKey))
+  unless published $ error "Could not seed the previous MLS key revision"
+  insertKeyPackages (Just revision) uid cid [(kpRef suite seed, suite, seed) | suite <- [rotationSuite, cleanupOtherSuite]]
+  pure revision
+
+cleanupOtherSuite :: CipherSuiteTag
+cleanupOtherSuite = MLS_128_DHKEMP256_AES128GCM_SHA256_P256
 
 -- | The client is registered with the new key. Only the seed is in the
 -- published revision, even if a legacy row has the same signing key.
