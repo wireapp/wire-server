@@ -20,7 +20,13 @@ values.  What operators need to check:
 - **Deployments not using the wire-server chart** need no config change:
   if `pendingActivationCleanup` is missing from `background-worker.yaml`,
   the defaults above apply.
-- **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`.
+- **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`,
+  and label `worker="pending-activation-cleanup"` on
+  `wire_background_worker_running_workers` (0 after a failed pass, until the
+  next pass succeeds; failures of single users only count in
+  `wire_pending_activation_cleanup_failed`).
+- **Known race (unchanged):** a user who accepts the invitation right
+  between the status check and the deletion is still deleted.
 - **Brig no longer cleans up expired invitations.**  Its option
   `brig.config.optSettings.setExpiredUserCleanupTimeout` is removed and
   ignored if set; use
