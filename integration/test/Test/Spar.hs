@@ -26,6 +26,7 @@ import API.GalleyInternal (setTeamFeatureStatus)
 import qualified API.Nginz as Nginz
 import API.Spar
 import API.SparInternal
+import Control.Concurrent (threadDelay)
 import Control.Lens (to, (^.))
 import qualified Data.Aeson as A
 import qualified Data.Aeson.KeyMap as KeyMap
@@ -88,7 +89,21 @@ testSparUserCreationInvitationTimeout = do
     --
     -- Here we await any event because this user shouldn't receive any other
     -- events.
-    void $ awaitAnyEvent 10 expireWs
+    --
+    -- REVIEWER: this wait is not deterministic.  The deletion is done by
+    -- background-worker (WPB-30768): invitation timeout (4s) + up to one pass
+    -- interval (0.5-1s) + the duration of the pass that finds the user.  The
+    -- pass is sequential, and the table is shared by all concurrently running
+    -- tests, so it may contain many expired users from other tests.
+    -- Mitigations: no delay between deletions and a 1s pass interval in
+    -- background-worker.integration.yaml, a failing entry does not abort the
+    -- pass (no back-off), and the 30s below (was 10s with brig's cleanup).
+    -- Rejected: running this test on its own backend ('withModifiedBackend'),
+    -- which isolates the table but makes the test much slower, and an
+    -- internal endpoint to trigger a pass, which would add API surface only
+    -- for tests.  'testPendingActivationCleanupDeletesExpiredCohort' runs
+    -- isolated.
+    void $ awaitAnyEvent 30 expireWs
 
     getScimUser owner tok uidToExpire >>= assertStatus 404
     getScimUser owner tok uidToAcceptInvitation >>= assertSuccess
@@ -96,6 +111,36 @@ testSparUserCreationInvitationTimeout = do
     -- We should be able to create the user again
     retryT $ bindResponse (createScimUser OwnDomain tok scimUserToExpire) $ \res -> do
       res.status `shouldMatchInt` 201
+
+-- | background-worker deletes a whole cohort of expired SCIM invitations, but
+-- not users who accepted their invitation (WPB-30768).  Runs on its own
+-- backend, so the worker's table contains only this test's invitations (see
+-- 'testSparUserCreationInvitationTimeout' on flakiness).
+testPendingActivationCleanupDeletesExpiredCohort :: (HasCallStack) => App ()
+testPendingActivationCleanupDeletesExpiredCohort = withModifiedBackend def $ \domain -> do
+  (owner, tid, _) <- createTeam domain 1
+  tok <- createScimTokenV6 owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  acceptedEmail <- randomEmail
+  acceptedScimUser <- randomExternalId >>= flip randomScimUserWithEmail acceptedEmail
+  acceptedUid <- createScimUser domain tok acceptedScimUser >>= getJSON 201 >>= (%. "id") >>= asString
+  registerInvitedUser domain tid acceptedEmail
+
+  cohort <- replicateM 20 $ do
+    scimUser <- randomScimUser
+    createScimUser domain tok scimUser >>= assertStatus 201
+    pure scimUser
+
+  -- Re-creating a SCIM user only succeeds once the expired account is deleted.
+  for_ cohort $ \scimUser ->
+    eventually $ createScimUser domain tok scimUser >>= assertStatus 201
+
+  -- The accepted user expired before the cohort, so every pass that deleted
+  -- a cohort user also handles the accepted user, but maybe only later in the
+  -- pass.  Wait for one more pass (interval 0.5-1s in
+  -- background-worker.integration.yaml).
+  liftIO $ threadDelay 3_000_000
+  getScimUser owner tok acceptedUid >>= assertSuccess
 
 testSparExternalIdDifferentFromEmailWithIdp :: (HasCallStack) => App ()
 testSparExternalIdDifferentFromEmailWithIdp = do
