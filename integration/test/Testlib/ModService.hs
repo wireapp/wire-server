@@ -76,6 +76,7 @@ import System.Process
 import Testlib.App
 import Testlib.HTTP
 import Testlib.JSON
+import qualified Testlib.PG as PG
 import Testlib.Ports (PortNamespace (..))
 import Testlib.Printing
 import Testlib.ResourcePool
@@ -173,8 +174,20 @@ startDynamicBackendsReturnResources beOverrides k = do
 
 startDynamicBackend :: (HasCallStack) => BackendResource -> ServiceOverrides -> Codensity App String
 startDynamicBackend resource beOverrides = do
+  lift $ resetPostgresFederationRemotes resource
   startBackend resource $ defaultOverrides resource <> beOverrides
   pure resource.berDomain
+
+-- | Dynamic backends are pooled and reused across tests. The resource pool
+-- only truncates the Cassandra @federation_remotes@ table on acquire, so the
+-- Postgres federation config tables are reset here before the services start;
+-- otherwise remotes added by an earlier test leak into this one. Tables that
+-- do not exist (yet) in the backend's database are skipped.
+resetPostgresFederationRemotes :: (HasCallStack) => BackendResource -> App ()
+resetPostgresFederationRemotes resource = do
+  existing <- filterM (PG.tableExists resource) ["federation_remotes", "federation_remote_teams"]
+  unless (null existing) $
+    PG.execSql resource ("TRUNCATE " <> Text.intercalate ", " existing)
 
 defaultOverrides :: BackendResource -> ServiceOverrides
 defaultOverrides resource =

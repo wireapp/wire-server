@@ -1,0 +1,1 @@
+Integration tests: reset the Postgres federation remotes tables when starting a pooled dynamic backend, so remotes added by an earlier test no longer leak into later ones.

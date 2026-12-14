@@ -17,23 +17,33 @@
 
 -- | Helpers for executing raw SQL against the galley Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql, withPostgresConnection) where
+module Testlib.PG (execSql, tableExists, withPostgresConnection) where
 
-import Control.Exception (try)
+-- Imports only low-level Testlib modules (not "Testlib.Prelude") so that
+-- "Testlib.ModService" can use this module without an import cycle.
+import Control.Exception (IOException, try)
+import Control.Monad (unless, when)
 import qualified Control.Monad.Catch as Catch
+import Control.Monad.IO.Class (liftIO)
+import Data.Aeson (Value (..), eitherDecode)
 import qualified Data.ByteString.Lazy as BS
+import Data.Char (isAsciiLower, isDigit)
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8)
+import GHC.Stack (HasCallStack)
 import qualified Hasql.Connection as Hasql
 import qualified Hasql.Connection.Settings as HasqlSettings
 import qualified Pqi.Ffi as Pqi
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode (..))
 import System.Process
-import Testlib.Prelude
+import Testlib.App (failApp, readServiceConfig)
+import Testlib.JSON (lookupField)
+import Testlib.Types
 import Text.Read (readMaybe)
+import Prelude
 
 -- | Open a dedicated connection using the given service's PostgreSQL settings.
 withPostgresConnection :: (HasCallStack) => BackendResource -> Service -> (Hasql.Connection -> App a) -> App a
@@ -64,6 +74,46 @@ withPostgresConnection resource service action = do
 -- Fails if @psql@ exits non-zero.
 execSql :: (HasCallStack) => BackendResource -> Text -> App ()
 execSql resource sql = do
+  cp <- psqlProcess resource [] sql
+  (_, _, _, ph) <- liftIO $ createProcess cp
+  exitCode <- liftIO $ waitForProcess ph
+  case exitCode of
+    ExitSuccess -> pure ()
+    ExitFailure code ->
+      failApp $
+        "psql failed (exit "
+          <> show code
+          <> ") running: "
+          <> T.unpack sql
+
+-- | Whether a table exists in the given backend's Postgres database. The
+-- table name is interpolated into the query, so only lower-case ASCII
+-- letters, digits and underscores are accepted; anything else fails the test.
+tableExists :: (HasCallStack) => BackendResource -> Text -> App Bool
+tableExists resource table = do
+  unless (isPlainIdentifier table) $
+    failApp ("Testlib.PG.tableExists: invalid table name " <> show table)
+  let sql = T.pack "SELECT to_regclass('" <> table <> T.pack "') IS NOT NULL"
+  cp <- psqlProcess resource ["-t", "-A"] sql
+  (exitCode, out, err) <- liftIO $ readCreateProcessWithExitCode cp ""
+  case exitCode of
+    ExitSuccess -> pure (T.strip (T.pack out) == T.pack "t")
+    ExitFailure code ->
+      failApp $
+        "psql failed (exit "
+          <> show code
+          <> ") running: "
+          <> T.unpack sql
+          <> "\n"
+          <> err
+  where
+    isPlainIdentifier t =
+      not (T.null t) && T.all (\c -> isAsciiLower c || isDigit c || c == '_') t
+
+-- | The @psql@ process for running @sql@ against the backend's database, with
+-- the given extra command line flags.
+psqlProcess :: (HasCallStack) => BackendResource -> [String] -> Text -> App CreateProcess
+psqlProcess resource extraArgs sql = do
   cfg <- readServiceConfig Galley
   host <- cfgStr cfg "postgresql.host"
   port <- cfgStr cfg "postgresql.port"
@@ -71,23 +121,13 @@ execSql resource sql = do
   user <- cfgStr cfg "postgresql.user"
   mPassword <- lookupPassword cfg
   baseEnv <- liftIO getEnvironment
-  let cp =
-        ( proc
-            "psql"
-            ["-w", "-h", host, "-p", port, "-d", dbname, "-U", user, "-v", "ON_ERROR_STOP=1", "-c", T.unpack sql]
-        )
-          { env = Just (maybe baseEnv (\pw -> ("PGPASSWORD", pw) : filter ((/= "PGPASSWORD") . fst) baseEnv) mPassword)
-          }
-  (_, _, _, ph) <- liftIO $ createProcess cp
-  exitCode <- liftIO $ waitForProcess ph
-  case exitCode of
-    ExitSuccess -> pure ()
-    ExitFailure code ->
-      failApp
-        $ "psql failed (exit "
-        <> show code
-        <> ") running: "
-        <> T.unpack sql
+  pure
+    ( proc
+        "psql"
+        (["-w", "-h", host, "-p", port, "-d", dbname, "-U", user, "-v", "ON_ERROR_STOP=1"] <> extraArgs <> ["-c", T.unpack sql])
+    )
+      { env = Just (maybe baseEnv (\pw -> ("PGPASSWORD", pw) : filter ((/= "PGPASSWORD") . fst) baseEnv) mPassword)
+      }
 
 -- | Resolve the DB password: the @postgresqlPassword@ secret file wins over
 -- the inline @postgresql.password@ value. The file is expected to hold a
