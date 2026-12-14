@@ -33,7 +33,6 @@ module Brig.API.User
     getLegalHoldStatus,
     revokeIdentity,
     deleteUserNoVerify,
-    deleteUsersNoVerify,
     deleteSelfUser,
     verifyDeleteUser,
     ensureAccountDeleted,
@@ -101,7 +100,6 @@ import Polysemy.Error
 import Polysemy.Input
 import Polysemy.TinyLog (TinyLog)
 import Polysemy.TinyLog qualified as Log
-import Prometheus qualified as Prom
 import System.Logger.Message
 import Wire.API.Connection
 import Wire.API.Error
@@ -1158,35 +1156,6 @@ deleteUserNoVerify ::
   Sem r ()
 deleteUserNoVerify uid = do
   enqueueUserDeletion uid
-
-deleteUsersNoVerify ::
-  (Member DeleteQueue r) =>
-  [UserId] ->
-  AppT r ()
-deleteUsersNoVerify uids = do
-  liftSem $ for_ uids deleteUserNoVerify
-  void $ Prom.addCounter enqueueMultiDeleteCounter (fromIntegral $ length uids)
-  Prom.incCounter enqueueMultiDeleteCallsCounter
-
-{-# NOINLINE enqueueMultiDeleteCounter #-}
-enqueueMultiDeleteCounter :: Prom.Counter
-enqueueMultiDeleteCounter =
-  Prom.unsafeRegister $
-    Prom.counter
-      Prom.Info
-        { Prom.metricName = "user_enqueue_multi_delete_total",
-          Prom.metricHelp = "Number of users enqueued to be deleted"
-        }
-
-{-# NOINLINE enqueueMultiDeleteCallsCounter #-}
-enqueueMultiDeleteCallsCounter :: Prom.Counter
-enqueueMultiDeleteCallsCounter =
-  Prom.unsafeRegister $
-    Prom.counter
-      Prom.Info
-        { Prom.metricName = "user_enqueue_multi_delete_calls_total",
-          Prom.metricHelp = "Number of users enqueued to be deleted"
-        }
 
 getLegalHoldStatus ::
   ( Member TeamSubsystem r,

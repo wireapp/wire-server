@@ -21,3 +21,18 @@ values.  What operators need to check:
   if `pendingActivationCleanup` is missing from `background-worker.yaml`,
   the defaults above apply.
 - **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`.
+- **Brig no longer cleans up expired invitations.**  Its option
+  `brig.config.optSettings.setExpiredUserCleanupTimeout` is removed and
+  ignored if set; use
+  `background-worker.config.pendingActivationCleanup.passIntervalSeconds`
+  instead.  Brig's metric `user_enqueue_multi_delete{,_calls}_total` is
+  gone; move dashboards and alerts on brig's `pendingActivationCleanup` logs
+  to the new metrics above.
+- **Deletion path and timing change.**  Before: one burst per brig replica
+  every `setExpiredUserCleanupTimeout` (default 24h), enqueued to the
+  internal delete queue.  Now: synchronous `DELETE /i/users/{uid}`, at most
+  one per `delayMillis`.  The end result for the user is the same.  A large
+  backlog (e.g. right after the upgrade) drains at that pace.
+- **During the rollout**, old brig pods and the new background-worker may
+  both clean up.  This is harmless (idempotent) and only adds load
+  temporarily.

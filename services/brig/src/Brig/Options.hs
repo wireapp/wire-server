@@ -438,8 +438,6 @@ data Settings = Settings
     verificationCodeTimeoutInternal :: !(Maybe Code.Timeout),
     -- | Team invitation timeout, in seconds
     teamInvitationTimeout :: !Timeout,
-    -- | Check for expired users every so often, in seconds
-    expiredUserCleanupTimeout :: !(Maybe Timeout),
     -- | STOMP broker credentials
     stomp :: !(Maybe FilePathSecrets),
     -- | Whitelist of allowed emails/phones

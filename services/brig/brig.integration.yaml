@@ -181,7 +181,6 @@ optSettings:
   setActivationTimeout: 4
   setVerificationTimeout: 4
   setTeamInvitationTimeout: 4
-  setExpiredUserCleanupTimeout: 1
   # setStomp: test/resources/stomp-credentials.yaml
   setUserMaxConnections: 16
   setCookieInsecure: true
