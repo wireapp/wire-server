@@ -31,7 +31,7 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      APP_ID: ${{ vars.WIRE_CI_APP_ID }}
+      APP_CLIENT_ID: ${{ vars.WIRE_CI_APP_CLIENT_ID }}
     steps:
       - name: Checkout the workflow scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,10 +44,10 @@ jobs:
       # repository. The app below does; without it the pull request needs a push to get them.
       - name: Generate the app token
         id: app-token
-        if: ${{ env.APP_ID != '' }}
+        if: ${{ env.APP_CLIENT_ID != '' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.WIRE_CI_APP_ID }}
+          client-id: ${{ vars.WIRE_CI_APP_CLIENT_ID }}
           private-key: ${{ secrets.WIRE_CI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
