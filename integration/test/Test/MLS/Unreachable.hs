@@ -17,12 +17,14 @@
 
 module Test.MLS.Unreachable where
 
+import API.Brig (claimKeyPackages)
 import API.Galley
 import Control.Monad.Codensity
 import Control.Monad.Reader
 import MLS.Util
 import Notifications
 import SetupHelpers
+import Test.MLS (createFakeMLSClient)
 import Testlib.Prelude
 import Testlib.ResourcePool
 
@@ -46,6 +48,54 @@ testAddUsersSomeReachable = do
   bindResponse (postMLSCommitBundle addCommit.sender (mkBundle addCommit)) $ \resp -> do
     resp.status `shouldMatchInt` 533
     (resp.json %. "unreachable_backends" & asList) `shouldMatch` [d]
+
+testAddRemoteClientWithUnreachableBackend :: (HasCallStack) => App ()
+testAddRemoteClientWithUnreachableBackend = do
+  (commitAll, commitRemoteAndLocal, commitLocalOnly, remoteDomain) <- startDynamicBackends [mempty] $ \[thirdDomain] -> do
+    ownDomain <- make OwnDomain & asString
+    [alice, bob, charlie] <- createAndConnectUsers [ownDomain, thirdDomain, ownDomain]
+
+    alice1 <- createMLSClient def alice
+    [bob1, bob2, charlie1] <- traverse (createMLSClient def) [bob, bob, charlie]
+    traverse_ (uploadNewKeyPackage def) [bob1, charlie1]
+    convId <- createNewGroup def alice1
+    void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+    -- Obtain key packages while all backends are still reachable.
+    void $ uploadNewKeyPackage def bob2
+    bobBundle <- claimKeyPackages def alice1 bob >>= getJSON 200
+    [(bob2', bob2KeyPackage)] <- filter ((== bob2) . fst) <$> unbundleKeyPackages bobBundle
+    charlieBundle <- claimKeyPackages def alice1 charlie >>= getJSON 200
+    [(charlie1', charlieKeyPackage)] <- filter ((== charlie1) . fst) <$> unbundleKeyPackages charlieBundle
+    ghostBob <- createFakeMLSClient bob
+    (ghostKeyPackage, _) <- generateKeyPackage ghostBob def
+
+    -- Each attempted commit advances the local MLS state, so restore it before
+    -- constructing the next request that is expected to be rejected.
+    groupStateBeforeAdds <- getClientGroupState alice1
+    commitWithGhost <-
+      createAddCommitWithKeyPackages alice1 convId [(bob2', bob2KeyPackage), (ghostBob, ghostKeyPackage), (charlie1', charlieKeyPackage)] Nothing
+    setClientGroupState alice1 groupStateBeforeAdds
+    commitWithoutGhost <-
+      createAddCommitWithKeyPackages alice1 convId [(bob2', bob2KeyPackage), (charlie1', charlieKeyPackage)] Nothing
+    setClientGroupState alice1 groupStateBeforeAdds
+
+    commitLocal <- createAddCommitWithKeyPackages alice1 convId [(charlie1', charlieKeyPackage)] Nothing
+    pure (commitWithGhost, commitWithoutGhost, commitLocal, thirdDomain)
+
+  -- Adding a remote client and a local client fails when the remote backend is unreachable.
+  bindResponse (postMLSCommitBundle commitAll.sender (mkBundle commitAll)) $ \resp -> do
+    resp.status `shouldMatchInt` 533
+    resp.json %. "unreachable_backends" `shouldMatchSet` [remoteDomain]
+
+  -- Removing the fabricated client does not help: the remote client still cannot be checked.
+  bindResponse (postMLSCommitBundle commitRemoteAndLocal.sender (mkBundle commitRemoteAndLocal)) $ \resp -> do
+    resp.status `shouldMatchInt` 533
+    resp.json %. "unreachable_backends" `shouldMatchSet` [remoteDomain]
+
+  -- A request containing only a local client does not depend on the unreachable backend.
+  bindResponse (postMLSCommitBundle commitLocalOnly.sender (mkBundle commitLocalOnly)) $ \resp -> do
+    resp.status `shouldMatchInt` 201
 
 -- | There is analogous counterpart for Proteus in the 'Test.Conversation' module.
 testAddUserWithUnreachableRemoteUsers :: (HasCallStack) => App ()
