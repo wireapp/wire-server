@@ -1173,6 +1173,11 @@ and invalidates all prior packages for that client across cipher suites.
 Revisioned packages use PostgreSQL. Legacy packages stay in their configured
 store and require no backfill.
 
+After confirming publication, Brig attempts to delete the previous revision's
+packages from PostgreSQL. If cleanup fails, Brig logs a warning and the rotation
+still succeeds. Any remaining packages from that revision stay ineligible for
+claims.
+
 1. Apply the database migrations and finish upgrading every Brig replica with
    the flag off. An older replica can serve invalidated packages if a newer
    replica publishes a revision during the upgrade.
