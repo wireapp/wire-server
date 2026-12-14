@@ -558,10 +558,10 @@ testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
   -- timestamp, and that the recipient can decrypt the message.
   withWebSockets [alice1, bob1] $ \[wsAlice, wsBob] -> do
     let sendAndReceive :: (HasCallStack) => ClientIdentity -> ClientIdentity -> WebSocket -> String -> App ()
-        sendAndReceive sender recipient recipientWs body = do
+        sendAndReceive sender receiver receiverWs body = do
           mp <- createApplicationMessage convId sender body
           resp <- postMLSMessage mp.sender mp.message >>= getJSON 201
-          n <- awaitMatch isNewMLSMessageNotif recipientWs
+          n <- awaitMatch isNewMLSMessageNotif receiverWs
           event <- nPayload n
           event %. "qualified_conversation" `shouldMatch` convIdToQidObject convId
           event %. "from" `shouldMatch` mp.sender.user
@@ -569,7 +569,7 @@ testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
           -- The sender and recipient must store the same message timestamp
           -- for reply quote verification to succeed.
           event %. "time" `shouldMatch` (resp %. "time")
-          void $ mlsCliConsume convId suite recipient mp.message
+          void $ mlsCliConsume convId suite receiver mp.message
     sendAndReceive alice1 bob1 wsBob "hello from alice"
     sendAndReceive bob1 alice1 wsAlice "hello from bob"
 
