@@ -48,7 +48,7 @@ import Prometheus
 import System.IO.Error (userError)
 import System.Logger qualified as Log
 import UnliftIO (async, cancel, throwIO, tryAny)
-import Wire.API.User (AccountStatus (PendingInvitation))
+import Wire.API.User (AccountStatus (Deleted, PendingInvitation))
 import Wire.BackgroundWorker.Env
 import Wire.BackgroundWorker.Options
 import Wire.BackgroundWorker.Util
@@ -72,8 +72,8 @@ data CleanupOutcome
   = NotExpired
   | -- | User was deleted, row removed.
     UserDeleted
-  | -- | User was not 'PendingInvitation' (accepted, already deleted, unknown,
-    -- ...), only the row was removed.
+  | -- | User was neither 'PendingInvitation' nor 'Deleted' (accepted,
+    -- unknown, ...), only the row was removed.
     NotPending
   deriving (Eq, Show)
 
@@ -96,8 +96,10 @@ cleanupEntry now (UserPendingActivation uid expiresAt)
       status <- UserStore.lookupStatus uid
       outcome <-
         -- Never delete without this check: users who accepted the invitation
-        -- keep their row.
-        if status == Just PendingInvitation
+        -- keep their row.  'Deleted': a previous deletion may have failed after
+        -- brig set the status (see 'Brig.API.User.deleteAccount'), so we delete
+        -- again to complete it.
+        if status `elem` [Just PendingInvitation, Just Deleted]
           then BrigAPIAccess.deleteUser uid $> UserDeleted
           else pure NotPending
       UserPendingActivationStore.remove @InternalPaging uid

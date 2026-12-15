@@ -1034,7 +1034,9 @@ verifyDeleteUser d = do
   for_ account $ lift . liftSem . deleteAccount
   lift . liftSem $ deleteCode key VerificationCode.AccountDeletion
 
--- | Check if `deleteAccount` succeeded and run it again if needed.
+-- | Run `deleteAccount` (again, if the account is already deleted).  The local
+-- checks below only decide the response: they cannot see whether earlier
+-- remote steps (galley, events, ...) of a failed deletion completed.
 -- Called via @delete /i/user/:uid@.
 --
 -- FUTUREWORK(mangoiv): this uses 'UserStore', hence it must be moved to 'UserSubsystem'
@@ -1067,14 +1069,13 @@ ensureAccountDeleted luid@(tUnqualified -> uid) = do
       conCount <- wrapClient $ countConnections localUid [(minBound @Relation) .. maxBound]
       cookies <- wrapClient $ Auth.listCookies uid []
 
+      liftSem $ deleteAccount acc
       if notNull probs
         || not (userDeleted acc)
         || notNull clients
         || conCount > 0
         || notNull cookies
-        then do
-          liftSem $ deleteAccount acc
-          pure AccountDeleted
+        then pure AccountDeleted
         else pure AccountAlreadyDeleted
 
 -- | Internal deletion without validation.

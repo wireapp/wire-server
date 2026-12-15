@@ -92,14 +92,27 @@ spec = describe "cleanupEntry" $ do
     runCleanup w (cleanupEntry now (UserPendingActivation uid (addUTCTime 1 now)))
       `shouldBe` (w, Right NotExpired)
 
-  it "deletes expired pending invitations and removes the row" $ do
-    uid <- randomId
-    let (w', res) = runCleanup (world uid (Just PendingInvitation)) (cleanupEntry now (expired uid))
-    res `shouldBe` Right UserDeleted
-    w'.brigDeletions `shouldBe` [uid]
-    w'.pendingRows `shouldBe` mempty
+  -- 'Deleted': brig flips the status before calling galley etc., so a failed
+  -- deletion leaves a 'Deleted' user with a row; deleting again completes it.
+  let userGone = [PendingInvitation, Deleted]
+      userInvitationComplete = [Just Active, Just Suspended, Just Ephemeral, Nothing]
 
-  for_ [Just Active, Just Deleted, Just Suspended, Nothing] $ \status ->
+  for_ userGone $ \status -> do
+    it ("deletes the user and removes the row if the account status is " <> show status) $ do
+      uid <- randomId
+      let (w', res) = runCleanup (world uid (Just status)) (cleanupEntry now (expired uid))
+      res `shouldBe` Right UserDeleted
+      w'.brigDeletions `shouldBe` [uid]
+      w'.pendingRows `shouldBe` mempty
+
+    it ("keeps the row if the deletion fails and the account status is " <> show status) $ do
+      uid <- randomId
+      let w = (world uid (Just status)) {brigFailures = Set.singleton uid}
+          (w', res) = runCleanup w (cleanupEntry now (expired uid))
+      res `shouldBe` Left "brig unavailable"
+      w'.pendingRows `shouldBe` Set.singleton uid
+
+  for_ userInvitationComplete $ \status -> do
     it ("only removes the row if the account status is " <> show status) $ do
       uid <- randomId
       let (w', res) = runCleanup (world uid status) (cleanupEntry now (expired uid))
@@ -107,9 +120,6 @@ spec = describe "cleanupEntry" $ do
       w'.brigDeletions `shouldBe` []
       w'.pendingRows `shouldBe` mempty
 
-  it "keeps the row if the deletion fails" $ do
-    uid <- randomId
-    let w = (world uid (Just PendingInvitation)) {brigFailures = Set.singleton uid}
-        (w', res) = runCleanup w (cleanupEntry now (expired uid))
-    res `shouldBe` Left "brig unavailable"
-    w'.pendingRows `shouldBe` Set.singleton uid
+  it "All AccountStatus values have been accounted for (pun intended)." $ do
+    sort (userGone <> catMaybes userInvitationComplete)
+      `shouldBe` sort [minBound ..]
