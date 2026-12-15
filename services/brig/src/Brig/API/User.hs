@@ -33,7 +33,6 @@ module Brig.API.User
     getLegalHoldStatus,
     revokeIdentity,
     deleteUserNoVerify,
-    deleteUsersNoVerify,
     deleteSelfUser,
     verifyDeleteUser,
     ensureAccountDeleted,
@@ -71,8 +70,6 @@ import Brig.Data.Connection (countConnections)
 import Brig.Data.Connection qualified as Data
 import Brig.Data.User
 import Brig.Effects.ConnectionStore
-import Brig.Effects.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
-import Brig.Effects.UserPendingActivationStore qualified as UserPendingActivationStore
 import Brig.IO.Intra qualified as Intra
 import Brig.Options hiding (internalEvents)
 import Brig.User.Auth.Cookie qualified as Auth
@@ -103,7 +100,6 @@ import Polysemy.Error
 import Polysemy.Input
 import Polysemy.TinyLog (TinyLog)
 import Polysemy.TinyLog qualified as Log
-import Prometheus qualified as Prom
 import System.Logger.Message
 import Wire.API.Connection
 import Wire.API.Error
@@ -148,6 +144,8 @@ import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem qualified as TeamSubsystem
 import Wire.UserGroupSubsystem
 import Wire.UserKeyStore
+import Wire.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
+import Wire.UserPendingActivationStore qualified as UserPendingActivationStore
 import Wire.UserStore (UserStore)
 import Wire.UserStore qualified as UserStore
 import Wire.UserSubsystem as User
@@ -1036,7 +1034,9 @@ verifyDeleteUser d = do
   for_ account $ lift . liftSem . deleteAccount
   lift . liftSem $ deleteCode key VerificationCode.AccountDeletion
 
--- | Check if `deleteAccount` succeeded and run it again if needed.
+-- | Run `deleteAccount` (again, if the account is already deleted).  The local
+-- checks below only decide the response: they cannot see whether earlier
+-- remote steps (galley, events, ...) of a failed deletion completed.
 -- Called via @delete /i/user/:uid@.
 --
 -- FUTUREWORK(mangoiv): this uses 'UserStore', hence it must be moved to 'UserSubsystem'
@@ -1069,14 +1069,13 @@ ensureAccountDeleted luid@(tUnqualified -> uid) = do
       conCount <- wrapClient $ countConnections localUid [(minBound @Relation) .. maxBound]
       cookies <- wrapClient $ Auth.listCookies uid []
 
+      liftSem $ deleteAccount acc
       if notNull probs
         || not (userDeleted acc)
         || notNull clients
         || conCount > 0
         || notNull cookies
-        then do
-          liftSem $ deleteAccount acc
-          pure AccountDeleted
+        then pure AccountDeleted
         else pure AccountAlreadyDeleted
 
 -- | Internal deletion without validation.
@@ -1158,35 +1157,6 @@ deleteUserNoVerify ::
   Sem r ()
 deleteUserNoVerify uid = do
   enqueueUserDeletion uid
-
-deleteUsersNoVerify ::
-  (Member DeleteQueue r) =>
-  [UserId] ->
-  AppT r ()
-deleteUsersNoVerify uids = do
-  liftSem $ for_ uids deleteUserNoVerify
-  void $ Prom.addCounter enqueueMultiDeleteCounter (fromIntegral $ length uids)
-  Prom.incCounter enqueueMultiDeleteCallsCounter
-
-{-# NOINLINE enqueueMultiDeleteCounter #-}
-enqueueMultiDeleteCounter :: Prom.Counter
-enqueueMultiDeleteCounter =
-  Prom.unsafeRegister $
-    Prom.counter
-      Prom.Info
-        { Prom.metricName = "user_enqueue_multi_delete_total",
-          Prom.metricHelp = "Number of users enqueued to be deleted"
-        }
-
-{-# NOINLINE enqueueMultiDeleteCallsCounter #-}
-enqueueMultiDeleteCallsCounter :: Prom.Counter
-enqueueMultiDeleteCallsCounter =
-  Prom.unsafeRegister $
-    Prom.counter
-      Prom.Info
-        { Prom.metricName = "user_enqueue_multi_delete_calls_total",
-          Prom.metricHelp = "Number of users enqueued to be deleted"
-        }
 
 getLegalHoldStatus ::
   ( Member TeamSubsystem r,

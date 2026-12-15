@@ -2104,3 +2104,31 @@ Notes
 - The `migrate...` flags control the corresponding PostgreSQL backfill jobs for the current migration settings; leave them `false` for new installs and after migration.
 - `concurrency`, `jobTimeout`, and `maxAttempts` control parallelism and retry behavior of the consumer.
 - `brig` and `gundeck` endpoints default to in-cluster services; override via `background-worker.config.brig` and `.gundeck` if your service DNS/ports differ.
+
+## Background worker: cleanup of expired SCIM invitations
+
+Users invited via SCIM whose invitation has expired (table
+`brig.users_pending_activation`) are deleted by background-worker, one
+at a time via brig's internal API (`DELETE /i/users/{uid}`).  Users
+who accepted their invitation in the meantime are not deleted, only
+their invitation row is removed.
+
+Helm values under `background-worker.config` (chart defaults shown; if
+the section is missing from `background-worker.yaml`, the same
+defaults apply):
+
+```yaml
+pendingActivationCleanup:
+  delay: 1s         # pause after each deletion; at most 1d / delay users per day
+  passInterval: 1h  # pause between passes (minimum 10ms); first pass at startup
+```
+
+- Run only one background-worker replica
+  (`background-worker.replicaCount: 1`): each replica runs its own
+  passes, which is harmless for the data but multiplies the load on
+  brig and galley.
+- A failing entry is logged, counted in
+  `wire_pending_activation_cleanup_failed`, and retried in the next
+  pass.  Successful deletions and removed rows of non-pending users
+  are counted in `wire_pending_activation_cleanup_deleted` and
+  `wire_pending_activation_cleanup_skipped`.

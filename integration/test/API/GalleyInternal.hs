@@ -25,6 +25,17 @@ import qualified Data.Vector as Vector
 import GHC.Stack
 import Testlib.Prelude
 
+-- | @unchecked-add-team-member@.  Same body as 'putTeamMember'.
+postTeamMember :: (HasCallStack, MakesValue user, MakesValue team) => user -> team -> Int -> App Response
+postTeamMember user team perms = do
+  uid <- objId user
+  tid <- asString team
+  req <- baseRequest user Galley Unversioned ("/i/teams/" <> tid <> "/members")
+  submit "POST" $
+    req
+      & addJSONObject
+        ["member" .= object ["user" .= uid, "permissions" .= object ["self" .= perms, "copy" .= perms]]]
+
 putTeamMember :: (HasCallStack, MakesValue user, MakesValue team) => user -> team -> Int -> App Response
 putTeamMember user team perms = do
   uid <- objId user

@@ -538,8 +538,8 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
             Just Suspended -> throwError (externalIdTakenError ("user with status Suspended exists" <> Text.pack (show (externalId, buid))))
             Just Ephemeral -> throwError (externalIdTakenError ("user with status Ephemeral exists" <> Text.pack (show (externalId, buid))))
             Just PendingInvitation -> throwError (externalIdTakenError ("user with status PendingInvitation exists" <> Text.pack (show (externalId, buid))))
-            Just Deleted -> incompleteUserCreationCleanUp buid
-            Nothing -> incompleteUserCreationCleanUp buid
+            Just Deleted -> deletedUserCleanUp buid
+            Nothing -> deletedUserCleanUp buid
         Just (buid, ScimUserCreating) ->
           incompleteUserCreationCleanUp buid
         Nothing -> pure ()
@@ -602,6 +602,13 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
       lift $ ScimExternalIdStore.insertStatus stiTeam externalId buid ScimUserCreated
       pure storedUser
   where
+    -- Not an error: the user was deleted in brig without spar
+    -- knowing, e.g. an expired invitation or a backoffice deletion.
+    deletedUserCleanUp :: UserId -> Scim.ScimHandler (Sem r) ()
+    deletedUserCleanUp buid = do
+      lift $ Logger.debug $ Log.msg @Text "The user with this external ID has been deleted in brig (e.g., expired invitation). Cleaning up before re-creating."
+      deleteScimUser tokeninfo buid
+
     incompleteUserCreationCleanUp :: UserId -> Scim.ScimHandler (Sem r) ()
     incompleteUserCreationCleanUp buid = do
       -- something went wrong while storing the user in brig

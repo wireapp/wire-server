@@ -420,6 +420,13 @@ getMLSClients user ciphersuite = do
   req <- baseRequest user Brig Unversioned $ joinHttpPath ["i", "mls", "clients", userId]
   submit "GET" $ req & addQueryParams [("ciphersuite", ciphersuite.code)]
 
+-- | @DELETE /i/users/:uid@
+deleteUserInternal :: (HasCallStack, MakesValue user) => user -> App Response
+deleteUserInternal user = do
+  userId <- objId user
+  req <- baseRequest user Brig Unversioned $ joinHttpPath ["i", "users", userId]
+  submit "DELETE" req
+
 setAccountStatus :: (HasCallStack, MakesValue user) => user -> String -> App Response
 setAccountStatus user status = do
   userId <- objId user

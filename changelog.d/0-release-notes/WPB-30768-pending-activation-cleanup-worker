@@ -1,0 +1,3 @@
+Pending user deletion is performed in background-worker instead of brig. This requires these new config options `background-worker.config.pendingActivationCleanup...`. `brig.config.optSettings.setExpiredUserCleanupTimeout` will be ignored.
+
+Brig's metrics `user_enqueue_multi_delete{,_calls}_total` are replaced by background workers `wire_pending_activation_cleanup_{deleted,skipped_failed}`.

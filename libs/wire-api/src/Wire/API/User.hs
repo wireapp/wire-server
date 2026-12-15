@@ -1852,7 +1852,7 @@ data AccountStatus
     -- allowing scim to find users that have not accepted their invitation yet after
     -- creating via scim.
     PendingInvitation
-  deriving (Eq, Ord, Show, Generic)
+  deriving (Eq, Ord, Enum, Bounded, Show, Generic)
   deriving (Arbitrary) via (GenericUniform AccountStatus)
   deriving (ToJSON, FromJSON, S.ToSchema) via Schema.Schema AccountStatus
 

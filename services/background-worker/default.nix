@@ -44,6 +44,7 @@
 , ssl-util
 , tagged
 , text
+, time
 , tinylog
 , transformers
 , transformers-base
@@ -93,6 +94,7 @@ mkDerivation {
     ssl-util
     tagged
     text
+    time
     tinylog
     transformers
     transformers-base
@@ -124,6 +126,8 @@ mkDerivation {
     http-media
     http-types
     imports
+    polysemy
+    polysemy-wire-zoo
     prometheus-client
     QuickCheck
     servant
@@ -131,6 +135,7 @@ mkDerivation {
     servant-client-core
     servant-server
     text
+    time
     tinylog
     transformers
     types-common

@@ -22,23 +22,18 @@ import Brig.API.Federation
 import Brig.API.Handler
 import Brig.API.Internal qualified as IAPI
 import Brig.API.Public
-import Brig.API.User qualified as API
 import Brig.AWS qualified as AWS
 import Brig.AWS.SesNotification qualified as SesNotification
 import Brig.App
 import Brig.Calling qualified as Calling
 import Brig.CanonicalInterpreter
-import Brig.Effects.UserPendingActivationStore (UserPendingActivation (UserPendingActivation), UserPendingActivationStore)
-import Brig.Effects.UserPendingActivationStore qualified as UsersPendingActivationStore
 import Brig.InternalEvent.Process qualified as Internal
 import Brig.Options hiding (internalEvents, sesQueue)
 import Brig.Queue qualified as Queue
 import Brig.Version
 import Control.Concurrent.Async qualified as Async
-import Control.Exception.Safe (catchAny)
 import Control.Lens ((.~))
-import Control.Monad.Catch (MonadCatch, finally)
-import Control.Monad.Random (randomRIO)
+import Control.Monad.Catch (finally)
 import Data.Aeson qualified as Aeson
 import Data.ByteString.UTF8 qualified as UTF8
 import Data.Metrics.AWS (gaugeTokenRemaing)
@@ -56,24 +51,17 @@ import Network.Wai.Utilities.Server
 import Network.Wai.Utilities.Server qualified as Server
 import OpenTelemetry.Instrumentation.Wai qualified as Otel
 import OpenTelemetry.Trace as Otel
-import Polysemy (Member)
 import Servant (Context ((:.)), (:<|>) (..))
 import Servant qualified
-import System.Logger (flush, msg, val, (.=), (~~))
-import System.Logger.Class (MonadLogger, err)
+import System.Logger (flush)
 import Util.Options
-import Util.Timeout
 import Wire.API.Routes.API
 import Wire.API.Routes.Internal.Brig qualified as IAPI
 import Wire.API.Routes.Public.Brig
 import Wire.API.Routes.Version
 import Wire.API.Routes.Version.Wai
-import Wire.API.User (AccountStatus (PendingInvitation))
-import Wire.DeleteQueue
 import Wire.OpenTelemetry (withTracer)
 import Wire.PostgresMigrations
-import Wire.Sem.Paging qualified as P
-import Wire.UserStore
 
 -- FUTUREWORK: If any of these async threads die, we will have no clue about it
 -- and brig could start misbehaving. We should ensure that brig dies whenever a
@@ -98,11 +86,10 @@ run opts = withTracer \tracer -> do
   sftDiscovery <- forM e.sftEnv $ Async.async . Calling.startSFTServiceDiscovery e.appLogger
   turnDiscovery <- Calling.startTurnDiscovery e.appLogger e.fsWatcher e.turnEnv
   authMetrics <- Async.async (runBrigToIO e collectAuthMetrics)
-  pendingActivationCleanupAsync <- Async.async (runBrigToIO e pendingActivationCleanup)
 
   inSpan tracer "brig" defaultSpanArguments {kind = Otel.Server} (runSettingsWithShutdown s app Nothing) `finally` do
     Async.cancelMany $
-      [internalEventListener, pendingActivationCleanupAsync, authMetrics]
+      [internalEventListener, authMetrics]
         <> catMaybes [emailListener, sftDiscovery]
         <> turnDiscovery
     closeEnv e
@@ -196,74 +183,6 @@ bodyParserErrorFormatter _ _ errMsg =
             ],
       Servant.errHeaders = [(HTTP.hContentType, HTTPMedia.renderHeader (Servant.contentType (Proxy @Servant.JSON)))]
     }
-
--- | Go through expired pending activations/invitations and delete them.  This could probably
--- be done with cassandra TTLs, but it involves several tables and may require adjusting their
--- write operations.
-pendingActivationCleanup ::
-  forall r p.
-  ( P.Paging p,
-    Member (UserPendingActivationStore p) r,
-    Member DeleteQueue r,
-    Member UserStore r
-  ) =>
-  AppT r ()
-pendingActivationCleanup = do
-  safeForever "pendingActivationCleanup" $ do
-    now <- liftIO =<< asks (.currentTime)
-    forExpirationsPaged $ \exps -> do
-      uids <-
-        for exps $ \(UserPendingActivation uid expiresAt) -> do
-          isPendingInvitation <- (Just PendingInvitation ==) <$> liftSem (lookupStatus uid)
-          pure
-            ( expiresAt < now,
-              isPendingInvitation,
-              uid
-            )
-
-      API.deleteUsersNoVerify $
-        mapMaybe
-          ( \(isExpired, isPendingInvitation, uid) ->
-              if isExpired && isPendingInvitation then Just uid else Nothing
-          )
-          uids
-
-      liftSem . UsersPendingActivationStore.removeMultiple $
-        mapMaybe
-          ( \(isExpired, _isPendingInvitation, uid) ->
-              if isExpired then Just uid else Nothing
-          )
-          uids
-
-    threadDelayRandom
-  where
-    safeForever :: (MonadIO m, MonadLogger m, MonadCatch m) => String -> m () -> m ()
-    safeForever funName action =
-      forever $
-        action `catchAny` \exc -> do
-          err $ "error" .= displayException exc ~~ msg (val $ UTF8.fromString funName <> " failed")
-          -- pause to keep worst-case noise in logs manageable
-          threadDelay 60_000_000
-
-    forExpirationsPaged :: ([UserPendingActivation] -> (AppT r) ()) -> (AppT r) ()
-    forExpirationsPaged f = do
-      go =<< liftSem (UsersPendingActivationStore.list Nothing)
-      where
-        go :: P.Page p UserPendingActivation -> (AppT r) ()
-        go p = do
-          f (P.pageItems p)
-          when (P.pageHasMore p) $ do
-            go =<< liftSem (UsersPendingActivationStore.list $ Just $ P.pageState p)
-
-    threadDelayRandom :: (AppT r) ()
-    threadDelayRandom = do
-      cleanupTimeout <- fromMaybe (hours 24) <$> asks (.settings.expiredUserCleanupTimeout)
-      let d = realToFrac cleanupTimeout
-      randomSecs :: Int <- liftIO (round <$> randomRIO @Double (0.5 * d, d))
-      threadDelay (randomSecs * 1_000_000)
-
-    hours :: Double -> Timeout
-    hours n = realToFrac (n * 60 * 60)
 
 collectAuthMetrics :: forall r. AppT r ()
 collectAuthMetrics = do

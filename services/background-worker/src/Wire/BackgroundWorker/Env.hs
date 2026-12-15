@@ -60,6 +60,7 @@ data Worker
   = BackendNotificationPusher
   | DeadUserNotificationWatcher
   | BackgroundJobConsumer
+  | PendingActivationCleanup
   deriving (Eq, Ord)
 
 workerName :: Worker -> Text
@@ -67,6 +68,7 @@ workerName = \case
   BackendNotificationPusher -> "backend-notification-pusher"
   DeadUserNotificationWatcher -> "dead-user-notification-watcher"
   BackgroundJobConsumer -> "background-job-consumer"
+  PendingActivationCleanup -> "pending-activation-cleanup"
 
 data Env = Env
   { http2Manager :: Http2Manager,

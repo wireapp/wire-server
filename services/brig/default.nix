@@ -100,7 +100,6 @@
 , resourcet
 , retry
 , safe
-, safe-exceptions
 , saml2-web-sso
 , schema-profunctor
 , servant
@@ -232,7 +231,6 @@ mkDerivation {
     raw-strings-qq
     resourcet
     retry
-    safe-exceptions
     schema-profunctor
     servant
     servant-openapi3

@@ -115,8 +115,6 @@ library
     Brig.Effects.JwtTools
     Brig.Effects.PublicKeyBundle
     Brig.Effects.SFT
-    Brig.Effects.UserPendingActivationStore
-    Brig.Effects.UserPendingActivationStore.Cassandra
     Brig.Index.Eval
     Brig.Index.Options
     Brig.Index.Types
@@ -284,7 +282,6 @@ library
     , raw-strings-qq
     , resourcet                             >=1.1
     , retry                                 >=0.7
-    , safe-exceptions                       >=0.1
     , schema-profunctor
     , servant
     , servant-openapi3

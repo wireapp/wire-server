@@ -36,6 +36,7 @@ import Wire.BackgroundWorker.Options
 import Wire.DeadUserNotificationWatcher qualified as DeadUserNotificationWatcher
 import Wire.Migration
 import Wire.Options.Galley qualified as Galley
+import Wire.PendingActivationCleanup qualified as PendingActivationCleanup
 import Wire.PostgresMigrations qualified as Migrations
 
 run :: Opts -> Galley.Opts -> IO ()
@@ -82,10 +83,15 @@ run opts galleyOpts = do
     runAppT env $
       withNamedLogger "background-job-consumer" $
         Jobs.startWorker amqpEP
+  cleanupPendingActivationCleanup <-
+    runAppT env $
+      withNamedLogger "pending-activation-cleanup" $
+        PendingActivationCleanup.startWorker $
+          fromMaybe defaultPendingActivationCleanupConfig opts.pendingActivationCleanup
   let cleanup =
         void $
           runConcurrently $
-            (,,,,,,)
+            (,,,,,,,)
               <$> Concurrently cleanupDeadUserNotifWatcher
               <*> Concurrently cleanupBackendNotifPusher
               <*> Concurrently cleanupConvMigration
@@ -93,6 +99,7 @@ run opts galleyOpts = do
               <*> Concurrently cleanupTeamFeaturesMigration
               <*> Concurrently cleanupDomainRegistrationMigration
               <*> Concurrently cleanupJobs
+              <*> Concurrently cleanupPendingActivationCleanup
 
   let server = defaultServer (T.unpack opts.backgroundWorker.host) opts.backgroundWorker.port env.logger
   let settings = newSettings server

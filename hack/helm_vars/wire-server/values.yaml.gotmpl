@@ -97,7 +97,6 @@ brig:
       setVerificationTimeout: 10
       # keep this in sync with brigSettingsTeamInvitationTimeout in spar/templates/tests/configmap.yaml
       setTeamInvitationTimeout: 10
-      setExpiredUserCleanupTimeout: 1
       setDeleteThrottleMillis: 0
       setUserMaxConnections: 16
       setCookieInsecure: true
@@ -646,6 +645,9 @@ background-worker:
       concurrency: 8
       jobTimeout: 60s
       maxAttempts: 3
+    pendingActivationCleanup:
+      delay: 0s
+      passInterval: 100ms
     # Cassandra clusters used by background-worker
     cassandra:
       host: {{ .Values.cassandraHost }}

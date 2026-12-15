@@ -23,7 +23,7 @@ module Test.Brig where
 import API.Brig as BrigP
 import qualified API.BrigInternal as BrigI
 import API.Common
-import API.GalleyInternal (setTeamFeatureStatus)
+import API.GalleyInternal (postTeamMember, selectTeamMembers, setTeamFeatureStatus)
 import API.Spar
 import Control.Retry
 import Data.Aeson.Types hiding ((.=))
@@ -260,6 +260,24 @@ testSFTFederation = do
           maybe (assertFailure "is_federating missing") asBool
             =<< lookupField resp.json "is_federating"
         when isFederating $ assertFailure "is_federating should be false"
+
+-- | @DELETE /i/users/:uid@ completes a deletion that failed after brig had
+-- marked the account 'Deleted' (e.g. because galley was unavailable).
+testDeleteUserInternalCompletesPartialDeletion :: (HasCallStack) => App ()
+testDeleteUserInternalCompletesPartialDeletion = do
+  (_, tid, [usr]) <- createTeam OwnDomain 2
+  uid <- objId usr
+  let getMembers = selectTeamMembers OwnDomain tid [uid] >>= getJSON 200 >>= (%. "members") >>= asList
+  perms <- getMembers >>= assertOne >>= (%. "permissions.self") >>= asInt
+
+  BrigI.deleteUserInternal usr >>= assertStatus 202
+  -- Fake the partial deletion: account 'Deleted' in brig, still in galley's team.
+  postTeamMember usr tid perms >>= assertSuccess
+  void $ getMembers >>= assertOne
+
+  BrigI.deleteUserInternal usr >>= assertSuccess
+  members <- getMembers
+  length members `shouldMatchInt` 0
 
 testDeleteEmail :: (HasCallStack) => App ()
 testDeleteEmail = do

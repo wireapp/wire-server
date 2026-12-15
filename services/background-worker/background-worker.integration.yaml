@@ -65,6 +65,12 @@ backgroundJobs:
   jobTimeout: 5s
   maxAttempts: 3
 
+# No throttling, so that tests waiting for expired SCIM invitations to be
+# deleted (e.g. testSparUserCreationInvitationTimeout) finish quickly.
+pendingActivationCleanup:
+  delay: 0s
+  passInterval: 100ms
+
 postgresMigration:
   conversation: postgresql
   conversationCodes: postgresql
