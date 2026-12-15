@@ -1,7 +1,7 @@
 background-worker now deletes users whose SCIM invitation has expired (new
 Helm values `background-worker.config.pendingActivationCleanup`, defaults:
-`delayMillis: 1000`, i.e. at most 86400 deletions/day, and
-`passIntervalSeconds: 3600`).  It always runs; to slow it down, raise these
+`delay: 1s`, i.e. at most 86400 deletions/day, and
+`passInterval: 1h`).  It always runs; to slow it down, raise these
 values.  What operators need to check:
 
 - **Network access from background-worker to brig.** background-worker

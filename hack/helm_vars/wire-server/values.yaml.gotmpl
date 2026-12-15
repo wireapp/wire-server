@@ -647,8 +647,8 @@ background-worker:
       maxAttempts: 3
     # keep in sync with services/background-worker/background-worker.integration.yaml
     pendingActivationCleanup:
-      delayMillis: 0
-      passIntervalSeconds: 1
+      delay: 0s
+      passInterval: 1s
     # Cassandra clusters used by background-worker
     cassandra:
       host: {{ .Values.cassandraHost }}

@@ -36,6 +36,7 @@ where
 
 import Cassandra (Client, runClient)
 import Data.Id
+import Data.Misc (durationToMicros)
 import Data.Text qualified as T
 import Data.Time.Clock
 import Imports
@@ -141,7 +142,7 @@ cleanupLoop cfg metrics = do
   where
     interval :: Int
     -- At least 1s, so 0 doesn't make the worker spin.
-    interval = fromIntegral (max 1 cfg.passIntervalSeconds) * 1_000_000
+    interval = max 1_000_000 (durationToMicros cfg.passInterval)
 
     randomDelay :: Int -> Int -> AppT IO ()
     randomDelay lo hi = threadDelay =<< randomRIO (lo, hi)
@@ -175,7 +176,7 @@ cleanupOne env cfg metrics now entry =
           . Log.field "error" (displayException e)
       pause
   where
-    pause = threadDelay (fromIntegral cfg.delayMillis * 1_000)
+    pause = threadDelay (durationToMicros cfg.delay)
 
 type CleanupEffects =
   '[ UserPendingActivationStore InternalPaging,

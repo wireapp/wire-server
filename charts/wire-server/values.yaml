@@ -987,10 +987,10 @@ background-worker:
     # Deletion of users whose SCIM invitation has expired (always runs; raise
     # the values below to slow it down).
     pendingActivationCleanup:
-      # Pause after each deletion attempt; at most 86400000 / delayMillis users per day
-      delayMillis: 1000
-      # Pause between passes, randomized to 50-100% (minimum 1); first pass after 0-50%
-      passIntervalSeconds: 3600
+      # Pause after each deletion attempt; at most 1d / delay users per day
+      delay: 1s
+      # Pause between passes, randomized to 50-100% (minimum 1s); first pass after 0-50%
+      passInterval: 1h
 
   secrets:
     {}
