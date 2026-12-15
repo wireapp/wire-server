@@ -81,9 +81,8 @@ data CleanupOutcome
 -- | Handle one row of @users_pending_activation@.  If this throws, the row is
 -- kept and retried in the next pass.
 --
--- Known race (unchanged from brig's former cleanup): a user who accepts the
--- invitation between 'UserStore.lookupStatus' and 'BrigAPIAccess.deleteUser' is
--- deleted.
+-- Known race: a user who accepts the invitation between 'UserStore.lookupStatus'
+-- and 'BrigAPIAccess.deleteUser' is deleted.
 cleanupEntry ::
   ( Member (UserPendingActivationStore InternalPaging) r,
     Member UserStore r,
@@ -122,9 +121,9 @@ startWorker cfg = do
   loop <- async $ cleanupLoop cfg metrics
   pure $ cancel loop
 
--- | Like brig's former @safeForever@, but without its back-off: a failing pass is
--- logged and the next one starts after the regular interval.  Async exceptions
--- (i.e., 'cancel') are not caught.
+-- | Runs passes repeatedly.  A failing pass is logged and marks the worker as
+-- not working; the next pass starts after the regular interval.  Async
+-- exceptions (i.e., 'cancel') are not caught.
 cleanupLoop :: PendingActivationCleanupConfig -> CleanupMetrics -> AppT IO ()
 cleanupLoop cfg metrics = do
   env <- ask
