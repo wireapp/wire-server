@@ -36,7 +36,6 @@ data ClientDataError
   | MLSNotEnabled
   | KeyPackageDecodingError
   | InvalidKeyPackageRef
-  | MLSKeyRotationError Text
   deriving (Show, Eq)
 
 data ClientError
@@ -84,9 +83,6 @@ clientDataErrorToHttpError = \case
   KeyPackageDecodingError -> StdError (errorToWai @'E.KeyPackageDecodingError)
   InvalidKeyPackageRef -> StdError (errorToWai @'E.InvalidKeyPackageRef)
   MLSNotEnabled -> StdError (errorToWai @'E.MLSNotEnabled)
-  MLSKeyRotationError msg ->
-    StdError . dynErrorToWai $
-      (dynError @(MapError 'E.MLSProtocolError)) {eMessage = msg}
 
 can'tDeleteLegalHoldClient :: Wai.Error
 can'tDeleteLegalHoldClient =
