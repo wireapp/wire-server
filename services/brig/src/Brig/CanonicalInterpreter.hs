@@ -575,7 +575,8 @@ runBrigToIO e (AppT ma) = do
         case e.postgresMigration.federationDomainConfig of
           CassandraStorage -> interpretFederationConfigStoreCassandra e.casClient
           PostgresqlStorage -> interpretFederationDomainConfigStorePostgres
-          MigrationToPostgresql -> error "brig.yaml: postgresMigration.federationDomainConfig: 'migration-to-postgresql' should have been rejected at startup" -- todo: implement dual write
+          -- FUTUREWORK: implement dual write
+          MigrationToPostgresql -> error "brig.yaml: postgresMigration.federationDomainConfig: 'migration-to-postgresql' should have been rejected at startup"
   ( either throwM pure
       <=< ( runFinal
               . unsafelyPerformConcurrency

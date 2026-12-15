@@ -2598,7 +2598,6 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
-       migrateFederationDomainConfig: false
    ```
 
    This change should restart the affected pods, and new writes will follow the
@@ -2687,7 +2686,6 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
-       migrateFederationDomainConfig: false
    ```
 
 **How to run migrations independently or in batches**
@@ -2781,7 +2779,6 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
-migrateFederationDomainConfig: false
 
 # migration settings
 migrationOptions:
