@@ -15,7 +15,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Brig.API.MLS.CipherSuite (getCipherSuite, validateCipherSuites) where
+module Brig.API.MLS.CipherSuite (getCipherSuite, getClientCipherSuite, validateCipherSuites, checkCipherSuiteVersion) where
 
 import Brig.API.Handler
 import Brig.API.MLS.KeyPackages.Validation
@@ -24,6 +24,7 @@ import Imports
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.Serialisation
+import Wire.API.Routes.Version
 
 getOneCipherSuite :: CipherSuite -> Handler r CipherSuiteTag
 getOneCipherSuite s =
@@ -34,6 +35,14 @@ getOneCipherSuite s =
 
 getCipherSuite :: Maybe CipherSuite -> Handler r CipherSuiteTag
 getCipherSuite = maybe (pure legacyCipherSuite) getOneCipherSuite
+
+-- | Clients can only use the draft-07 post-quantum suites from API version 20.
+-- Before that they are unknown, so clients that only know the private-use
+-- codepoints never meet them.
+checkCipherSuiteVersion :: Version -> CipherSuiteTag -> Handler r ()
+checkCipherSuiteVersion v suite =
+  when (v < V20 && isDraft07CipherSuite suite) . void $
+    mlsProtocolError "Unknown ciphersuite"
 
 validateCipherSuites ::
   Maybe [CipherSuite] ->
@@ -47,3 +56,10 @@ validateCipherSuites suites upload = do
   where
     suitesKPM = map (cipherSuiteTag . (.cipherSuite) . value) upload.keyPackages
     suitesKP = Set.fromList $ catMaybes suitesKPM
+
+-- | 'getCipherSuite' for a client request, checked against its API version.
+getClientCipherSuite :: Version -> Maybe CipherSuite -> Handler r CipherSuiteTag
+getClientCipherSuite v mSuite = do
+  suite <- getCipherSuite mSuite
+  checkCipherSuiteVersion v suite
+  pure suite

@@ -17,9 +17,9 @@
 
 -- | Tests for the post-quantum cipher suites.
 --
--- The key packages in @test/resources/pq@ were made by mls-test-cli (on the
--- same openmls revision as core-crypto), one per cipher suite, together with the
--- key package ref it computed for each.
+-- The key packages in @test/resources/pq@ were made by core-crypto (private-use
+-- codepoints) and mls-test-cli (draft-07 codepoints), one per cipher suite,
+-- together with the key package ref each computed. See the README there.
 module Test.Wire.API.MLS.PostQuantum (tests) where
 
 import Crypto.Error (throwCryptoErrorIO)
@@ -42,8 +42,10 @@ import Wire.API.MLS.Serialisation
 import Wire.API.MLS.Validation
 import Wire.API.PostgresMarshall
 
-pqSuites :: [CipherSuiteTag]
-pqSuites =
+-- | The suites under Wire's private-use codepoints, which released core-crypto
+-- versions use.
+privateUseSuites :: [CipherSuiteTag]
+privateUseSuites =
   [ MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519,
     MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519,
     MLS_128_MLKEM768P256_AES128GCM_SHA256_P256,
@@ -57,20 +59,34 @@ pqSuites =
     MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87
   ]
 
+-- | The same suites under the draft-07 codepoints, in the same order.
+draft07Suites :: [CipherSuiteTag]
+draft07Suites =
+  [ MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07,
+    MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07,
+    MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07,
+    MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07,
+    MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07,
+    MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07,
+    MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07,
+    MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07,
+    MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07,
+    MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07,
+    MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07
+  ]
+
 tests :: TestTree
 tests =
   testGroup
     "MLS post-quantum cipher suites"
-    [ testCase "codepoints match draft-ietf-mls-pq-ciphersuites-07" testCodepoints,
-      testGroup
-        "private-use codepoints of #5738"
-        [ testCase "stored ones decode to the draft-07 suite" testPrivateUseStored,
-          testCase "are re-encoded with the draft-07 codepoints" testPrivateUseReencoded,
-          testCase "are rejected in MLS messages" testPrivateUseMLS,
-          testCase "unknown codepoints are still rejected" testUnknownCodepoints
-        ],
+    [ testCase "private-use codepoints are unchanged" testPrivateUseCodepoints,
+      testCase "draft-07 codepoints match draft-ietf-mls-pq-ciphersuites-07" testDraft07Codepoints,
+      testCase "every suite round-trips through its own codepoint" testCodepointsRoundtrip,
+      testCase "stored and JSON values round-trip" testStoredRoundtrip,
+      testCase "unknown codepoints are rejected" testUnknownCodepoints,
+      testCase "only the draft-07 suites need API v20" testDraft07Gate,
       testCase "signature schemes match core-crypto" testSignatureSchemes,
-      testGroup "openmls key packages" $ map keyPackageTests pqSuites,
+      testGroup "key packages" $ map keyPackageTests (privateUseSuites <> draft07Suites),
       testGroup
         "ML-DSA"
         [ testCase "verifies a signature with the empty context" testMLDSARoundtrip,
@@ -80,15 +96,24 @@ tests =
         ]
     ]
 
-testCodepoints :: Assertion
-testCodepoints = do
-  map (cipherSuiteNumber . tagCipherSuite) pqSuites @?= [0x0010 .. 0x0017] <> [0x0020 .. 0x0022]
+codepoint :: CipherSuiteTag -> Word16
+codepoint = cipherSuiteNumber . tagCipherSuite
+
+-- | These values are stored and returned by the API, so they must never change.
+testPrivateUseCodepoints :: Assertion
+testPrivateUseCodepoints = do
+  map codepoint privateUseSuites @?= [0xF001 .. 0xF00B]
+  schemaToJSON MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 @?= Aeson.Number 61441
+  postgresMarshall @Int32 MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 @?= 0xF00B
+
+testDraft07Codepoints :: Assertion
+testDraft07Codepoints =
+  map codepoint draft07Suites @?= [0x0010 .. 0x0017] <> [0x0020 .. 0x0022]
+
+testCodepointsRoundtrip :: Assertion
+testCodepointsRoundtrip =
   for_ [minBound .. maxBound] $ \t ->
     cipherSuiteTag (tagCipherSuite t) @?= Just t
-
--- | The codepoints #5738 used, in the order of 'pqSuites'.
-privateUseCodepoints :: [Word16]
-privateUseCodepoints = [0xF001 .. 0xF00B]
 
 decodeStoredInt :: Word16 -> Either Text CipherSuiteTag
 decodeStoredInt = postgresUnmarshall @Int32 . fromIntegral
@@ -96,45 +121,42 @@ decodeStoredInt = postgresUnmarshall @Int32 . fromIntegral
 decodeJSON :: Word16 -> Either String CipherSuiteTag
 decodeJSON = Aeson.parseEither schemaParseJSON . Aeson.toJSON
 
-testPrivateUseStored :: Assertion
-testPrivateUseStored = do
-  length privateUseCodepoints @?= length pqSuites
-  for_ (zip privateUseCodepoints pqSuites) $ \(n, t) -> do
-    decodeStoredInt n @?= Right t
-    decodeJSON n @?= Right t
-
-testPrivateUseReencoded :: Assertion
-testPrivateUseReencoded =
-  for_ (zip privateUseCodepoints pqSuites) $ \(n, t) -> do
-    fmap (postgresMarshall @Int32) (decodeStoredInt n) @?= Right (fromIntegral (cipherSuiteNumber (tagCipherSuite t)))
-    fmap schemaToJSON (decodeJSON n) @?= Right (Aeson.toJSON (cipherSuiteNumber (tagCipherSuite t)))
-
-testPrivateUseMLS :: Assertion
-testPrivateUseMLS =
-  for_ privateUseCodepoints $ \n ->
-    cipherSuiteTag (CipherSuite n) @?= Nothing
+testStoredRoundtrip :: Assertion
+testStoredRoundtrip =
+  for_ (privateUseSuites <> draft07Suites) $ \t -> do
+    decodeStoredInt (codepoint t) @?= Right t
+    decodeJSON (codepoint t) @?= Right t
+    postgresMarshall @Int32 t @?= fromIntegral (codepoint t)
+    schemaToJSON t @?= Aeson.toJSON (codepoint t)
 
 testUnknownCodepoints :: Assertion
 testUnknownCodepoints =
   for_ [0x0000, 0x0003, 0x0018, 0x0023, 0xF000, 0xF00C, 0xFFFF] $ \n -> do
+    cipherSuiteTag (CipherSuite n) @?= Nothing
     assertBool ("int " <> showHex n "") (isLeft (decodeStoredInt n))
     assertBool ("JSON " <> showHex n "") (isLeft (decodeJSON n))
 
+testDraft07Gate :: Assertion
+testDraft07Gate =
+  for_ [minBound .. maxBound] $ \t ->
+    isDraft07CipherSuite t @?= (t `elem` draft07Suites)
+
 testSignatureSchemes :: Assertion
 testSignatureSchemes =
-  map csSignatureScheme pqSuites
-    @?= [ Ed25519,
-          Ed25519,
-          Ecdsa_secp256r1_sha256,
-          Ecdsa_secp256r1_sha256,
-          Ecdsa_secp384r1_sha384,
-          Ed25519,
-          Ecdsa_secp256r1_sha256,
-          Ecdsa_secp384r1_sha384,
-          Mldsa44,
-          Mldsa65,
-          Mldsa87
-        ]
+  for_ [privateUseSuites, draft07Suites] $ \suites ->
+    map csSignatureScheme suites
+      @?= [ Ed25519,
+            Ed25519,
+            Ecdsa_secp256r1_sha256,
+            Ecdsa_secp256r1_sha256,
+            Ecdsa_secp384r1_sha384,
+            Ed25519,
+            Ecdsa_secp256r1_sha256,
+            Ecdsa_secp384r1_sha384,
+            Mldsa44,
+            Mldsa65,
+            Mldsa87
+          ]
 
 fixturePath :: CipherSuiteTag -> String -> FilePath
 fixturePath cs ext =

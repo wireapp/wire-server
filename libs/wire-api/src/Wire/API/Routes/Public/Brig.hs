@@ -87,6 +87,7 @@ import Wire.API.User.Search
 import Wire.API.UserGroup
 import Wire.API.UserGroup.Pagination
 import Wire.API.UserMap
+import Wire.API.VersionInfo (APIVersion)
 
 type BrigAPI =
   UserAPI
@@ -1627,6 +1628,7 @@ type MLSKeyPackageAPI =
                :> Summary "Upload a fresh batch of key packages"
                :> From 'V5
                :> Description "The request body should be a json object containing a list of base64-encoded key packages."
+               :> APIVersion Version
                :> ZLocalUser
                :> CanThrow 'MLSProtocolError
                :> CanThrow 'MLSIdentityMismatch
@@ -1655,6 +1657,7 @@ type MLSKeyPackageAPI =
                       :> Summary "Upload a fresh batch of key packages and replace the old ones"
                       :> From 'V8
                       :> Description "The request body should be a json object containing a list of base64-encoded key packages. Use this sparingly."
+                      :> APIVersion Version
                       :> ZLocalUser
                       :> CanThrow 'MLSProtocolError
                       :> CanThrow 'MLSIdentityMismatch
@@ -1682,6 +1685,7 @@ type MLSKeyPackageAPI =
                       :> Summary "Claim one key package for each client of the given user"
                       :> From 'V8
                       :> Description "Only key packages for the specified ciphersuite are claimed."
+                      :> APIVersion Version
                       :> ZLocalUser
                       :> ZOptClient
                       :> QualifiedCaptureUserId "user"
@@ -1705,6 +1709,7 @@ type MLSKeyPackageAPI =
                   ( "self"
                       :> Summary "Return the number of unclaimed key packages for a given ciphersuite and client"
                       :> From 'V8
+                      :> APIVersion Version
                       :> ZLocalUser
                       :> CaptureClientId "client"
                       :> "count"
@@ -1727,6 +1732,7 @@ type MLSKeyPackageAPI =
                   "mls-key-packages-delete"
                   ( "self"
                       :> From 'V8
+                      :> APIVersion Version
                       :> ZLocalUser
                       :> CaptureClientId "client"
                       :> Summary "Delete all key packages for a given ciphersuite and client"

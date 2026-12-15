@@ -19,7 +19,7 @@
 
 module Test.MLS where
 
-import API.Brig (claimKeyPackages, deleteClient)
+import API.Brig (claimKeyPackages, countKeyPackages, deleteClient, deleteKeyPackages, replaceKeyPackages, uploadKeyPackages)
 import API.Common
 import API.Galley
 import qualified API.GalleyInternal as I
@@ -579,6 +579,66 @@ testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
       resp.json %. "protocol" `shouldMatch` "mls"
       resp.json %. "epoch" `shouldMatchInt` 1
       resp.json %. "cipher_suite" `shouldMatchInt` suiteCode
+
+-- | Clients can only use the post-quantum suites with the draft-07 codepoints
+-- from API version 20. Before that, they are rejected as unknown.
+testDraft07CiphersuitesNeedV20 :: (HasCallStack) => App ()
+testDraft07CiphersuitesNeedV20 = do
+  let suite = Ciphersuite "0x0010"
+      assertUnknownSuite :: (HasCallStack) => Response -> App ()
+      assertUnknownSuite resp = do
+        resp.status `shouldMatchInt` 400
+        resp.json %. "label" `shouldMatch` "mls-protocol-error"
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
+  (kp, _) <- generateKeyPackage bob1 suite
+
+  withAPIVersion 19 $ do
+    bindResponse (uploadKeyPackages bob1 [kp]) assertUnknownSuite
+    bindResponse (countKeyPackages suite bob1) assertUnknownSuite
+    bindResponse (claimKeyPackages suite alice1 bob) assertUnknownSuite
+    bindResponse (deleteKeyPackages suite bob1 []) assertUnknownSuite
+
+  bindResponse (uploadKeyPackages bob1 [kp]) $ \resp ->
+    resp.status `shouldMatchInt` 201
+
+  -- A rejected replace must not delete the existing key packages.
+  (kp2, _) <- generateKeyPackage bob1 suite
+  withAPIVersion 19
+    $ bindResponse (replaceKeyPackages bob1 [suite] [kp2]) assertUnknownSuite
+  bindResponse (countKeyPackages suite bob1) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "count" `shouldMatchInt` 1
+
+  convId <- createNewGroup suite alice1
+  commit <- createPendingProposalCommit convId alice1
+  withAPIVersion 19
+    $ bindResponse (postMLSCommitBundle commit.sender (mkBundle commit)) assertUnknownSuite
+  void $ sendAndConsumeCommitBundle commit
+
+-- | The post-quantum suites with Wire's private-use codepoints keep their
+-- values on every API version.
+testPrivateUseCiphersuiteConfig :: (HasCallStack) => App ()
+testPrivateUseCiphersuiteConfig = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  let config =
+        object
+          [ "status" .= "enabled",
+            "config"
+              .= object
+                [ "protocolToggleUsers" .= ([] :: [String]),
+                  "defaultProtocol" .= "mls",
+                  "supportedProtocols" .= ["proteus", "mls"],
+                  "allowedCipherSuites" .= ([2, 0xF001, 0xF00B] :: [Int]),
+                  "defaultCipherSuite" .= (0xF001 :: Int)
+                ]
+          ]
+  for_ [19, 20] $ \v -> withAPIVersion v $ do
+    setTeamFeatureConfig owner tid "mls" config >>= assertSuccess
+    bindResponse (getTeamFeature owner tid "mls") $ \resp -> do
+      resp.status `shouldMatchInt` 200
+      resp.json %. "config.allowedCipherSuites" `shouldMatch` ([2, 61441, 61451] :: [Int])
+      resp.json %. "config.defaultCipherSuite" `shouldMatchInt` 61441
 
 testRemoteAddUser :: (HasCallStack) => App ()
 testRemoteAddUser = do
