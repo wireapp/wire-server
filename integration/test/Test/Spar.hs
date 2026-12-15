@@ -28,6 +28,7 @@ import API.Spar
 import API.SparInternal
 import Control.Concurrent (threadDelay)
 import Control.Lens (to, (^.))
+import Control.Monad.Reader (local)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.KeyMap as KeyMap
 import qualified Data.Aeson.Types as A
@@ -42,6 +43,7 @@ import SetupHelpers
 import Testlib.JSON
 import Testlib.PTest
 import Testlib.Prelude
+import UnliftIO.Async (replicateConcurrently)
 
 ----------------------------------------------------------------------
 -- scim stuff
@@ -82,27 +84,27 @@ testSparUserCreationInvitationTimeout = do
     bindResponse (createScimUser OwnDomain tok scimUserToAcceptInvitation) $ \res -> do
       res.status `shouldMatchInt` 409
 
-    -- However, if we wait until the invitation timeout has passed. It's
-    -- currently configured to 1s local/CI, however we rely on the user actually
-    -- being deleted which happens in yet another background job, so we wait
-    -- until the user receives the delete event.
+    -- Wait until the invitation timeout has passed. We rely on the
+    -- user actually being deleted which happens in yet another
+    -- background job, so we wait until the user receives the delete
+    -- event (any event because we do not expect any other events).
+    -- The 30s is a conservative estimate. If deletion takes longer,
+    -- consider running this test on a separate backend (like
+    -- `testPendingActivationCleanupDeletesExpiredCohort`), or adding
+    -- an internal end-point to eitner run a full cleanup:
     --
-    -- Here we await any event because this user shouldn't receive any other
-    -- events.
+    -- runCleanup :: routes :- "i"
+    --    :> "pending-activation-cleanup"
+    --    :> "run"
+    --    :> Post '[JSON] NoContent
     --
-    -- REVIEWER: this wait is not deterministic.  The deletion is done by
-    -- background-worker (WPB-30768): invitation timeout (4s) + up to one pass
-    -- interval (0.5-1s) + the duration of the pass that finds the user.  The
-    -- pass is sequential, and the table is shared by all concurrently running
-    -- tests, so it may contain many expired users from other tests.
-    -- Mitigations: no delay between deletions and a 1s pass interval in
-    -- background-worker.integration.yaml, a failing entry does not abort the
-    -- pass (no back-off), and the 30s below (was 10s with brig's cleanup).
-    -- Rejected: running this test on its own backend ('withModifiedBackend'),
-    -- which isolates the table but makes the test much slower, and an
-    -- internal endpoint to trigger a pass, which would add API surface only
-    -- for tests.  'testPendingActivationCleanupDeletesExpiredCohort' runs
-    -- isolated.
+    -- ...  or run the cleanup just for the user we're interested in:
+    --
+    -- cleanupUser :: routes :- "i"
+    --    :> "pending-activation-cleanup"
+    --    :> "users"
+    --    :> Capture "uid" UserId
+    --    :> Post '[JSON] CleanupOutcome   -- NotExpired | NotPending | UserDeleted
     void $ awaitAnyEvent 30 expireWs
 
     getScimUser owner tok uidToExpire >>= assertStatus 404
@@ -112,35 +114,59 @@ testSparUserCreationInvitationTimeout = do
     retryT $ bindResponse (createScimUser OwnDomain tok scimUserToExpire) $ \res -> do
       res.status `shouldMatchInt` 201
 
--- | background-worker deletes a whole cohort of expired SCIM invitations, but
--- not users who accepted their invitation (WPB-30768).  Runs on its own
--- backend, so the worker's table contains only this test's invitations (see
--- 'testSparUserCreationInvitationTimeout' on flakiness).
+-- | Team size for `testPendingActivationCleanupDeletesExpiredCohort`.
+-- You can get some very coarse data on scalability with making this a
+-- test parameter.  The test should run with S1 only on CI; run time
+-- measurements for all sizes are commented into `cohortSize` below.
+data CohortSize = S1 | S2 | S3 | S4 | S5 | S6
+  deriving (Eq, Show, Generic)
+
+-- | This nowhere near compelling proof, but
+cohortSize :: CohortSize -> Int
+cohortSize S1 = 10 -- OK (16.66 s)
+cohortSize S2 = 20 -- OK (22.74 s)
+cohortSize S3 = 40 -- OK (35.27 s)
+cohortSize S4 = 80 -- OK (73.96 s)
+cohortSize S5 = 160 -- OK (109.35 s)
+cohortSize S6 = 320 -- OK (205.74 s)
+
+-- | background-worker deletes a whole cohort of expired SCIM
+-- invitations, but not users who accepted their invitation.  Runs on
+-- its own backend, so the worker's table contains only this test's
+-- invitations.
 testPendingActivationCleanupDeletesExpiredCohort :: (HasCallStack) => App ()
-testPendingActivationCleanupDeletesExpiredCohort = withModifiedBackend def $ \domain -> do
-  (owner, tid, _) <- createTeam domain 1
-  tok <- createScimTokenV6 owner def >>= getJSON 200 >>= (%. "token") >>= asString
+testPendingActivationCleanupDeletesExpiredCohort = do
+  let -- only run a small sample, scalability testing isn't part of integration tests
+      size = cohortSize S1
+      -- team needs to fit the entire cohort
+      cfg = def {brigCfg = setField "optSettings.setMaxTeamSize" (size + 1)}
 
-  acceptedEmail <- randomEmail
-  acceptedScimUser <- randomExternalId >>= flip randomScimUserWithEmail acceptedEmail
-  acceptedUid <- createScimUser domain tok acceptedScimUser >>= getJSON 201 >>= (%. "id") >>= asString
-  registerInvitedUser domain tid acceptedEmail
+  withModifiedBackend cfg $ \domain -> do
+    (owner, tid, _) <- createTeam domain 1
+    tok <- createScimTokenV6 owner def >>= getJSON 200 >>= (%. "token") >>= asString
 
-  cohort <- replicateM 20 $ do
-    scimUser <- randomScimUser
-    createScimUser domain tok scimUser >>= assertStatus 201
-    pure scimUser
+    acceptedEmail <- randomEmail
+    acceptedScimUser <- randomExternalId >>= flip randomScimUserWithEmail acceptedEmail
+    acceptedUid <- createScimUser domain tok acceptedScimUser >>= getJSON 201 >>= (%. "id") >>= asString
+    registerInvitedUser domain tid acceptedEmail
 
-  -- Re-creating a SCIM user only succeeds once the expired account is deleted.
-  for_ cohort $ \scimUser ->
-    eventually $ createScimUser domain tok scimUser >>= assertStatus 201
+    cohort <- replicateConcurrently size $ do
+      scimUser <- randomScimUser
+      createScimUser domain tok scimUser >>= assertStatus 201
+      pure scimUser
 
-  -- The accepted user expired before the cohort, so every pass that deleted
-  -- a cohort user also handles the accepted user, but maybe only later in the
-  -- pass.  Wait for one more pass (interval 0.5-1s in
-  -- background-worker.integration.yaml).
-  liftIO $ threadDelay 3_000_000
-  getScimUser owner tok acceptedUid >>= assertSuccess
+    -- Re-creating a SCIM user only succeeds once the expired account is deleted.
+    -- The whole cohort expires at once, and one pass deletes it sequentially in
+    -- table order, so the first 'eventually' may have to wait for the whole pass.
+    local (\env -> env {timeOutSeconds = env.timeOutSeconds + size})
+      $ for_ cohort
+      $ \scimUser ->
+        eventually $ createScimUser domain tok scimUser >>= assertStatus 201
+
+    -- Wait for roughly one more pass. The invitations table does not
+    -- hold any other invitations at this point, active or expired.
+    liftIO $ threadDelay 3_000_000
+    getScimUser owner tok acceptedUid >>= assertSuccess
 
 testSparExternalIdDifferentFromEmailWithIdp :: (HasCallStack) => App ()
 testSparExternalIdDifferentFromEmailWithIdp = do
