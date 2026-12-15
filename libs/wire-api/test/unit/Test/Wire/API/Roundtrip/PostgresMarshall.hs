@@ -49,6 +49,7 @@ import Test.Tasty.QuickCheck
 import Type.Reflection (typeRep)
 import Wire.API.Connection qualified as Connection
 import Wire.API.MLS.CipherSuite (SignatureSchemeTag)
+import Wire.API.MLS.KeyPackage
 import Wire.API.OAuth qualified as OAuth
 import Wire.API.Password as Password
 import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2HashedPassword)
@@ -96,7 +97,9 @@ tests =
       testRoundTrip @Int32 @ClientClass,
       testRoundTrip @Int32 @ClientCapability,
       testRoundTrip @Int32 @PrekeyId,
-      testRoundTrip @Text @SignatureSchemeTag
+      testRoundTrip @Text @SignatureSchemeTag,
+      testRoundTrip @ByteString @KeyPackageRef,
+      testRoundTrip @ByteString @KeyPackageData
     ]
 
 testRoundTrip ::
