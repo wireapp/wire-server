@@ -1,0 +1,1 @@
+Concurrent SCIM `POST /scim/v2/Users` with the same `externalId` now create one user and send one invitation; the others get 409 without side effects (backport to 2026-q2)

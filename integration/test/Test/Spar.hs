@@ -41,9 +41,43 @@ import SetupHelpers
 import Testlib.JSON
 import Testlib.PTest
 import Testlib.Prelude
+import UnliftIO.Async (forConcurrently)
 
 ----------------------------------------------------------------------
 -- scim stuff
+
+-- | Concurrent POSTs for one external ID must not leave duplicate invitations.
+testConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    email <- randomEmail
+    replicateM count $ do
+      user <- randomScimUserWithEmail email email >>= removeField "emails"
+      pure (email, user)
+
+assertConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => (Int -> App [(String, Value)]) -> App ()
+assertConcurrentScimCreatesLeaveOneInvitation mkUsers = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  -- A burst widens the race window without relying on sleeps or retries.
+  users <- mkUsers 8
+  results <- forConcurrently users $ \(email, user) -> do
+    resp <- createScimUser OwnDomain token user
+    pure ((email, user), resp)
+
+  let expectedStatuses = 201 : replicate (length users - 1) (409 :: Int)
+  sort (map (\(_, resp) -> resp.status) results) `shouldMatch` expectedStatuses
+  ((email, request), response) <- assertOne $ filter (\(_, resp) -> resp.status == 201) results
+  uid <- response.json %. "id" >>= asString
+
+  invitation <- Brig.listInvitations owner tid >>= getJSON 200 >>= (%. "invitations") >>= asList >>= assertOne
+  invitation %. "id" `shouldMatch` uid
+  invitation %. "email" `shouldMatch` email
+
+  registerInvitedUser OwnDomain tid email
+  registered <- getUsersId OwnDomain [uid] >>= getJSON 200 >>= asList >>= assertOne
+  registered %. "handle" `shouldMatch` (request %. "userName")
 
 testSparUserCreationInvitationTimeout :: (HasCallStack) => App ()
 testSparUserCreationInvitationTimeout = do
