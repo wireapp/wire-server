@@ -24,7 +24,7 @@ module Wire.API.MLS.CipherSuite
     CipherSuiteTag (..),
     cipherSuiteTag,
     tagCipherSuite,
-    isDraft07CipherSuite,
+    isPostQuantumCipherSuite,
 
     -- * MLS signature schemes
     SignatureScheme (..),
@@ -121,10 +121,10 @@ data CipherSuiteTag
   | MLS_128_DHKEMP256_AES128GCM_SHA256_P256
   | MLS_256_DHKEMP384_AES256GCM_SHA384_P384
   | MLS_256_DHKEMP521_AES256GCM_SHA512_P521
-  | -- Post-quantum suites from draft-ietf-mls-pq-ciphersuites, under Wire's
-    -- private-use codepoints 0xF001 to 0xF00B, which released core-crypto
-    -- versions use. Their values must never change: they are stored and
-    -- returned by the API.
+  | -- Post-quantum suites, with the codepoints from table 2 of
+    -- https://www.ietf.org/archive/id/draft-ietf-mls-pq-ciphersuites-07.html.
+    -- Clients can only use them from API version 20 (see
+    -- 'isPostQuantumCipherSuite').
     MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519
   | MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519
   | MLS_128_MLKEM768P256_AES128GCM_SHA256_P256
@@ -136,21 +136,6 @@ data CipherSuiteTag
   | MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44
   | MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65
   | MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87
-  | -- The same post-quantum suites with the codepoints from table 2 of
-    -- https://www.ietf.org/archive/id/draft-ietf-mls-pq-ciphersuites-07.html,
-    -- which newer core-crypto versions use. Clients can only use them from API
-    -- version 20 (see 'isDraft07CipherSuite').
-    MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07
-  | MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07
-  | MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07
-  | MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07
-  | MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07
-  | MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07
-  | MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07
-  | MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07
-  | MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07
-  | MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07
-  | MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07
   deriving stock (Bounded, Enum, Eq, Show, Generic, Ord)
   deriving (Arbitrary) via (GenericUniform CipherSuiteTag)
 
@@ -179,7 +164,7 @@ instance ToSchema CipherSuiteTag where
         maybe
           (fail "Not a valid index number of a ciphersuite. See https://messaginglayersecurity.rocks/mls-protocol/draft-ietf-mls-protocol.html#table-5.")
           pure
-          (cipherSuiteTag (CipherSuite index))
+          (cipherSuiteTagFromStored (CipherSuite index))
 
 instance C.Cql CipherSuiteTag where
   ctype = Tagged IntColumn
@@ -198,7 +183,7 @@ cipherSuitTagToInt32 :: CipherSuiteTag -> Int32
 cipherSuitTagToInt32 = fromIntegral . cipherSuiteNumber . tagCipherSuite
 
 cipherSuiteTagFromInt32 :: Int32 -> Either Text CipherSuiteTag
-cipherSuiteTagFromInt32 index = case cipherSuiteTag (CipherSuite (fromIntegral index)) of
+cipherSuiteTagFromInt32 index = case cipherSuiteTagFromStored (CipherSuite (fromIntegral index)) of
   Just t -> Right t
   Nothing -> Left "CipherSuiteTag: unexpected index"
 
@@ -209,51 +194,63 @@ cipherSuiteTag cs = listToMaybe $ do
   guard (tagCipherSuite t == cs)
   pure t
 
+-- | Like 'cipherSuiteTag', but also reads the private-use codepoints 0xF001 to
+-- 0xF00B, which unreleased builds stored for the post-quantum suites, as the
+-- matching draft-07 suite. Only for stored values and JSON: MLS messages and
+-- key packages go through 'cipherSuiteTag' and reject these codepoints.
+cipherSuiteTagFromStored :: CipherSuite -> Maybe CipherSuiteTag
+cipherSuiteTagFromStored cs =
+  cipherSuiteTag cs <|> case cipherSuiteNumber cs of
+    0xF001 -> Just MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519
+    0xF002 -> Just MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519
+    0xF003 -> Just MLS_128_MLKEM768P256_AES128GCM_SHA256_P256
+    0xF004 -> Just MLS_128_MLKEM768P256_AES256GCM_SHA384_P256
+    0xF005 -> Just MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384
+    0xF006 -> Just MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519
+    0xF007 -> Just MLS_128_MLKEM768_AES256GCM_SHA384_P256
+    0xF008 -> Just MLS_192_MLKEM1024_AES256GCM_SHA384_P384
+    0xF009 -> Just MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44
+    0xF00A -> Just MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65
+    0xF00B -> Just MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87
+    _ -> Nothing
+
 -- | Inverse of 'cipherSuiteTag'
 tagCipherSuite :: CipherSuiteTag -> CipherSuite
 tagCipherSuite MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0x1
 tagCipherSuite MLS_128_DHKEMP256_AES128GCM_SHA256_P256 = CipherSuite 0x2
 tagCipherSuite MLS_256_DHKEMP384_AES256GCM_SHA384_P384 = CipherSuite 0x7
 tagCipherSuite MLS_256_DHKEMP521_AES256GCM_SHA512_P521 = CipherSuite 0x5
-tagCipherSuite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0xF001
-tagCipherSuite MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519 = CipherSuite 0xF002
-tagCipherSuite MLS_128_MLKEM768P256_AES128GCM_SHA256_P256 = CipherSuite 0xF003
-tagCipherSuite MLS_128_MLKEM768P256_AES256GCM_SHA384_P256 = CipherSuite 0xF004
-tagCipherSuite MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384 = CipherSuite 0xF005
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519 = CipherSuite 0xF006
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_P256 = CipherSuite 0xF007
-tagCipherSuite MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = CipherSuite 0xF008
-tagCipherSuite MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = CipherSuite 0xF009
-tagCipherSuite MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = CipherSuite 0xF00A
-tagCipherSuite MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = CipherSuite 0xF00B
-tagCipherSuite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07 = CipherSuite 0x0010
-tagCipherSuite MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07 = CipherSuite 0x0011
-tagCipherSuite MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07 = CipherSuite 0x0012
-tagCipherSuite MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07 = CipherSuite 0x0013
-tagCipherSuite MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07 = CipherSuite 0x0014
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07 = CipherSuite 0x0015
-tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07 = CipherSuite 0x0016
-tagCipherSuite MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07 = CipherSuite 0x0017
-tagCipherSuite MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07 = CipherSuite 0x0020
-tagCipherSuite MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07 = CipherSuite 0x0021
-tagCipherSuite MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07 = CipherSuite 0x0022
+tagCipherSuite MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 = CipherSuite 0x0010
+tagCipherSuite MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519 = CipherSuite 0x0011
+tagCipherSuite MLS_128_MLKEM768P256_AES128GCM_SHA256_P256 = CipherSuite 0x0012
+tagCipherSuite MLS_128_MLKEM768P256_AES256GCM_SHA384_P256 = CipherSuite 0x0013
+tagCipherSuite MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384 = CipherSuite 0x0014
+tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519 = CipherSuite 0x0015
+tagCipherSuite MLS_128_MLKEM768_AES256GCM_SHA384_P256 = CipherSuite 0x0016
+tagCipherSuite MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = CipherSuite 0x0017
+tagCipherSuite MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = CipherSuite 0x0020
+tagCipherSuite MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = CipherSuite 0x0021
+tagCipherSuite MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = CipherSuite 0x0022
 
--- | Whether a suite uses the draft-07 codepoints, which clients can only use
--- from API version 20.
-isDraft07CipherSuite :: CipherSuiteTag -> Bool
-isDraft07CipherSuite = \case
-  MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07 -> True
-  MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07 -> True
-  MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07 -> True
-  MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07 -> True
-  MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07 -> True
-  MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07 -> True
-  MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07 -> True
-  MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07 -> True
-  MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07 -> True
-  MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07 -> True
-  MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07 -> True
-  _ -> False
+-- | Whether a suite is post-quantum. Clients can only use these from API
+-- version 20.
+isPostQuantumCipherSuite :: CipherSuiteTag -> Bool
+isPostQuantumCipherSuite = \case
+  MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 -> False
+  MLS_128_DHKEMP256_AES128GCM_SHA256_P256 -> False
+  MLS_256_DHKEMP384_AES256GCM_SHA384_P384 -> False
+  MLS_256_DHKEMP521_AES256GCM_SHA512_P521 -> False
+  MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519 -> True
+  MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519 -> True
+  MLS_128_MLKEM768P256_AES128GCM_SHA256_P256 -> True
+  MLS_128_MLKEM768P256_AES256GCM_SHA384_P256 -> True
+  MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384 -> True
+  MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519 -> True
+  MLS_128_MLKEM768_AES256GCM_SHA384_P256 -> True
+  MLS_192_MLKEM1024_AES256GCM_SHA384_P384 -> True
+  MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 -> True
+  MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 -> True
+  MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 -> True
 
 data SomeHashAlgorithm where
   SomeHashAlgorithm :: (HashAlgorithm a) => a -> SomeHashAlgorithm
@@ -274,17 +271,6 @@ csHashAlgorithm MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = SomeHashAlgorithm SHA3
 csHashAlgorithm MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = SomeHashAlgorithm SHA384
 csHashAlgorithm MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = SomeHashAlgorithm SHA384
 csHashAlgorithm MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07 = SomeHashAlgorithm SHA256
-csHashAlgorithm MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07 = SomeHashAlgorithm SHA256
-csHashAlgorithm MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07 = SomeHashAlgorithm SHA384
-csHashAlgorithm MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07 = SomeHashAlgorithm SHA384
 
 csHash :: CipherSuiteTag -> ByteString -> RawMLS a -> ByteString
 csHash cs ctx value = case csHashAlgorithm cs of
@@ -373,17 +359,6 @@ csSignatureScheme MLS_192_MLKEM1024_AES256GCM_SHA384_P384 = Ecdsa_secp384r1_sha3
 csSignatureScheme MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44 = Mldsa44
 csSignatureScheme MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65 = Mldsa65
 csSignatureScheme MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87 = Mldsa87
-csSignatureScheme MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519_Draft07 = Ed25519
-csSignatureScheme MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519_Draft07 = Ed25519
-csSignatureScheme MLS_128_MLKEM768P256_AES128GCM_SHA256_P256_Draft07 = Ecdsa_secp256r1_sha256
-csSignatureScheme MLS_128_MLKEM768P256_AES256GCM_SHA384_P256_Draft07 = Ecdsa_secp256r1_sha256
-csSignatureScheme MLS_192_MLKEM1024P384_AES256GCM_SHA384_P384_Draft07 = Ecdsa_secp384r1_sha384
-csSignatureScheme MLS_128_MLKEM768_AES256GCM_SHA384_Ed25519_Draft07 = Ed25519
-csSignatureScheme MLS_128_MLKEM768_AES256GCM_SHA384_P256_Draft07 = Ecdsa_secp256r1_sha256
-csSignatureScheme MLS_192_MLKEM1024_AES256GCM_SHA384_P384_Draft07 = Ecdsa_secp384r1_sha384
-csSignatureScheme MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44_Draft07 = Mldsa44
-csSignatureScheme MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65_Draft07 = Mldsa65
-csSignatureScheme MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87_Draft07 = Mldsa87
 
 type family PrivateKey (ss :: SignatureSchemeTag)
 

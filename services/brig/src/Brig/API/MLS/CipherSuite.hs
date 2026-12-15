@@ -36,12 +36,11 @@ getOneCipherSuite s =
 getCipherSuite :: Maybe CipherSuite -> Handler r CipherSuiteTag
 getCipherSuite = maybe (pure legacyCipherSuite) getOneCipherSuite
 
--- | Clients can only use the draft-07 post-quantum suites from API version 20.
--- Before that they are unknown, so clients that only know the private-use
--- codepoints never meet them.
+-- | Clients can only use the post-quantum suites from API version 20.
+-- Before that they are rejected as unknown.
 checkCipherSuiteVersion :: Version -> CipherSuiteTag -> Handler r ()
 checkCipherSuiteVersion v suite =
-  when (v < V20 && isDraft07CipherSuite suite) . void $
+  when (v < V20 && isPostQuantumCipherSuite suite) . void $
     mlsProtocolError "Unknown ciphersuite"
 
 validateCipherSuites ::

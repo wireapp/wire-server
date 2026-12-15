@@ -580,10 +580,10 @@ testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
       resp.json %. "epoch" `shouldMatchInt` 1
       resp.json %. "cipher_suite" `shouldMatchInt` suiteCode
 
--- | Clients can only use the post-quantum suites with the draft-07 codepoints
--- from API version 20. Before that, they are rejected as unknown.
-testDraft07CiphersuitesNeedV20 :: (HasCallStack) => App ()
-testDraft07CiphersuitesNeedV20 = do
+-- | Clients can only use the post-quantum suites from API version 20. Before
+-- that, they are rejected as unknown.
+testPQCiphersuitesNeedV20 :: (HasCallStack) => App ()
+testPQCiphersuitesNeedV20 = do
   let suite = Ciphersuite "0x0010"
       assertUnknownSuite :: (HasCallStack) => Response -> App ()
       assertUnknownSuite resp = do
@@ -616,10 +616,10 @@ testDraft07CiphersuitesNeedV20 = do
     $ bindResponse (postMLSCommitBundle commit.sender (mkBundle commit)) assertUnknownSuite
   void $ sendAndConsumeCommitBundle commit
 
--- | The post-quantum suites with Wire's private-use codepoints keep their
--- values on every API version.
-testPrivateUseCiphersuiteConfig :: (HasCallStack) => App ()
-testPrivateUseCiphersuiteConfig = do
+-- | The private-use codepoints that unreleased builds used for the
+-- post-quantum suites are read as the matching draft-07 suites.
+testLegacyPQCiphersuiteConfig :: (HasCallStack) => App ()
+testLegacyPQCiphersuiteConfig = do
   (owner, tid, _) <- createTeam OwnDomain 1
   let config =
         object
@@ -633,12 +633,11 @@ testPrivateUseCiphersuiteConfig = do
                   "defaultCipherSuite" .= (0xF001 :: Int)
                 ]
           ]
-  for_ [19, 20] $ \v -> withAPIVersion v $ do
-    setTeamFeatureConfig owner tid "mls" config >>= assertSuccess
-    bindResponse (getTeamFeature owner tid "mls") $ \resp -> do
-      resp.status `shouldMatchInt` 200
-      resp.json %. "config.allowedCipherSuites" `shouldMatch` ([2, 61441, 61451] :: [Int])
-      resp.json %. "config.defaultCipherSuite" `shouldMatchInt` 61441
+  setTeamFeatureConfig owner tid "mls" config >>= assertSuccess
+  bindResponse (getTeamFeature owner tid "mls") $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "config.allowedCipherSuites" `shouldMatch` ([2, 0x0010, 0x0022] :: [Int])
+    resp.json %. "config.defaultCipherSuite" `shouldMatchInt` 0x0010
 
 testRemoteAddUser :: (HasCallStack) => App ()
 testRemoteAddUser = do

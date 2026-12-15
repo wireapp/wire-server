@@ -223,8 +223,6 @@ allCiphersuites :: [Ciphersuite]
 allCiphersuites = map Ciphersuite ["0x0001", "0x0002", "0x0005", "0x0007"]
 
 -- | The post-quantum suites from table 2 of draft-ietf-mls-pq-ciphersuites-07.
--- mls-test-cli cannot make key packages for the private-use codepoints
--- (0xF001 to 0xF00B), so wire-api unit tests cover those.
 pqCiphersuites :: [Ciphersuite]
 pqCiphersuites =
   map
