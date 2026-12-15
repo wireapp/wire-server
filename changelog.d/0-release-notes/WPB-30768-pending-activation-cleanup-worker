@@ -1,30 +1,3 @@
-background-worker now deletes users whose SCIM invitation has expired (new
-Helm values `background-worker.config.pendingActivationCleanup`, defaults:
-`delay: 1s`, i.e. at most 86400 deletions/day, and
-`passInterval: 1h`).  It always runs; to slow it down, raise these
-values.  What operators need to check:
+Pending user deletion is performed in background-worker instead  brig. This requires these new config options `background-worker.config.pendingActivationCleanup...`. `brig.config.optSettings.setExpiredUserCleanupTimeout` will be ignored.
 
-- **Network access from background-worker to brig.** background-worker
-  now sends HTTP requests to brig's internal (the endpoint was
-  configured before but not called).  With the default chart nothing
-  needs to be done.  If you restrict traffic between pods
-  (NetworkPolicies, service mesh authorization, firewalls), allow
-  background-worker -> brig.
-- **Keep `background-worker.replicaCount: 1`.** Every replica runs its
-  own passes; this is harmless for the data but multiplies the load on
-  brig and galley. The changelog of a future release will inform you
-  when this has been fixed.
-- **New metrics:** `wire_pending_activation_cleanup_{deleted,skipped,failed}`,
-  and label `worker="pending-activation-cleanup"` on
-  `wire_background_worker_running_workers` (0 after a failed pass, until the
-  next pass succeeds; failures of single users only count in
-  `wire_pending_activation_cleanup_failed`).
-- **Brig no longer cleans up expired invitations.**  Its option
-  `brig.config.optSettings.setExpiredUserCleanupTimeout` is removed and
-  ignored if set. Brig's metrics `user_enqueue_multi_delete{,_calls}_total` is
-  gone.
-- **External cleanup workarounds can be removed.**  If you currently run a
-  workaround that deletes expired SCIM invitations at a slower pace than brig
-  (e.g. the `pending-cleanup` Helm chart provided by Wire), you no longer need
-  it after upgrading to this release.  Remove it after the upgrade; running
-  both in the meantime is harmless.
+Brig's metrics `user_enqueue_multi_delete{,_calls}_total` are replaced by background workers `wire_pending_activation_cleanup_{deleted,skipped_failed}`.
