@@ -1292,6 +1292,8 @@ brig:
     #     ttl: 120
     #     secret: /etc/wire/brig/secrets/sftTokenSecret # this is the default path for secret.sftTokenSecret
     optSettings:
+      # Enable only after every Brig replica understands MLS package revisions.
+      publishMlsKeyRevisions: false
       setActivationTimeout: 1209600
       setTeamInvitationTimeout: 1814400
       setUserMaxConnections: 1000

@@ -132,6 +132,7 @@ import Wire.IndexedUserStore
 import Wire.InternalEvent hiding (DeleteUser)
 import Wire.InvitationStore
 import Wire.MlsKeyPackageSubsystem
+import Wire.MlsKeyRotationSubsystem (MlsKeyRotationSubsystem)
 import Wire.MockInterpreters
 import Wire.NotificationSubsystem
 import Wire.PasswordResetCodeStore
@@ -287,6 +288,7 @@ type MiniBackendLowerEffects =
      GalleyAPIAccess,
      SparAPIAccess,
      ClientStore,
+     MlsKeyRotationSubsystem,
      MlsKeyPackageSubsystem,
      InvitationStore,
      PasswordStore,
@@ -364,6 +366,7 @@ miniBackendLowerEffectsInterpreters mb@(MiniBackendParams {..}) =
     . runInMemoryPasswordStoreInterpreter
     . inMemoryInvitationStoreInterpreter
     . mockMlsKeyPackageSubsystem
+    . interpret @MlsKeyRotationSubsystem (\_ -> error "Unexpected MLS key rotation")
     . runInMemoryClientStoreInterpreter
     . miniSparAPIAccess
     . miniGalleyAPIAccess teams galleyConfigs
@@ -497,7 +500,8 @@ defaultClientSubsystemConfig =
   ClientSubsystemConfig
     { userMaxPermClients = 7,
       consumableNotificationsEnabled = False,
-      keyPackageMaximumLifetime = Nothing
+      keyPackageMaximumLifetime = Nothing,
+      publishMlsKeyRevisions = False
     }
 
 inputEffectsInterpreters ::
