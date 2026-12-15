@@ -56,7 +56,6 @@ library
     , polysemy-conc
     , polysemy-wire-zoo
     , prometheus-client
-    , random
     , retry
     , servant-client
     , servant-server

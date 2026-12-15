@@ -36,7 +36,6 @@
 , polysemy-wire-zoo
 , prometheus-client
 , QuickCheck
-, random
 , retry
 , servant
 , servant-client
@@ -89,7 +88,6 @@ mkDerivation {
     polysemy-conc
     polysemy-wire-zoo
     prometheus-client
-    random
     retry
     servant-client
     servant-server

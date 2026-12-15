@@ -69,7 +69,7 @@ backgroundJobs:
 # deleted (e.g. testSparUserCreationInvitationTimeout) finish quickly.
 pendingActivationCleanup:
   delay: 0s
-  passInterval: 1s
+  passInterval: 100ms
 
 postgresMigration:
   conversation: postgresql

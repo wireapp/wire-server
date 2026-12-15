@@ -2120,7 +2120,7 @@ defaults apply):
 ```yaml
 pendingActivationCleanup:
   delay: 1s         # pause after each deletion; at most 1d / delay users per day
-  passInterval: 1h  # pause between passes, randomized to 50-100% (minimum 1s); first pass after 0-50%
+  passInterval: 1h  # pause between passes (minimum 10ms); first pass at startup
 ```
 
 - Run only one background-worker replica

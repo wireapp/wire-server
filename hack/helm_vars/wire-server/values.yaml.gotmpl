@@ -647,7 +647,7 @@ background-worker:
       maxAttempts: 3
     pendingActivationCleanup:
       delay: 0s
-      passInterval: 1s
+      passInterval: 100ms
     # Cassandra clusters used by background-worker
     cassandra:
       host: {{ .Values.cassandraHost }}

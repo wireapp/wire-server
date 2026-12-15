@@ -989,7 +989,7 @@ background-worker:
     pendingActivationCleanup:
       # Pause after each deletion attempt; at most 1d / delay users per day
       delay: 1s
-      # Pause between passes, randomized to 50-100% (minimum 1s); first pass after 0-50%
+      # Pause between passes (minimum 10ms); first pass at startup
       passInterval: 1h
 
   secrets:

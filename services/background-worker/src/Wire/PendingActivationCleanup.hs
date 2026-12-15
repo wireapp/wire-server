@@ -47,7 +47,6 @@ import Polysemy.TinyLog (TinyLog)
 import Prometheus
 import System.IO.Error (userError)
 import System.Logger qualified as Log
-import System.Random (randomRIO)
 import UnliftIO (async, cancel, throwIO, tryAny)
 import Wire.API.User (AccountStatus (PendingInvitation))
 import Wire.BackgroundWorker.Env
@@ -127,8 +126,6 @@ startWorker cfg = do
 cleanupLoop :: PendingActivationCleanupConfig -> CleanupMetrics -> AppT IO ()
 cleanupLoop cfg metrics = do
   env <- ask
-  -- Random initial delay, so restarts don't line up with invitation cohorts.
-  randomDelay 0 (interval `div` 2)
   forever $ do
     tryAny (liftIO $ runPass env cfg metrics) >>= \case
       Left e -> do
@@ -137,14 +134,11 @@ cleanupLoop cfg metrics = do
           Log.msg (Log.val "pending activation cleanup pass failed")
             . Log.field "error" (displayException e)
       Right () -> markAsWorking PendingActivationCleanup
-    randomDelay (interval `div` 2) interval
+    threadDelay interval
   where
+    -- At least 10ms, so 0 doesn't make the worker spin.
     interval :: Int
-    -- At least 1s, so 0 doesn't make the worker spin.
-    interval = max 1_000_000 (durationToMicros cfg.passInterval)
-
-    randomDelay :: Int -> Int -> AppT IO ()
-    randomDelay lo hi = threadDelay =<< randomRIO (lo, hi)
+    interval = max 10_000 (durationToMicros cfg.passInterval)
 
 runPass :: Env -> PendingActivationCleanupConfig -> CleanupMetrics -> IO ()
 runPass env cfg metrics = do

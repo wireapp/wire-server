@@ -107,9 +107,8 @@ data PendingActivationCleanupConfig = PendingActivationCleanupConfig
   { -- | Pause after each deletion attempt.  Upper bound on throughput:
     -- @1d / delay@ users per day.
     delay :: Duration,
-    -- | Pause between two passes over the table, randomized to 50-100%.  The
-    -- first pass starts after 0-50% of this.  Values below 1s are treated as
-    -- 1s.
+    -- | Pause between two passes over the table.  The first pass starts at
+    -- startup.  Values below 10ms are treated as 10ms.
     passInterval :: Duration
   }
   deriving (Show, Generic)
