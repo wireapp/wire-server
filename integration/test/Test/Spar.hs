@@ -90,7 +90,7 @@ testSparUserCreationInvitationTimeout = do
     -- event (any event because we do not expect any other events).
     -- The 30s is a conservative estimate. If deletion takes longer,
     -- consider running this test on a separate backend (like
-    -- `testPendingActivationCleanupDeletesExpiredCohort`), or adding
+    -- `testPendingActivationCleanupDeletesManyExpired`), or adding
     -- an internal end-point to eitner run a full cleanup:
     --
     -- runCleanup :: routes :- "i"
@@ -114,31 +114,31 @@ testSparUserCreationInvitationTimeout = do
     retryT $ bindResponse (createScimUser OwnDomain tok scimUserToExpire) $ \res -> do
       res.status `shouldMatchInt` 201
 
--- | Team size for `testPendingActivationCleanupDeletesExpiredCohort`.
+-- | Team size for `testPendingActivationCleanupDeletesExpiredMany`.
 -- You can get some very coarse data on scalability with making this a
 -- test parameter.  The test should run with S1 only on CI; run time
--- measurements for all sizes are commented into `cohortSize` below.
-data CohortSize = S1 | S2 | S3 | S4 | S5 | S6
+-- measurements for all sizes are commented into `teamSizeToInt` below.
+data TeamsizeSize = S1 | S2 | S3 | S4 | S5 | S6
   deriving (Eq, Show, Generic)
 
 -- | This nowhere near compelling proof, but
-cohortSize :: CohortSize -> Int
-cohortSize S1 = 10 -- OK (16.66 s)
-cohortSize S2 = 20 -- OK (22.74 s)
-cohortSize S3 = 40 -- OK (35.27 s)
-cohortSize S4 = 80 -- OK (73.96 s)
-cohortSize S5 = 160 -- OK (109.35 s)
-cohortSize S6 = 320 -- OK (205.74 s)
+teamSizeToInt :: TeamsizeSize -> Int
+teamSizeToInt S1 = 10 -- OK (16.66 s)
+teamSizeToInt S2 = 20 -- OK (22.74 s)
+teamSizeToInt S3 = 40 -- OK (35.27 s)
+teamSizeToInt S4 = 80 -- OK (73.96 s)
+teamSizeToInt S5 = 160 -- OK (109.35 s)
+teamSizeToInt S6 = 320 -- OK (205.74 s)
 
--- | background-worker deletes a whole cohort of expired SCIM
+-- | background-worker deletes a larger number of expired SCIM
 -- invitations, but not users who accepted their invitation.  Runs on
 -- its own backend, so the worker's table contains only this test's
 -- invitations.
-testPendingActivationCleanupDeletesExpiredCohort :: (HasCallStack) => App ()
-testPendingActivationCleanupDeletesExpiredCohort = do
+testPendingActivationCleanupDeletesManyExpired :: (HasCallStack) => App ()
+testPendingActivationCleanupDeletesManyExpired = do
   let -- only run a small sample, scalability testing isn't part of integration tests
-      size = cohortSize S1
-      -- team needs to fit the entire cohort
+      size = teamSizeToInt S1
+      -- team needs to fit all invitations
       cfg = def {brigCfg = setField "optSettings.setMaxTeamSize" (size + 1)}
 
   withModifiedBackend cfg $ \domain -> do
@@ -150,16 +150,16 @@ testPendingActivationCleanupDeletesExpiredCohort = do
     acceptedUid <- createScimUser domain tok acceptedScimUser >>= getJSON 201 >>= (%. "id") >>= asString
     registerInvitedUser domain tid acceptedEmail
 
-    cohort <- replicateConcurrently size $ do
+    allInvitations <- replicateConcurrently size $ do
       scimUser <- randomScimUser
       createScimUser domain tok scimUser >>= assertStatus 201
       pure scimUser
 
     -- Re-creating a SCIM user only succeeds once the expired account is deleted.
-    -- The whole cohort expires at once, and one pass deletes it sequentially in
+    -- The whole allInvitations expires at once, and one pass deletes it sequentially in
     -- table order, so the first 'eventually' may have to wait for the whole pass.
     local (\env -> env {timeOutSeconds = env.timeOutSeconds + size})
-      $ for_ cohort
+      $ for_ allInvitations
       $ \scimUser ->
         eventually $ createScimUser domain tok scimUser >>= assertStatus 201
 
