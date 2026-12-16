@@ -7,8 +7,8 @@ replaces lists instead of merging them, so both are complete copies with the new
 limit added. Use the values.yaml of the chart version you deploy.
 
 The limit applies per user and per nginz pod, to all API versions of /list-users
-together. It comes on top of nginz's general per-user limit. IPs in
-'rate_limit_exemptions' and 'simulators' are limited too.
+together. It comes on top of nginz's general per-user limit. As with that limit,
+IPs in 'rate_limit_exemptions' and 'simulators' are exempt.
 
 Example, for use with the wire-server chart:
 
@@ -54,8 +54,8 @@ def add_zone(zones, rate):
     if first is None:
         sys.exit("error: 'user_rate_limit_request_zones' has no entries")
     pad = " " * indent(first)
-    # $zauth_user is empty without a token, and nginx ignores empty keys.
-    zone = f"{pad}- limit_req_zone $zauth_user zone={ZONE}:12m rate={rate};"
+    # The key is empty for exempt IPs and without a token. nginx ignores empty keys.
+    zone = f"{pad}- limit_req_zone $rate_limited_by_zuser zone={ZONE}:12m rate={rate};"
     return zones + [zone]
 
 
