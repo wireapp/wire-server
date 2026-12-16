@@ -145,6 +145,7 @@
 , vector
 , wai
 , wai-utilities
+, warp
 , wire-api
 , wire-api-federation
 , wire-licensing
@@ -432,6 +433,7 @@ mkDerivation {
     vector
     wai
     wai-utilities
+    warp
     wire-api
     wire-api-federation
     wire-licensing

@@ -696,6 +696,7 @@ test-suite wire-subsystems-tests
     Wire.FederationAPIAccess.GalleySpec
     Wire.FederationConfigSubsystem.InterpreterSpec
     Wire.FederationSubsystem.InternalsSpec
+    Wire.GundeckAPIAccessSpec
     Wire.HashPassword.InterpreterSpec
     Wire.IdPSubsystem.InterpreterSpec
     Wire.MeetingNotifierSpec
@@ -779,4 +780,5 @@ test-suite wire-subsystems-tests
     , string-conversions
     , template-haskell
     , wai
+    , warp
     , wire-subsystems
