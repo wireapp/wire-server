@@ -29,6 +29,8 @@ galley:
     repository: quay.io/wire/galley
     tag: do-not-use
     schemaRepository: quay.io/wire/galley-schema
+  # Optional extra arguments passed to galley (e.g. ["+RTS", "-M2g", "-RTS"])
+  galleyArgs: []
   service:
     externalPort: 8080
     internalPort: 8080
@@ -476,6 +478,8 @@ cargohold:
   image:
     repository: quay.io/wire/cargohold
     tag: do-not-use
+  # Optional extra arguments passed to cargohold (e.g. ["+RTS", "-M2g", "-RTS"])
+  cargoholdArgs: []
   service:
     externalPort: 8080
     internalPort: 8080
@@ -738,6 +742,8 @@ gundeck:
   image:
     repository: quay.io/wire/gundeck
     tag: do-not-use
+  # Optional extra arguments passed to gundeck (e.g. ["+RTS", "-M2g", "-RTS"])
+  gundeckArgs: []
   service:
     externalPort: 8080
     internalPort: 8080
@@ -880,6 +886,8 @@ spar:
   image:
     repository: quay.io/wire/spar
     tag: do-not-use
+  # Optional extra arguments passed to spar (e.g. ["+RTS", "-M2g", "-RTS"])
+  sparArgs: []
   imagePullPolicy: ""
   metrics:
     serviceMonitor:
@@ -998,6 +1006,8 @@ background-worker:
   image:
     repository: quay.io/wire/background-worker
     tag: do-not-use
+  # Optional extra arguments passed to background-worker (e.g. ["+RTS", "-M2g", "-RTS"])
+  backgroundWorkerArgs: []
   service:
     internalPort: 8080
     externalPort: 8080
@@ -1161,6 +1171,8 @@ brig:
   image:
     repository: quay.io/wire/brig
     tag: do-not-use
+  # Optional extra arguments passed to brig (e.g. ["+RTS", "-M2g", "-RTS"])
+  brigArgs: []
   service:
     externalPort: 8080
     internalPort: 8080

@@ -3,6 +3,8 @@ image:
   repository: quay.io/wire/stern
   tag: do-not-use
   pullPolicy: IfNotPresent
+# Optional extra arguments passed to stern (e.g. ["+RTS", "-M2g", "-RTS"])
+extraArgs: []
 service:
   internalPort: 8080
   externalPort: 8080

@@ -2,6 +2,8 @@ replicaCount: 3
 image:
   repository: quay.io/wire/proxy
   tag: do-not-use
+# Optional extra arguments passed to proxy (e.g. ["+RTS", "-M2g", "-RTS"])
+extraArgs: []
 service:
   externalPort: 8080
   internalPort: 8080
