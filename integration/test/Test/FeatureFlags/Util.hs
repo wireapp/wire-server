@@ -39,7 +39,7 @@ instance TestCases APIAccess where
 newtype Feature = Feature String
 
 instance TestCases Feature where
-  mkTestCases = pure $ case defAllFeatures of
+  mkTestCases = pure $ case allFeatureDefaults of
     Object obj -> do
       feat <- KM.keys obj
       let A.String nameT = toJSON feat
@@ -129,8 +129,10 @@ defCellsConfig =
           ]
     ]
 
-defAllFeatures :: Value
-defAllFeatures =
+-- | Defaults of all features the backend knows (as on internal endpoints),
+-- including ones removed from recent public API versions.
+allFeatureDefaults :: Value
+allFeatureDefaults =
   object
     [ "legalhold" .= disabled,
       "sso" .= disabled,
@@ -279,6 +281,17 @@ defAllFeatures =
           ]
     ]
 
+-- | Default feature configs as returned by the aggregate feature endpoints at
+-- the latest API version.
+defAllFeatures :: Value
+defAllFeatures = case allFeatureDefaults of
+  A.Object o -> A.Object $ KM.delete (fromString "chatBubbles") o
+  v -> error ("allFeatureDefaults is not an object: " <> show v)
+
+-- | 'defAllFeatures' at API v19, which still lists chatBubbles.
+defAllFeaturesV19 :: Value
+defAllFeaturesV19 = allFeatureDefaults
+
 hasExplicitLockStatus :: String -> Bool
 hasExplicitLockStatus "fileSharing" = True
 hasExplicitLockStatus "conferenceCalling" = True
@@ -365,7 +378,7 @@ checkPatchWithComputeExpected ::
   App ()
 checkPatchWithComputeExpected domain featureName patch computeExpectedValue = do
   (owner, tid, _) <- createTeam domain 0
-  defFeature <- defAllFeatures %. featureName
+  defFeature <- allFeatureDefaults %. featureName
 
   checkFeature featureName owner tid defFeature
   void
@@ -443,7 +456,7 @@ runFeatureTests ::
   FeatureTests ->
   App ()
 runFeatureTests domain access ft = do
-  defFeature <- defAllFeatures %. ft.name
+  defFeature <- allFeatureDefaults %. ft.name
   -- personal user
   do
     user <- randomUser domain def

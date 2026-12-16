@@ -50,11 +50,12 @@ testMeetingPremiumRemovedAtV17 = do
     resp.json %. "status" `shouldMatch` "enabled"
     resp.json %. "lockStatus" `shouldMatch` "locked"
 
--- | WPB-26771: the aggregate list endpoints 'GET /feature-configs' and
--- 'GET /teams/:tid/features' are version-agnostic — like 'From'-gated features
--- (e.g. MLS), they include every feature at every API version. Even though the
+-- | WPB-26771: the aggregate list endpoints 'GET /feature-configs' and 'GET
+-- /teams/:tid/features' include every feature at every API version, unless the
+-- feature sets 'featureDeprecatedSince' (e.g. chatBubbles). Even though the
 -- dedicated meetingsPremium endpoints 404 at v17, both list endpoints keep
--- returning the (default enabled+locked) meetingsPremium entry. This test
+-- returning the (default enabled+locked) meetingsPremium entry. This is a
+-- legacy behaviour, predating versioned feature API deprecation. This test
 -- locks that behaviour in.
 testMeetingPremiumListedAtV17 :: (HasCallStack) => App ()
 testMeetingPremiumListedAtV17 = do

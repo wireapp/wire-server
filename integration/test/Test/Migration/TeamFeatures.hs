@@ -96,7 +96,6 @@ testTeamFeaturesMigration = do
         "channels",
         "cells",
         "consumableNotifications",
-        "chatBubbles",
         "apps",
         "simplifiedUserConnectionRequestQRCode",
         "stealthUsers",

@@ -168,6 +168,7 @@ import Data.SOP
 import Data.Schema
 import Data.Scientific (toBoundedInteger)
 import Data.Semigroup hiding (All)
+import Data.Singletons (SingI, demote)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
 import Data.Text.Encoding.Error
@@ -260,6 +261,22 @@ class
   where
   type FeatureSymbol cfg :: Symbol
   featureSingleton :: FeatureSingleton cfg
+
+  -- | First API version in which this feature is omitted from the aggregate
+  -- feature endpoints ('Versioned' 'AllTeamFeatures').
+  --
+  -- NOTE: the aggregate routes encode with a fixed @Versioned 'Vk@, where
+  -- @'Vk@ is their latest @From 'Vk@ split, not with the request version.
+  -- Setting this to @Just Vn@ with @Vn > Vk@ has no effect until those routes
+  -- are split at @Vn@, too. E.g. with routes split at V20:
+  --
+  -- > featureDeprecatedSince = Just V20  -- omitted from v20 on
+  -- > featureDeprecatedSince = Just V21  -- still listed in v21+, until adding
+  -- >
+  -- > From 'V20 ::> Until 'V21 ::> AllTeamFeaturesUserGet "…@v20" (Versioned 'V20 AllTeamFeatures)
+  -- > From 'V21 ::> AllTeamFeaturesUserGet "…" (Versioned 'V21 AllTeamFeatures)
+  featureDeprecatedSince :: Maybe Version
+  featureDeprecatedSince = Nothing
 
 data FeatureSingleton cfg where
   FeatureSingletonGuestLinksConfig :: FeatureSingleton GuestLinksConfig
@@ -2317,6 +2334,9 @@ instance IsFeatureConfig ChatBubblesConfig where
   type FeatureSymbol ChatBubblesConfig = "chatBubbles"
   featureSingleton = FeatureSingletonChatBubblesConfig
 
+  -- keep in sync with the @Until 'V20@ on its GET route
+  featureDeprecatedSince = Just V20
+
 -------------------------------------------------------------------------------
 -- Apps Feature
 
@@ -2654,15 +2674,31 @@ class (Typeable cfg, IsFeatureConfig cfg, ToSchema cfg) => FeatureFieldConstrain
 
 instance (Typeable cfg, IsFeatureConfig cfg, ToSchema cfg) => FeatureFieldConstraints cfg
 
+featureField ::
+  forall cfg.
+  (FeatureFieldConstraints cfg) =>
+  ObjectSchema SwaggerDoc (LockableFeature cfg)
+featureField = field (T.pack (symbolVal (Proxy @(FeatureSymbol cfg)))) schema
+
 instance ToSchema AllTeamFeatures where
+  schema = object $ hobjectSchema @FeatureFieldConstraints featureField
+
+-- | Omits features deprecated since (or before) version @v@. When parsing,
+-- they are set to their defaults.
+instance (SingI v, Typeable v) => ToSchema (Versioned v AllTeamFeatures) where
   schema =
-    object $ hobjectSchema @FeatureFieldConstraints featureField
+    object $
+      Versioned
+        <$> unVersioned
+          .= hobjectSchema @FeatureFieldConstraints versionedFeatureField
     where
-      featureField ::
+      versionedFeatureField ::
         forall cfg.
         (FeatureFieldConstraints cfg) =>
         ObjectSchema SwaggerDoc (LockableFeature cfg)
-      featureField = field (T.pack (symbolVal (Proxy @(FeatureSymbol cfg)))) schema
+      versionedFeatureField = case featureDeprecatedSince @cfg of
+        Just d | d <= demote @v -> pure def
+        _ -> featureField
 
 class (Arbitrary cfg, IsFeatureConfig cfg) => ArbitraryFeatureConfig cfg
 
