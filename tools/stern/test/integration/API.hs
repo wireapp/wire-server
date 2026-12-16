@@ -135,7 +135,7 @@ tests s =
       test s "PUT /teams/:tid/features/meetings{,'?lockOrUnlock'}" $ testLockStatus @MeetingsConfig,
       test s "/teams/:tid/features/meetings" $ testFeatureStatusOptTtl @MeetingsConfig defMeetings Nothing,
       test s "PUT /teams/:tid/features/meetingsPremium{,'?lockOrUnlock'}" $ testLockStatus @MeetingsPremiumConfig,
-      test s "/teams/:tid/features/meetingsPremium" $ testFeatureStatus @MeetingsPremiumConfig,
+      test s "/teams/:tid/features/meetingsPremium" testMeetingsPremiumConfig,
       test s "PUT /teams/:tid/features/backgroundEffects{,'?lockOrUnlock'}" $ testLockStatus @BackgroundEffectsConfig,
       test s "/teams/:tid/features/backgroundEffects" $ testFeatureStatus @BackgroundEffectsConfig
       -- The following endpoints can not be tested here because they require ibis:
@@ -150,6 +150,21 @@ defConfCalling = def {status = FeatureStatusDisabled}
 
 defMeetings :: LockableFeature MeetingsConfig
 defMeetings = def {status = FeatureStatusEnabled, lockStatus = LockStatusUnlocked}
+
+testMeetingsPremiumConfig :: TestM ()
+testMeetingsPremiumConfig = do
+  (_, tid, _) <- createTeamWithNMembers 1
+  cfg <- getFeatureConfig @MeetingsPremiumConfig tid
+  liftIO $ cfg @?= def
+  void $ putFeatureStatusLock @MeetingsPremiumConfig tid LockStatusUnlocked Nothing
+  putFeatureConfig @MeetingsPremiumConfig
+    tid
+    (LockableFeature FeatureStatusDisabled LockStatusUnlocked def)
+    !!! const 200 === statusCode
+  putFeatureConfig @MeetingsPremiumConfig
+    tid
+    (LockableFeature FeatureStatusEnabled LockStatusUnlocked (MeetingsPremiumConfig True False False))
+    !!! const 403 === statusCode
 
 testRudSsoDomainRedirect :: TestM ()
 testRudSsoDomainRedirect = do

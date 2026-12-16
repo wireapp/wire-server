@@ -25,6 +25,7 @@ import Wire.MockInterpreters.AppStore as MockInterpreters
 import Wire.MockInterpreters.AuthenticationSubsystem as MockInterpreters
 import Wire.MockInterpreters.BackgroundJobPublisher as MockInterpreters
 import Wire.MockInterpreters.BlockListStore as MockInterpreters
+import Wire.MockInterpreters.BrigAPIAccess as MockInterpreters
 import Wire.MockInterpreters.ClientStore as MockInterpreters
 import Wire.MockInterpreters.CodeStore as MockInterpreters
 import Wire.MockInterpreters.ConversationStore as MockInterpreters
@@ -42,6 +43,7 @@ import Wire.MockInterpreters.GalleyAPIAccess as MockInterpreters
 import Wire.MockInterpreters.HashPassword as MockInterpreters
 import Wire.MockInterpreters.IndexedUserStore as MockInterpreters
 import Wire.MockInterpreters.InvitationStore as MockInterpreters
+import Wire.MockInterpreters.LegalHoldStore as MockInterpreters
 import Wire.MockInterpreters.MeetingsStore as MockInterpreters
 import Wire.MockInterpreters.NotificationSubsystem as MockInterpreters
 import Wire.MockInterpreters.Now as MockInterpreters
@@ -53,6 +55,9 @@ import Wire.MockInterpreters.RateLimit as MockInterpreters
 import Wire.MockInterpreters.SessionStore as MockInterpreters
 import Wire.MockInterpreters.SparAPIAccess as MockInterpreters
 import Wire.MockInterpreters.TeamCollaboratorsStore as MockInterpreters
+import Wire.MockInterpreters.TeamFeatureStore as MockInterpreters
+import Wire.MockInterpreters.TeamStore as MockInterpreters
+import Wire.MockInterpreters.TeamSubsystem as MockInterpreters
 import Wire.MockInterpreters.TinyLog as MockInterpreters
 import Wire.MockInterpreters.UserGroupStore as MockInterpreters
 import Wire.MockInterpreters.UserKeyStore as MockInterpreters

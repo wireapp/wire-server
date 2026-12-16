@@ -692,6 +692,7 @@ test-suite wire-subsystems-tests
     Wire.EmailSubsystem.TemplateFixtures
     Wire.EmailSubsystem.TemplateSpec
     Wire.EnterpriseLoginSubsystem.InterpreterSpec
+    Wire.FeaturesConfigSubsystem.MeetingsPremiumSpec
     Wire.FederationAPIAccess.GalleySpec
     Wire.FederationConfigSubsystem.InterpreterSpec
     Wire.FederationSubsystem.InternalsSpec
@@ -706,6 +707,7 @@ test-suite wire-subsystems-tests
     Wire.MockInterpreters.AuthenticationSubsystem
     Wire.MockInterpreters.BackgroundJobPublisher
     Wire.MockInterpreters.BlockListStore
+    Wire.MockInterpreters.BrigAPIAccess
     Wire.MockInterpreters.ClientStore
     Wire.MockInterpreters.CodeStore
     Wire.MockInterpreters.ConversationStore
@@ -723,6 +725,7 @@ test-suite wire-subsystems-tests
     Wire.MockInterpreters.HashPassword
     Wire.MockInterpreters.IndexedUserStore
     Wire.MockInterpreters.InvitationStore
+    Wire.MockInterpreters.LegalHoldStore
     Wire.MockInterpreters.MeetingsStore
     Wire.MockInterpreters.MlsKeyPackageStore
     Wire.MockInterpreters.NotificationSubsystem
@@ -735,6 +738,9 @@ test-suite wire-subsystems-tests
     Wire.MockInterpreters.SessionStore
     Wire.MockInterpreters.SparAPIAccess
     Wire.MockInterpreters.TeamCollaboratorsStore
+    Wire.MockInterpreters.TeamFeatureStore
+    Wire.MockInterpreters.TeamStore
+    Wire.MockInterpreters.TeamSubsystem
     Wire.MockInterpreters.TinyLog
     Wire.MockInterpreters.UserGroupStore
     Wire.MockInterpreters.UserKeyStore

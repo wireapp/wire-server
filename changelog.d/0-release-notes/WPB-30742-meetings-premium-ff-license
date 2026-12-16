@@ -1,0 +1,22 @@
+The `meetingsPremium` team feature flag is restored and now gates meeting join-by-link (`invitation_links`), meeting emails (`emails_sending`), and calendar integration (`calendars_integration`) per team, bounded by the deployment license (`license_content.meetings`). It defaults to **disabled, locked, and all attributes `false`**.
+
+Impact on upgrade:
+
+- On licensed deployments, join-by-link, meeting emails, and calendar-managed meeting creation stop working for all teams until the flag is enabled (existing join links start returning `403 id-feature-error`). To keep the previous server-wide behaviour, set the galley Helm default before or with the upgrade:
+
+  ```yaml
+  settings:
+    featureFlags:
+      meetingsPremium:
+        defaults:
+          status: enabled
+          lockStatus: locked
+          config:
+            invitation_links: true
+            emails_sending: true
+            calendars_integration: true
+  ```
+
+- Because the default lock status is `locked`, team admins cannot enable the flag themselves; use Helm defaults, the internal API, or Stern.
+- Personal (non-team) users lose meeting emails and join-by-link permanently, regardless of the flag.
+- All reads are clamped against the live license; writes (`PUT`/`PATCH`) that exceed the license are rejected with `403 id-feature-error`, and a `PATCH` persists the license-clamped state. A status-only `PUT` payload resets all three attributes to `false`.

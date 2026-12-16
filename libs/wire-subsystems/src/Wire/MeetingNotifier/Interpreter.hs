@@ -35,7 +35,6 @@ import Wire.API.Event.Meeting qualified as MeetingEvent
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.CodeStore (CodeStore)
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem)
-import Wire.Licensing.Effect (Licensing)
 import Wire.MeetingNotifier
 import Wire.MeetingsStore qualified as Store
 import Wire.MeetingsSubsystem.Email qualified as Email
@@ -55,7 +54,6 @@ interpretMeetingNotifier ::
     Member TinyLog r,
     Member CodeStore r,
     Member BrigAPIAccess r,
-    Member Licensing r,
     Member FeaturesConfigSubsystem r,
     Member Async r,
     Member (Final IO) r
@@ -119,7 +117,6 @@ emailMeetingMembersAddedImpl ::
   ( Member Store.MeetingsStore r,
     Member CodeStore r,
     Member BrigAPIAccess r,
-    Member Licensing r,
     Member FeaturesConfigSubsystem r,
     Member Async r,
     Member (Final IO) r,

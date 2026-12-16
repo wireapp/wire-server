@@ -17,7 +17,7 @@
 
 module Test.Wire.API.Roundtrip.Aeson (tests) where
 
-import Data.Aeson (FromJSON, Result (..), ToJSON, Value (..), fromJSON, parseJSON, toJSON)
+import Data.Aeson (FromJSON, Result (..), ToJSON, Value (..), fromJSON, object, parseJSON, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
@@ -421,7 +421,11 @@ tests =
       testRoundTripWithSwagger @[Meeting.MeetingV18],
       meetingTypeVersioningTests,
       meetingLinkVersioningTests,
-      testFeatureFlagsCanonicalJsonRoundtrip
+      testFeatureFlagsCanonicalJsonRoundtrip,
+      testRoundTrip @(Team.Feature.LockableFeature Team.Feature.MeetingsPremiumConfig),
+      testRoundTrip @(Team.Feature.Feature Team.Feature.MeetingsPremiumConfig),
+      testRoundTrip @(Team.Feature.LockableFeaturePatch Team.Feature.MeetingsPremiumConfig),
+      testMeetingsPremiumConfigJson
     ]
 
 testFeatureFlagsCanonicalJsonRoundtrip :: T.TestTree
@@ -432,6 +436,54 @@ testFeatureFlagsCanonicalJsonRoundtrip =
       Success actual -> assertEqual "Roundtrip result should be the same as the original" actual expected
   where
     expected = def @Team.FeatureFlags.FeatureFlags
+
+testMeetingsPremiumConfigJson :: T.TestTree
+testMeetingsPremiumConfigJson =
+  T.testGroup
+    "MeetingsPremiumConfig JSON"
+    [ testCase "default encodes disabled, locked, and all-false config" $ do
+        let actual = toJSON (def @(Team.Feature.LockableFeature Team.Feature.MeetingsPremiumConfig))
+            expected =
+              object
+                [ "status" .= ("disabled" :: Text),
+                  "lockStatus" .= ("locked" :: Text),
+                  "ttl" .= ("unlimited" :: Text),
+                  "config"
+                    .= object
+                      [ "invitation_links" .= False,
+                        "emails_sending" .= False,
+                        "calendars_integration" .= False
+                      ]
+                ]
+        assertEqual "default LockableFeature MeetingsPremiumConfig JSON" expected actual,
+      testCase "legacy status-only PUT payload decodes with all-false config" $ do
+        let legacyPayload = object ["status" .= ("enabled" :: Text)]
+            expected =
+              Team.Feature.Feature
+                Team.Feature.FeatureStatusEnabled
+                (Team.Feature.MeetingsPremiumConfig False False False) ::
+                Team.Feature.Feature Team.Feature.MeetingsPremiumConfig
+        case fromJSON legacyPayload of
+          Error err -> assertFailure $ "Could not decode legacy payload: " <> err
+          Success actual -> assertEqual "legacy payload decode" expected actual,
+      testCase "parseDbFeature handles empty JSON object config" $ do
+        let patch =
+              Team.Feature.LockableFeaturePatch
+                (Just Team.Feature.FeatureStatusEnabled)
+                (Just Team.Feature.LockStatusUnlocked)
+                (Just (Team.Feature.DbConfig (object [])))
+        case parseEither (Team.Feature.parseDbFeature @Team.Feature.MeetingsPremiumConfig) patch of
+          Left err -> assertFailure $ "Could not parse DB feature with empty config: " <> err
+          Right dbFeat ->
+            assertEqual
+              "resolved DB feature"
+              ( Team.Feature.LockableFeature
+                  Team.Feature.FeatureStatusEnabled
+                  Team.Feature.LockStatusUnlocked
+                  (Team.Feature.MeetingsPremiumConfig False False False)
+              )
+              (Team.Feature.resolveDbFeature def dbFeat)
+    ]
 
 testRoundTrip ::
   forall a.

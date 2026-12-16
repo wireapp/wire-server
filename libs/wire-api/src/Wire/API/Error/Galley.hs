@@ -456,7 +456,7 @@ meetingErrorToDyn = \case
       500
       "link-unavailable"
       "Cannot produce a meeting join link: the code store must run in postgresql or migration-to-postgresql mode and a join-link URI must be configured for the user's domain"
-  MeetingNotLicensed -> DynError 403 "id-feature-error" "Not licensed on this backend"
+  MeetingNotLicensed -> DynError 403 "id-feature-error" "Meeting feature is not licensed on this backend or not enabled for the meeting's team"
   ManagedByCalendar -> dynError @ManagedByCalendarStatic
   InvalidCalendarFields ->
     DynError 400 "invalid-op" "Externally-managed meetings must be created and mutated by the calendar integration and carry externally_calendar_event_id and externally_calendar_id; wire-managed meetings must not set them, nor be touched by the calendar integration"
@@ -472,7 +472,7 @@ type MeetingErrorStatic = 'StaticError 403 "invalid-op" "Invalid meeting times, 
 
 type MeetingLinkErrorStatic = 'StaticError 500 "link-unavailable" "No join link can be produced for this meeting"
 
-type MeetingNotLicensedStatic = 'StaticError 403 "id-feature-error" "Not licensed on this backend"
+type MeetingNotLicensedStatic = 'StaticError 403 "id-feature-error" "Meeting feature is not licensed on this backend or not enabled for the meeting's team"
 
 type ManagedByCalendarStatic = 'StaticError 403 "externally-managed-by-calendar" "This meeting is managed by an external calendar integration"
 
@@ -543,6 +543,7 @@ data TeamFeatureError
   | MLSE2EIDMissingCrlProxy
   | EmptyDownloadLocation
   | InvalidStatusUpdate
+  | MeetingsPremiumNotLicensed
 
 instance IsSwaggerError TeamFeatureError where
   -- Do not display in Swagger
@@ -576,6 +577,8 @@ instance (Member (Error DynError) r) => ServerEffect (Error TeamFeatureError) r 
     MLSE2EIDMissingCrlProxy -> DynError 400 "mls-e2eid-missing-crl-proxy" "The field 'crlProxy' is missing in the request payload"
     EmptyDownloadLocation -> DynError 400 "empty-download-location" "Download location cannot be empty"
     InvalidStatusUpdate -> DynError 400 "invalid-status-update" "Status must be enabled and lock status must be unlocked"
+    MeetingsPremiumNotLicensed ->
+      DynError 403 "id-feature-error" "Meetings premium configuration exceeds this backend's license"
 
 type instance ErrorEffect TeamFeatureError = Error TeamFeatureError
 

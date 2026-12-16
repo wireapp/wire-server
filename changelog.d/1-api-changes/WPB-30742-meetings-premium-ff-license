@@ -1,0 +1,1 @@
+Restore the `meetingsPremium` team feature flag with `invitation_links`, `emails_sending`, and `calendars_integration` attributes bounded by the deployment license, replacing the server-level license gates for join-by-link, meeting emails, and calendar integration.

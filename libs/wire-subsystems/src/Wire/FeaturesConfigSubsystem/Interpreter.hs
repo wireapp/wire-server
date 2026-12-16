@@ -32,18 +32,14 @@ import Data.Text.Lazy qualified as LT
 import Imports
 import Polysemy
 import Polysemy.Error
-import Polysemy.Input
 import Wire.API.Conversation (ConversationMetadata (..))
 import Wire.API.Error
 import Wire.API.Error.Galley
 import Wire.API.Team.Feature
-import Wire.API.Team.FeatureFlags
-import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.ConversationStore qualified as ConversationStore
 import Wire.FeaturesConfigSubsystem
 import Wire.FeaturesConfigSubsystem.Types
-import Wire.FeaturesConfigSubsystem.Utils
-import Wire.LegalHoldStore (LegalHoldStore)
+import Wire.FeaturesConfigSubsystem.Types qualified as Types
 import Wire.TeamFeatureStore
 import Wire.TeamFeatureStore.Error (TeamFeatureStoreError (..))
 import Wire.TeamStore qualified as TeamStore
@@ -71,7 +67,7 @@ runFeaturesConfigSubsystem = interpret $ \case
   GetFeatureForTeam tid ->
     getFeatureForTeamImpl tid
   GetFeatureForServer ->
-    resolveServerFeature
+    Types.getFeatureForServer
   GetFeatureForTeamUser uid mTid ->
     getFeatureForTeamUserImpl uid mTid
   GetAllTeamFeaturesForTeamMember luid tid -> do
@@ -105,7 +101,7 @@ getFeatureForTeamImpl ::
   Sem r (LockableFeature cfg)
 getFeatureForTeamImpl tid = do
   dbFeature <- getDbFeatureRawInternalImpl tid
-  defFeature <- resolveServerFeature
+  defFeature <- Types.getFeatureForServer
   computeFeature tid defFeature dbFeature
 
 getFeatureForTeamUserImpl ::
@@ -139,11 +135,11 @@ getAllTeamFeaturesImpl tid = do
       dbFeature <- fromMaybe mempty <$> traverse parseDbFeatureOrThrow mPatch
       computeFeature tid defFeature dbFeature
 
-getAllTeamFeaturesForServerImpl :: forall r. (Member (Input FeatureFlags) r) => Sem r AllTeamFeatures
+getAllTeamFeaturesForServerImpl :: forall r. (GetFeatureConfigEffects r) => Sem r AllTeamFeatures
 getAllTeamFeaturesForServerImpl =
   hsequence' $
-    hcpure (Proxy @GetFeatureConfig) $
-      Comp resolveServerFeature
+    hcpure (Proxy @(GetAllFeaturesForServerConstraints r)) $
+      Comp Types.getFeatureForServer
 
 getDbFeatureRawInternalImpl ::
   forall cfg r.
@@ -170,13 +166,9 @@ parseDbFeatureOrThrow feat =
 getFeatureInternalImpl ::
   ( GetFeatureConfig cfg,
     Member TeamFeatureStore r,
-    Member LegalHoldStore r,
     Member TeamSubsystem r,
-    Member BrigAPIAccess r,
-    Member (Input FeatureFlags) r,
-    Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member (Input ExposeInvitationURLsAllowlist) r,
-    Member (Error TeamFeatureStoreError) r
+    Member (Error TeamFeatureStoreError) r,
+    GetFeatureConfigEffects r
   ) =>
   TeamId ->
   Sem r (LockableFeature cfg)
@@ -202,12 +194,8 @@ getTeamAndCheckMembership uid = do
 getAllTeamFeatures ::
   forall r.
   ( Member TeamFeatureStore r,
-    Member LegalHoldStore r,
-    Member BrigAPIAccess r,
-    Member (Input FeatureFlags) r,
-    Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member (Input ExposeInvitationURLsAllowlist) r,
-    Member (Error TeamFeatureStoreError) r
+    Member (Error TeamFeatureStoreError) r,
+    GetFeatureConfigEffects r
   ) =>
   TeamId ->
   Sem r AllTeamFeatures
@@ -238,11 +226,7 @@ getSingleFeatureForUserImpl ::
     Member TeamStore.TeamStore r,
     Member TeamSubsystem r,
     Member TeamFeatureStore r,
-    Member BrigAPIAccess r,
-    Member LegalHoldStore r,
-    Member (Input FeatureFlags) r,
-    Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member (Input ExposeInvitationURLsAllowlist) r
+    GetFeatureConfigEffects r
   ) =>
   UserId ->
   Sem r (LockableFeature cfg)
@@ -262,11 +246,7 @@ guardSecondFactorDisabledImpl ::
     Member ConversationStore.ConversationStore r,
     Member TeamSubsystem r,
     Member TeamFeatureStore r,
-    Member BrigAPIAccess r,
-    Member LegalHoldStore r,
-    Member (Input FeatureFlags) r,
-    Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member (Input ExposeInvitationURLsAllowlist) r
+    GetFeatureConfigEffects r
   ) =>
   UserId ->
   ConvId ->
@@ -288,12 +268,8 @@ featureEnabledForTeamImpl ::
   ( GetFeatureConfig cfg,
     Member TeamSubsystem r,
     Member TeamFeatureStore r,
-    Member LegalHoldStore r,
-    Member BrigAPIAccess r,
-    Member (Input FeatureFlags) r,
-    Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member (Input ExposeInvitationURLsAllowlist) r,
-    Member (Error TeamFeatureStoreError) r
+    Member (Error TeamFeatureStoreError) r,
+    GetFeatureConfigEffects r
   ) =>
   TeamId ->
   Sem r Bool
