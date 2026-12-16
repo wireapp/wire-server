@@ -99,9 +99,9 @@ createAndSendRemoveProposals lConvOrSubConv indices qusr cm = Codensity $ \k -> 
         Left RemovalKeyNotConfigured -> do
           warn $ Log.msg ("No backend removal key is configured (See 'mlsPrivateKeyPaths' in galley's config). Not able to remove client from MLS conversation." :: Text)
           k ()
-        Left (RemovalKeyUnsupported scheme) -> do
+        Left (RemovalKeyMissing scheme) -> do
           warn $
-            Log.msg ("The backend cannot sign remove proposals with this signature scheme yet. Not able to remove client from MLS conversation." :: Text)
+            Log.msg ("No backend removal key is configured for this signature scheme (See 'mlsPrivateKeyPaths' in galley's config). Not able to remove client from MLS conversation." :: Text)
               . Log.field "signature_scheme" (signatureSchemeName scheme)
               . Log.field "groupId" ("0x" <> hex (unGroupId (cnvmlsGroupId meta)))
           k ()

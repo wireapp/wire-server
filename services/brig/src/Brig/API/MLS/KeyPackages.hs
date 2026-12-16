@@ -18,14 +18,14 @@
 module Brig.API.MLS.KeyPackages
   ( uploadKeyPackages,
     claimKeyPackages,
-    claimKeyPackagesV7,
+    claimKeyPackagesFor,
     claimLocalKeyPackages,
     countKeyPackages,
-    countKeyPackagesV7,
+    countKeyPackagesFor,
     deleteKeyPackages,
-    deleteKeyPackagesV7,
+    deleteKeyPackagesFor,
     replaceKeyPackages,
-    replaceKeyPackagesV7,
+    replaceKeyPackagesFor,
   )
 where
 
@@ -50,6 +50,7 @@ import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.Credential
 import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.Serialisation
+import Wire.API.Routes.Version
 import Wire.API.Team.LegalHold
 import Wire.API.User (AccountStatus (..))
 import Wire.API.User.Client
@@ -64,9 +65,12 @@ import Wire.MlsKeyPackageSubsystem qualified as Mls
 import Wire.StoredUser
 import Wire.UserStore (UserStore, getUser)
 
-uploadKeyPackages :: (Member ClientStore r, Member MlsKeyPackageSubsystem r) => Local UserId -> ClientId -> KeyPackageUpload -> Handler r ()
-uploadKeyPackages lusr cid kps = do
+uploadKeyPackages :: (Member ClientStore r, Member MlsKeyPackageSubsystem r) => Version -> Local UserId -> ClientId -> KeyPackageUpload -> Handler r ()
+uploadKeyPackages v lusr cid kps = do
   assertMLSEnabled
+  -- Reject suites the API version does not know before verifying signatures.
+  for_ kps.keyPackages $ \kp ->
+    traverse_ (checkCipherSuiteVersion v) (cipherSuiteTag kp.value.cipherSuite)
   let identity = mkClientIdentity (tUntagged lusr) cid
   kps' <- validateUploadedKeyPackages identity kps.keyPackages
   lift $ liftSem $ Mls.insertMlsKeyPackages (tUnqualified lusr) cid kps'
@@ -78,29 +82,31 @@ claimKeyPackages ::
     Member MlsKeyPackageSubsystem r,
     HasBrigFederationAccess m r
   ) =>
+  Version ->
   Local UserId ->
   Maybe ClientId ->
   Qualified UserId ->
   CipherSuite ->
   Handler r KeyPackageBundle
-claimKeyPackages lusr mClient target = claimKeyPackagesV7 lusr mClient target . Just
+claimKeyPackages v lusr mClient target = claimKeyPackagesFor v lusr mClient target . Just
 
-claimKeyPackagesV7 ::
+claimKeyPackagesFor ::
   ( Member GalleyAPIAccess r,
     Member UserStore r,
     Member ClientStore r,
     Member MlsKeyPackageSubsystem r,
     HasBrigFederationAccess m r
   ) =>
+  Version ->
   Local UserId ->
   Maybe ClientId ->
   Qualified UserId ->
   Maybe CipherSuite ->
   Handler r KeyPackageBundle
-claimKeyPackagesV7 lusr mClient target mSuite = do
+claimKeyPackagesFor v lusr mClient target mSuite = do
   assertMLSEnabled
 
-  suite <- getCipherSuite mSuite
+  suite <- getClientCipherSuite v mSuite
   foldQualified
     lusr
     (withExceptT clientErrorToHttpError . claimLocalKeyPackages (tUntagged lusr) mClient suite)
@@ -221,56 +227,61 @@ claimRemoteKeyPackages lusr suite target = do
 
   pure bundle
 
-countKeyPackages :: (Member MlsKeyPackageSubsystem r) => Local UserId -> ClientId -> CipherSuite -> Handler r KeyPackageCount
-countKeyPackages lusr c = countKeyPackagesV7 lusr c . Just
+countKeyPackages :: (Member MlsKeyPackageSubsystem r) => Version -> Local UserId -> ClientId -> CipherSuite -> Handler r KeyPackageCount
+countKeyPackages v lusr c = countKeyPackagesFor v lusr c . Just
 
-countKeyPackagesV7 :: (Member MlsKeyPackageSubsystem r) => Local UserId -> ClientId -> Maybe CipherSuite -> Handler r KeyPackageCount
-countKeyPackagesV7 lusr c mSuite = do
+countKeyPackagesFor :: (Member MlsKeyPackageSubsystem r) => Version -> Local UserId -> ClientId -> Maybe CipherSuite -> Handler r KeyPackageCount
+countKeyPackagesFor v lusr c mSuite = do
   assertMLSEnabled
-  suite <- getCipherSuite mSuite
+  suite <- getClientCipherSuite v mSuite
   lift $
     KeyPackageCount . fromIntegral
       <$> liftSem (Mls.countMlsKeyPackages (tUnqualified lusr) c suite)
 
 deleteKeyPackages ::
   (Member MlsKeyPackageSubsystem r) =>
+  Version ->
   Local UserId ->
   ClientId ->
   CipherSuite ->
   DeleteKeyPackages ->
   Handler r ()
-deleteKeyPackages lusr c = deleteKeyPackagesV7 lusr c . Just
+deleteKeyPackages v lusr c = deleteKeyPackagesFor v lusr c . Just
 
-deleteKeyPackagesV7 ::
+deleteKeyPackagesFor ::
   (Member MlsKeyPackageSubsystem r) =>
+  Version ->
   Local UserId ->
   ClientId ->
   Maybe CipherSuite ->
   DeleteKeyPackages ->
   Handler r ()
-deleteKeyPackagesV7 lusr c mSuite (unDeleteKeyPackages -> refs) = do
+deleteKeyPackagesFor v lusr c mSuite (unDeleteKeyPackages -> refs) = do
   assertMLSEnabled
-  suite <- getCipherSuite mSuite
+  suite <- getClientCipherSuite v mSuite
   lift $ liftSem (Mls.deleteMlsKeyPackages (tUnqualified lusr) c suite refs)
 
 replaceKeyPackages ::
   (Member ClientStore r, Member MlsKeyPackageSubsystem r) =>
+  Version ->
   Local UserId ->
   ClientId ->
   CommaSeparatedList CipherSuite ->
   KeyPackageUpload ->
   Handler r ()
-replaceKeyPackages lusr c = replaceKeyPackagesV7 lusr c . Just
+replaceKeyPackages v lusr c = replaceKeyPackagesFor v lusr c . Just
 
-replaceKeyPackagesV7 ::
+replaceKeyPackagesFor ::
   (Member ClientStore r, Member MlsKeyPackageSubsystem r) =>
+  Version ->
   Local UserId ->
   ClientId ->
   Maybe (CommaSeparatedList CipherSuite) ->
   KeyPackageUpload ->
   Handler r ()
-replaceKeyPackagesV7 lusr c (fmap toList -> mSuites) upload = do
+replaceKeyPackagesFor v lusr c (fmap toList -> mSuites) upload = do
   assertMLSEnabled
   suites <- validateCipherSuites mSuites upload
+  traverse_ (checkCipherSuiteVersion v) suites
   lift $ liftSem (Mls.deleteAllMlsKeyPackages (tUnqualified lusr) c (toList suites))
-  uploadKeyPackages lusr c upload
+  uploadKeyPackages v lusr c upload

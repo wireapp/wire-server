@@ -631,6 +631,9 @@ postMLSCommitBundleFromLocalUser ::
 postMLSCommitBundleFromLocalUser v lusr c conn bundle = do
   assertMLSEnabled
   ibundle <- note ConversationSubsystemErrorMLSUnsupportedMessage $ mkIncomingBundle bundle
+  -- Clients can only use the post-quantum suites from API version 20.
+  when (v < V20 && any isPostQuantumCipherSuite (cipherSuiteTag ibundle.groupInfo.value.groupContext.cipherSuite)) $
+    throw (mlsProtocolError "Unknown ciphersuite")
   (ctype, qConvOrSub) <- getConvFromGroupId ibundle.groupId
 
   events <-

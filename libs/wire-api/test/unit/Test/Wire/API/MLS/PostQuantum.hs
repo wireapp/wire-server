@@ -17,17 +17,20 @@
 
 -- | Tests for the post-quantum cipher suites.
 --
--- The key packages in @test/resources/pq@ were made by core-crypto, one per
--- cipher suite, together with the key package ref core-crypto computed for each.
+-- The key packages in @test/resources/pq@ were made by mls-test-cli, one per
+-- cipher suite, together with the key package ref it computed. See the README
+-- there.
 module Test.Wire.API.MLS.PostQuantum (tests) where
 
 import Crypto.Error (throwCryptoErrorIO)
 import Crypto.PubKey.MLDSA (MLDSA)
 import Crypto.PubKey.MLDSA qualified as Crypton
+import Data.Aeson.Types qualified as Aeson
 import Data.Bits (complement)
 import Data.ByteArray qualified as BA
 import Data.ByteString qualified as BS
 import Data.Proxy
+import Data.Schema (schemaParseJSON, schemaToJSON)
 import Imports
 import Numeric (showHex)
 import Test.Tasty
@@ -37,7 +40,9 @@ import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.MLDSA qualified as MLDSA
 import Wire.API.MLS.Serialisation
 import Wire.API.MLS.Validation
+import Wire.API.PostgresMarshall
 
+-- | The post-quantum suites, in codepoint order.
 pqSuites :: [CipherSuiteTag]
 pqSuites =
   [ MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519,
@@ -53,13 +58,24 @@ pqSuites =
     MLS_256_MLKEM1024_AES256GCM_SHA384_MLDSA87
   ]
 
+-- | The private-use codepoints that unreleased builds used for 'pqSuites',
+-- in the same order.
+legacyCodepoints :: [Word16]
+legacyCodepoints = [0xF001 .. 0xF00B]
+
 tests :: TestTree
 tests =
   testGroup
     "MLS post-quantum cipher suites"
-    [ testCase "codepoints match core-crypto" testCodepoints,
+    [ testCase "codepoints match draft-ietf-mls-pq-ciphersuites-07" testCodepoints,
+      testCase "every suite round-trips through its own codepoint" testCodepointsRoundtrip,
+      testCase "stored and JSON values round-trip" testStoredRoundtrip,
+      testCase "unknown codepoints are rejected" testUnknownCodepoints,
+      testCase "legacy private-use codepoints are rejected in MLS data" testLegacyRejectedInMLS,
+      testCase "legacy private-use codepoints are read from storage as draft-07" testLegacyStored,
+      testCase "only the post-quantum suites need API v20" testPostQuantumGate,
       testCase "signature schemes match core-crypto" testSignatureSchemes,
-      testGroup "core-crypto key packages" $ map keyPackageTests pqSuites,
+      testGroup "key packages" $ map keyPackageTests pqSuites,
       testGroup
         "ML-DSA"
         [ testCase "verifies a signature with the empty context" testMLDSARoundtrip,
@@ -69,11 +85,57 @@ tests =
         ]
     ]
 
+codepoint :: CipherSuiteTag -> Word16
+codepoint = cipherSuiteNumber . tagCipherSuite
+
 testCodepoints :: Assertion
-testCodepoints = do
-  map (cipherSuiteNumber . tagCipherSuite) pqSuites @?= [0xF001 .. 0xF00B]
+testCodepoints =
+  map codepoint pqSuites @?= [0x0010 .. 0x0017] <> [0x0020 .. 0x0022]
+
+testCodepointsRoundtrip :: Assertion
+testCodepointsRoundtrip =
   for_ [minBound .. maxBound] $ \t ->
     cipherSuiteTag (tagCipherSuite t) @?= Just t
+
+decodeStoredInt :: Word16 -> Either Text CipherSuiteTag
+decodeStoredInt = postgresUnmarshall @Int32 . fromIntegral
+
+decodeJSON :: Word16 -> Either String CipherSuiteTag
+decodeJSON = Aeson.parseEither schemaParseJSON . Aeson.toJSON
+
+testStoredRoundtrip :: Assertion
+testStoredRoundtrip =
+  for_ [minBound .. maxBound] $ \t -> do
+    decodeStoredInt (codepoint t) @?= Right t
+    decodeJSON (codepoint t) @?= Right t
+    postgresMarshall @Int32 t @?= fromIntegral (codepoint t)
+    schemaToJSON t @?= Aeson.toJSON (codepoint t)
+
+testUnknownCodepoints :: Assertion
+testUnknownCodepoints =
+  for_ [0x0000, 0x0003, 0x0018, 0x0023, 0xF000, 0xF00C, 0xFFFF] $ \n -> do
+    cipherSuiteTag (CipherSuite n) @?= Nothing
+    assertBool ("int " <> showHex n "") (isLeft (decodeStoredInt n))
+    assertBool ("JSON " <> showHex n "") (isLeft (decodeJSON n))
+
+testLegacyRejectedInMLS :: Assertion
+testLegacyRejectedInMLS =
+  for_ legacyCodepoints $ \n ->
+    cipherSuiteTag (CipherSuite n) @?= Nothing
+
+testLegacyStored :: Assertion
+testLegacyStored =
+  for_ (zip legacyCodepoints pqSuites) $ \(n, t) -> do
+    decodeStoredInt n @?= Right t
+    decodeJSON n @?= Right t
+    -- Re-encoding writes the draft-07 codepoint.
+    fmap (postgresMarshall @Int32) (decodeStoredInt n) @?= Right (fromIntegral (codepoint t))
+    fmap schemaToJSON (decodeJSON n) @?= Right (Aeson.toJSON (codepoint t))
+
+testPostQuantumGate :: Assertion
+testPostQuantumGate =
+  for_ [minBound .. maxBound] $ \t ->
+    isPostQuantumCipherSuite t @?= (t `elem` pqSuites)
 
 testSignatureSchemes :: Assertion
 testSignatureSchemes =
@@ -104,7 +166,7 @@ keyPackageTests cs =
     [ testCase "validates" $ do
         (kp, _) <- loadKeyPackage
         fmap fst (validateKeyPackage Nothing kp) @?= Right cs,
-      testCase "has the same ref as in core-crypto" $ do
+      testCase "has the same ref as in openmls" $ do
         (_, kpData) <- loadKeyPackage
         ref <- BS.readFile (fixturePath cs ".ref")
         kpRef cs (KeyPackageData kpData) @?= KeyPackageRef ref,

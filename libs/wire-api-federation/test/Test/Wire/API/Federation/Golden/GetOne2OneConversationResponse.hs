@@ -63,7 +63,10 @@ testObject_GetOne2OneConversationResponseV2Ok =
                         (fromBase64TextLenient "7pKiTLf72OfpQIeVeXF0mJKfWsBnhTtMUy0zuKasYjlTQUW5fGtcyAFXinM3FahV"),
                     ecdsa_secp521r1_sha512 =
                       MLSPublicKey
-                        (fromBase64TextLenient "9twvhZ57ytiujWXFtSmxd8I5r9iZjgdCtGtReJT3yQL2BCGZ80Vzq/MrmV+O0i7lZEI1gqbr8vL1xKk+2h2LyQ==")
+                        (fromBase64TextLenient "9twvhZ57ytiujWXFtSmxd8I5r9iZjgdCtGtReJT3yQL2BCGZ80Vzq/MrmV+O0i7lZEI1gqbr8vL1xKk+2h2LyQ=="),
+                    mldsa44 = Nothing,
+                    mldsa65 = Nothing,
+                    mldsa87 = Nothing
                   }
             }
       }

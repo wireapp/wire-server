@@ -19,7 +19,7 @@
 
 module Test.MLS where
 
-import API.Brig (claimKeyPackages, deleteClient)
+import API.Brig (claimKeyPackages, countKeyPackages, deleteClient, deleteKeyPackages, replaceKeyPackages, uploadKeyPackages)
 import API.Common
 import API.Galley
 import qualified API.GalleyInternal as I
@@ -536,6 +536,110 @@ testAddUserSimple suite ctype = do
       "Users added to an MLS group should find it when listing conversations"
       (qcnv `elem` convIds)
 
+-- | Create an MLS conversation, add a member and exchange application messages
+-- in both directions, for every supported ciphersuite (post-quantum included).
+testCreateAndUseMLSConversation :: (HasCallStack) => AnyCiphersuite -> App ()
+testCreateAndUseMLSConversation (AnyCiphersuite suite) = do
+  (suiteCode, _) <- assertOne $ T.hexadecimal (T.pack suite.code)
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
+  void $ uploadNewKeyPackage suite bob1
+
+  convId <- withWebSocket alice $ \ws -> do
+    convId <- createNewGroup suite alice1
+    n <- awaitMatch isConvCreateNotif ws
+    n %. "payload.0.data.epoch" `shouldMatchInt` 0
+    pure convId
+
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  -- Exchange application messages in both directions and verify delivery to
+  -- the respective recipient client, including metadata, payload and
+  -- timestamp, and that the recipient can decrypt the message.
+  withWebSockets [alice1, bob1] $ \[wsAlice, wsBob] -> do
+    let sendAndReceive :: (HasCallStack) => ClientIdentity -> ClientIdentity -> WebSocket -> String -> App ()
+        sendAndReceive sender receiver receiverWs body = do
+          mp <- createApplicationMessage convId sender body
+          resp <- postMLSMessage mp.sender mp.message >>= getJSON 201
+          n <- awaitMatch isNewMLSMessageNotif receiverWs
+          event <- nPayload n
+          event %. "qualified_conversation" `shouldMatch` convIdToQidObject convId
+          event %. "from" `shouldMatch` mp.sender.user
+          event %. "data" `shouldMatch` T.decodeUtf8 (Base64.encode mp.message)
+          -- The sender and recipient must store the same message timestamp
+          -- for reply quote verification to succeed.
+          event %. "time" `shouldMatch` (resp %. "time")
+          void $ mlsCliConsume convId suite receiver mp.message
+    sendAndReceive alice1 bob1 wsBob "hello from alice"
+    sendAndReceive bob1 alice1 wsAlice "hello from bob"
+
+  for_ [alice, bob] $ \user ->
+    bindResponse (getConversation user (convIdToQidObject convId)) $ \resp -> do
+      resp.status `shouldMatchInt` 200
+      resp.json %. "protocol" `shouldMatch` "mls"
+      resp.json %. "epoch" `shouldMatchInt` 1
+      resp.json %. "cipher_suite" `shouldMatchInt` suiteCode
+
+-- | Clients can only use the post-quantum suites from API version 20. Before
+-- that, they are rejected as unknown.
+testPQCiphersuitesNeedV20 :: (HasCallStack) => App ()
+testPQCiphersuitesNeedV20 = do
+  let suite = Ciphersuite "0x0010"
+      assertUnknownSuite :: (HasCallStack) => Response -> App ()
+      assertUnknownSuite resp = do
+        resp.status `shouldMatchInt` 400
+        resp.json %. "label" `shouldMatch` "mls-protocol-error"
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
+  (kp, kpRef) <- generateKeyPackage bob1 suite
+
+  withAPIVersion 19 $ do
+    bindResponse (uploadKeyPackages bob1 [kp]) assertUnknownSuite
+    bindResponse (countKeyPackages suite bob1) assertUnknownSuite
+    bindResponse (claimKeyPackages suite alice1 bob) assertUnknownSuite
+    -- An empty list fails body validation before the suite check.
+    bindResponse (deleteKeyPackages suite bob1 [kpRef]) assertUnknownSuite
+
+  bindResponse (uploadKeyPackages bob1 [kp]) $ \resp ->
+    resp.status `shouldMatchInt` 201
+
+  -- A rejected replace must not delete the existing key packages.
+  (kp2, _) <- generateKeyPackage bob1 suite
+  withAPIVersion 19
+    $ bindResponse (replaceKeyPackages bob1 [suite] [kp2]) assertUnknownSuite
+  bindResponse (countKeyPackages suite bob1) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "count" `shouldMatchInt` 1
+
+  convId <- createNewGroup suite alice1
+  commit <- createPendingProposalCommit convId alice1
+  withAPIVersion 19
+    $ bindResponse (postMLSCommitBundle commit.sender (mkBundle commit)) assertUnknownSuite
+  void $ sendAndConsumeCommitBundle commit
+
+-- | The private-use codepoints that unreleased builds used for the
+-- post-quantum suites are read as the matching draft-07 suites.
+testLegacyPQCiphersuiteConfig :: (HasCallStack) => App ()
+testLegacyPQCiphersuiteConfig = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  let config =
+        object
+          [ "status" .= "enabled",
+            "config"
+              .= object
+                [ "protocolToggleUsers" .= ([] :: [String]),
+                  "defaultProtocol" .= "mls",
+                  "supportedProtocols" .= ["proteus", "mls"],
+                  "allowedCipherSuites" .= ([2, 0xF001, 0xF00B] :: [Int]),
+                  "defaultCipherSuite" .= (0xF001 :: Int)
+                ]
+          ]
+  setTeamFeatureConfig owner tid "mls" config >>= assertSuccess
+  bindResponse (getTeamFeature owner tid "mls") $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    resp.json %. "config.allowedCipherSuites" `shouldMatch` ([2, 0x0010, 0x0022] :: [Int])
+    resp.json %. "config.defaultCipherSuite" `shouldMatchInt` 0x0010
+
 testRemoteAddUser :: (HasCallStack) => App ()
 testRemoteAddUser = do
   [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, OtherDomain, OwnDomain]
@@ -978,8 +1082,8 @@ testUnsupportedCiphersuite = do
     resp.status `shouldMatchInt` 400
     resp.json %. "label" `shouldMatch` "mls-protocol-error"
 
-testBackendRemoveProposal :: (HasCallStack) => Ciphersuite -> Domain -> App ()
-testBackendRemoveProposal suite domain = do
+testBackendRemoveProposal :: (HasCallStack) => AnyCiphersuite -> Domain -> App ()
+testBackendRemoveProposal (AnyCiphersuite suite) domain = do
   [alice, bob] <- createAndConnectUsers [OwnDomain, domain]
   (alice1 : bobClients) <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob, bob]
   traverse_ (uploadNewKeyPackage suite) bobClients
