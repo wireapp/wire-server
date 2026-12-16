@@ -196,7 +196,6 @@ library
     Test.MLS.Clients
     Test.MLS.History
     Test.MLS.KeyPackage
-    Test.MLS.KeyRotation
     Test.MLS.Keys
     Test.MLS.Message
     Test.MLS.Notifications

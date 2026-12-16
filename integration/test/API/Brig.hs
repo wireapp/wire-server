@@ -180,8 +180,7 @@ data UpdateClient = UpdateClient
     lastPrekey :: Maybe Value,
     label :: Maybe String,
     capabilities :: Maybe [String],
-    mlsPublicKeys :: Maybe Value,
-    mlsKeyRotations :: Maybe Value
+    mlsPublicKeys :: Maybe Value
   }
 
 instance Default UpdateClient where
@@ -191,8 +190,7 @@ instance Default UpdateClient where
         lastPrekey = Nothing,
         label = Nothing,
         capabilities = Nothing,
-        mlsPublicKeys = Nothing,
-        mlsKeyRotations = Nothing
+        mlsPublicKeys = Nothing
       }
 
 updateClient ::
@@ -210,7 +208,6 @@ updateClient cid args = do
             <> ["label" .= l | l <- toList args.label]
             <> ["capabilities" .= c | c <- toList args.capabilities]
             <> ["mls_public_keys" .= k | k <- toList args.mlsPublicKeys]
-            <> ["mls_key_rotations" .= r | r <- toList args.mlsKeyRotations]
         )
 
 -- | https://staging-nginz-https.zinfra.io/v6/api/swagger-ui/#/default/delete_clients__client_

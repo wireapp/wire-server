@@ -97,7 +97,6 @@
 , postgresql-connection-string
 , postgresql-error-codes
 , pqi-ffi
-, process
 , profunctors
 , prometheus-client
 , proto-lens
@@ -386,7 +385,6 @@ mkDerivation {
     polysemy-time
     polysemy-wire-zoo
     postgresql-connection-string
-    process
     profunctors
     prometheus-client
     proto-lens

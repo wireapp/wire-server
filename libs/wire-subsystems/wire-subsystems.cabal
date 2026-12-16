@@ -766,7 +766,6 @@ test-suite wire-subsystems-tests
     , crypton-x509-store
     , filepath
     , hspec
-    , process
     , QuickCheck
     , quickcheck-instances
     , random

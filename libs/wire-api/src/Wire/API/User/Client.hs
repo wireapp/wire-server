@@ -104,7 +104,6 @@ import Deriving.Swagger
   )
 import Imports
 import Wire.API.MLS.CipherSuite
-import Wire.API.MLS.KeyRotation (MLSKeyRotations, mlsKeyRotationsFieldSchema)
 import Wire.API.PostgresMarshall
 import Wire.API.Routes.MultiVerb
 import Wire.API.Routes.Version
@@ -916,31 +915,11 @@ data UpdateClient = UpdateClient
     updateClientLabel :: Maybe Text,
     -- | see haddocks for 'ClientCapability'
     updateClientCapabilities :: Maybe ClientCapabilityList,
-    updateClientMLSPublicKeys :: MLSPublicKeys,
-    -- | see "Wire.API.MLS.KeyRotation"
-    updateClientMLSKeyRotations :: MLSKeyRotations
+    updateClientMLSPublicKeys :: MLSPublicKeys
   }
   deriving stock (Eq, Show, Generic)
+  deriving (Arbitrary) via (GenericUniform UpdateClient)
   deriving (FromJSON, ToJSON, Swagger.ToSchema) via Schema UpdateClient
-
--- | Key rotations are left empty: they need valid key packages, which cannot
--- be generated arbitrarily. They are tested in "Test.Wire.API.MLS.KeyRotation".
-instance Arbitrary UpdateClient where
-  arbitrary = do
-    updateClientPrekeys <- arbitrary
-    updateClientLastKey <- arbitrary
-    updateClientLabel <- arbitrary
-    updateClientCapabilities <- arbitrary
-    updateClientMLSPublicKeys <- arbitrary
-    pure
-      UpdateClient
-        { updateClientPrekeys,
-          updateClientLastKey,
-          updateClientLabel,
-          updateClientCapabilities,
-          updateClientMLSPublicKeys,
-          updateClientMLSKeyRotations = mempty
-        }
 
 defUpdateClient :: UpdateClient
 defUpdateClient =
@@ -949,8 +928,7 @@ defUpdateClient =
       updateClientLastKey = Nothing,
       updateClientLabel = Nothing,
       updateClientCapabilities = Nothing,
-      updateClientMLSPublicKeys = mempty,
-      updateClientMLSKeyRotations = mempty
+      updateClientMLSPublicKeys = mempty
     }
 
 updateClientSchema :: Maybe Version -> ValueSchema NamedSwaggerDoc UpdateClient
@@ -986,7 +964,6 @@ updateClientSchema mVersion =
               (capabilitiesSchema mVersion)
           )
       <*> updateClientMLSPublicKeys .= mlsPublicKeysFieldSchema
-      <*> updateClientMLSKeyRotations .= mlsKeyRotationsFieldSchema
 
 instance ToSchema UpdateClient where
   schema = updateClientSchema Nothing
