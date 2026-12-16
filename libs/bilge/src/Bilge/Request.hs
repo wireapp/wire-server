@@ -33,6 +33,7 @@ module Bilge.Request
     lbytesRefPopper,
     json,
     jsonChunkedIO,
+    jsonChunkedReplayable,
     content,
     contentJson,
     contentProtobuf,
@@ -207,6 +208,17 @@ json a = contentJson . lbytes (encode a)
 jsonChunkedIO :: (ToJSON a, MonadIO m) => a -> m (Request -> Request)
 jsonChunkedIO a = do
   (contentJson .) <$> lbytesChunkedIO (encode a)
+
+-- | A pooled connection may be retried by http-client even when the caller
+-- makes a single RPC. Give each send its own cursor over the encoded chunks.
+-- Unlike 'jsonChunkedIO', this retains the payload until the request finishes.
+jsonChunkedReplayable :: (ToJSON a) => a -> Request -> Request
+jsonChunkedReplayable a =
+  contentJson . body (RequestBodyStreamChunked givePopper)
+  where
+    givePopper needsPopper = do
+      chunks <- newIORef (Lazy.toChunks (encode a))
+      lbytesRefPopper chunks needsPopper
 
 -- | Makes requests with @Transfer-Encoding: chunked@ and no @Content-Length@
 -- header. Tries to ensures that the lazy bytestring is garbage collected as a
