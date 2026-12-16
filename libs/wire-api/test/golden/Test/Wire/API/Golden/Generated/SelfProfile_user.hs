@@ -48,6 +48,7 @@ testObject_SelfProfile_user_1 =
             userTextStatus = rightToMaybe $ mkTextStatus "text status",
             userPict = Pict {fromPict = []},
             userAssets = [],
+            userVirtualBackground = Nothing,
             userAccentId = ColourId {fromColourId = 1},
             userStatus = Active,
             userLocale =

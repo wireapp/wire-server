@@ -175,6 +175,7 @@ someActiveUser tokenInfo = do
         userStatus = Active,
         userPict = noPict,
         userAssets = [],
+        userVirtualBackground = Nothing,
         userHandle = parseHandle "some-handle",
         userIdentity = (Just . EmailIdentity . fromJust . emailAddressText) "someone@wire.com",
         userTeam = Just $ tokenInfo.stiTeam

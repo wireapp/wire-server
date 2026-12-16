@@ -93,6 +93,7 @@ data UserProfileUpdate = MkUserProfileUpdate
     textStatus :: Maybe TextStatus,
     pict :: Maybe Pict, -- DEPRECATED
     assets :: Maybe [Asset],
+    virtualBackground :: Maybe VirtualBackgroundUpdate,
     accentId :: Maybe ColourId,
     locale :: Maybe Locale,
     supportedProtocols :: Maybe (Set BaseProtocolTag)
@@ -107,6 +108,7 @@ instance Default UserProfileUpdate where
         textStatus = Nothing,
         pict = Nothing, -- DEPRECATED
         assets = Nothing,
+        virtualBackground = Nothing,
         accentId = Nothing,
         locale = Nothing,
         supportedProtocols = Nothing

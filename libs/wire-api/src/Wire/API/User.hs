@@ -92,6 +92,9 @@ module Wire.API.User
 
     -- * Profile Updates
     UserUpdate (..),
+    VirtualBackgroundUpdate (..),
+    virtualBackgroundUpdateSchema,
+    virtualBackgroundUpdateToMaybe,
     UpdateProfileError (..),
     PutSelfResponses,
     PasswordChange (..),
@@ -166,7 +169,7 @@ import Cassandra qualified as C
 import Control.Applicative
 import Control.Arrow ((&&&))
 import Control.Error.Safe (rightMay)
-import Control.Lens (makePrisms, over, view, (.~), (?~))
+import Control.Lens (dimap, makePrisms, over, view, (.~), (?~))
 import Data.Aeson (FromJSON (..), ToJSON (..), withText)
 import Data.Aeson qualified as A
 import Data.Aeson.Types qualified as A
@@ -686,6 +689,9 @@ data User = User
     -- | DEPRECATED
     userPict :: Pict,
     userAssets :: [Asset],
+    -- | Virtual background used during calls. Only visible to the user themselves
+    -- (see 'mkUserProfileWithEmail'), never exposed to other users or remotes.
+    userVirtualBackground :: Maybe Asset,
     userAccentId :: ColourId,
     userStatus :: AccountStatus,
     userLocale :: Locale,
@@ -744,6 +750,8 @@ userObjectSchema =
       .= (fromMaybe noPict <$> optField "picture" schema)
     <*> userAssets
       .= (fromMaybe [] <$> optField "assets" (array schema))
+    <*> userVirtualBackground
+      .= maybe_ (optField "virtual_background" schema)
     <*> userAccentId .= field "accent_id" schema
     <*> userStatus .= field "status" schema
     <*> userLocale .= field "locale" schema
@@ -1508,6 +1516,7 @@ data UserUpdate = UserUpdate
     -- | DEPRECATED
     uupPict :: Maybe Pict,
     uupAssets :: Maybe [Asset],
+    uupVirtualBackground :: Maybe VirtualBackgroundUpdate,
     uupAccentId :: Maybe ColourId
   }
   deriving stock (Eq, Show, Generic)
@@ -1526,8 +1535,29 @@ instance ToSchema UserUpdate where
           .= maybe_ (optField "picture" schema)
         <*> uupAssets
           .= maybe_ (optField "assets" (array schema))
+        <*> uupVirtualBackground
+          .= maybe_ (optField' "virtual_background" virtualBackgroundUpdateSchema)
         <*> uupAccentId
           .= maybe_ (optField "accent_id" schema)
+
+data VirtualBackgroundUpdate
+  = SetVirtualBackground Asset
+  | RemoveVirtualBackground
+  deriving stock (Eq, Ord, Show, Generic)
+  deriving (Arbitrary) via (GenericUniform VirtualBackgroundUpdate)
+
+virtualBackgroundUpdateToMaybe :: VirtualBackgroundUpdate -> Maybe Asset
+virtualBackgroundUpdateToMaybe = \case
+  SetVirtualBackground asset -> Just asset
+  RemoveVirtualBackground -> Nothing
+
+-- | JSON @null@ removes the virtual background, an asset sets or replaces it.
+virtualBackgroundUpdateSchema :: ValueSchema SwaggerDoc VirtualBackgroundUpdate
+virtualBackgroundUpdateSchema =
+  dimap
+    virtualBackgroundUpdateToMaybe
+    (maybe RemoveVirtualBackground SetVirtualBackground)
+    (nullable (unnamed schema))
 
 data UpdateProfileError
   = DisplayNameManagedByScim

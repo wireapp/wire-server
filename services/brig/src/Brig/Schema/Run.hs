@@ -69,6 +69,7 @@ import Brig.Schema.V91_UpdateDomainRegistrationSchema_AddWebappUrl qualified as 
 import Brig.Schema.V92_AddUserType qualified as V92_AddUserType
 import Brig.Schema.V93_AddScimPendingUserEmail qualified as V93_AddScimPendingUserEmail
 import Brig.Schema.V94_ReduceUserGCGracePeriod qualified as V94_ReduceUserGCGracePeriod
+import Brig.Schema.V95_AddVirtualBackground qualified as V95_AddVirtualBackground
 import Cassandra.MigrateSchema (migrateSchema)
 import Cassandra.Schema
 import Control.Exception (finally)
@@ -144,7 +145,8 @@ migrations =
     V91_UpdateDomainRegistrationSchema_AddWebappUrl.migration,
     V92_AddUserType.migration,
     V93_AddScimPendingUserEmail.migration,
-    V94_ReduceUserGCGracePeriod.migration
+    V94_ReduceUserGCGracePeriod.migration,
+    V95_AddVirtualBackground.migration
     -- FUTUREWORK: undo V41 (searchable flag); we stopped using it in
     -- https://github.com/wireapp/wire-server/pull/964
   ]

@@ -47,6 +47,7 @@ import Polysemy.Resource
 import Polysemy.TinyLog
 import Prometheus qualified
 import System.Logger.Class qualified as Log
+import Wire.API.Asset (AssetKey)
 import Wire.API.Password
 import Wire.API.PostgresMarshall
 import Wire.API.User
@@ -200,7 +201,7 @@ getUserData uid = do
       \expires, feature_conference_calling, handle, language, managed_by, \
       \name, password, provider, searchable, service,\
       \sso_id, status, supported_protocols, team, text_status,\
-      \user_type, assets, picture, writetime(activated)\
+      \user_type, assets, virtual_background, picture, writetime(activated)\
       \FROM user WHERE id = ?"
 
     selectServiceConv :: PrepQuery R (ProviderId, ServiceId, UserId) (TupleType ServiceConv)
@@ -216,17 +217,19 @@ data InvalidUserError = UserHasNoName | UserHasNoActivated
   deriving (Show)
 
 filterValidAssets :: (Member TinyLog r) => UserId -> [PotentiallyInvalidAsset] -> Sem r [Asset]
-filterValidAssets uid potentiallyInvalidAssets = do
-  let results = zip potentiallyInvalidAssets (map parseAsset potentiallyInvalidAssets)
-  flip mapMaybeM results $ \case
-    (invalidAsset, Left e) -> do
+filterValidAssets uid = mapMaybeM (validAsset uid)
+
+validAsset :: (Member TinyLog r) => UserId -> PotentiallyInvalidAsset -> Sem r (Maybe Asset)
+validAsset uid potentiallyInvalidAsset =
+  case parseAsset potentiallyInvalidAsset of
+    Left e -> do
       warn $
         Log.msg (Log.val "Invalid asset found, the asset will not be migrated, user still gets migrated")
           . Log.field "id" (idToText uid)
           . Log.field "error" (show e)
-          . Log.field "invalidAsset" (show invalidAsset)
+          . Log.field "invalidAsset" (show potentiallyInvalidAsset)
       pure Nothing
-    (_, Right asset) -> pure $ Just asset
+    Right asset -> pure $ Just asset
 
 mkUserRowPG :: (Member TinyLog r) => UserId -> UserRowCass -> HandleClaimValidity -> Maybe RichInfoAssocList -> Sem r (Either InvalidUserError UserRowPG)
 mkUserRowPG id_ cass@UserRowCass {..} handleClaimValidity richInfo = runError $ do
@@ -234,6 +237,7 @@ mkUserRowPG id_ cass@UserRowCass {..} handleClaimValidity richInfo = runError $ 
   pgActivated <- note UserHasNoActivated cass.activated
   createdAt <- note UserHasNoActivated $ writetimeToUTC <$> cass.activatedWriteTime
   assets <- traverse (filterValidAssets id_) potentiallyInvalidAssets
+  virtualBackground <- join <$> traverse (validAsset id_) potentiallyInvalidVirtualBackground
   pure $
     UserRowPG
       { accentId = fromMaybe defaultAccentId cass.accentId,
@@ -260,7 +264,8 @@ type UserTuplePG =
    Maybe EmailAddress, Maybe UTCTimeMillis, Maybe Int32, Maybe Handle, Maybe Language,
    Maybe ManagedBy, Name, Maybe Password, Maybe ProviderId, Maybe ServiceId,
    Maybe UserSSOId, Maybe AccountStatus, Maybe (Set BaseProtocolTag), Maybe TeamId, Maybe TextStatus,
-   UserType, Maybe Pict, Maybe RichInfoAssocList, Maybe Bool, UTCTime
+   UserType, Maybe Pict, Maybe RichInfoAssocList, Maybe Bool, UTCTime,
+   Maybe AssetKey, Maybe AssetSize
   )
 
 userRowPGToTuple :: UserRowPG -> UserTuplePG
@@ -269,7 +274,8 @@ userRowPGToTuple user =
    user.emailUnvalidated, user.expires, user.featureConferenceCalling, user.handle, user.language,
    user.managedBy, user.name, user.password, user.providerId, user.serviceId,
    user.ssoId, user.status, user.supportedProtocols, user.teamId, user.textStatus,
-   user.userType, user.pict, user.richInfo, user.searchable, user.createdAt)
+   user.userType, user.pict, user.richInfo, user.searchable, user.createdAt,
+   (.assetKey) <$> user.virtualBackground, (.assetSize) =<< user.virtualBackground)
 {- ORMOLU_ENABLE -}
 
 saveToPostgres :: (PGConstraints r, Member TinyLog r) => UserRowPG -> Maybe ServiceConv -> Sem r ()
@@ -333,14 +339,16 @@ saveToPostgres user mServiceConv = do
            email_unvalidated, expires, feature_conference_calling, handle, language,
            managed_by, name, password, provider, service,
            sso_id, account_status, supported_protocols, team, text_status,
-           user_type, picture, rich_info, searchable, created_at
+           user_type, picture, rich_info, searchable, created_at,
+           virtual_background_key, virtual_background_size
           )
           VALUES
           ($1 :: uuid, $2 :: integer, $3 :: boolean, $4 :: text?, $5 :: text?,
            $6 :: text?, $7 :: timestamptz?, $8 :: integer?, $9 :: text?, $10 :: text?,
            $11 :: integer?, $12 :: text, $13 :: text?, $14 :: uuid?, $15 :: uuid?,
            $16 :: jsonb?, $17 :: integer?, $18 :: integer?, $19 :: uuid?, $20 :: text?,
-           $21 :: integer, $22 :: jsonb?, $23 :: jsonb?, $24 :: boolean?, $25 :: timestamptz
+           $21 :: integer, $22 :: jsonb?, $23 :: jsonb?, $24 :: boolean?, $25 :: timestamptz,
+           $26 :: text?, $27 :: integer?
           )
           ON CONFLICT (id) DO NOTHING
       |]

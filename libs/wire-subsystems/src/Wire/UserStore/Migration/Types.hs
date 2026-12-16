@@ -122,6 +122,7 @@ data UserRowCass = UserRowCass
     textStatus :: Maybe TextStatus,
     userType :: Maybe UserType,
     potentiallyInvalidAssets :: Maybe [PotentiallyInvalidAsset],
+    potentiallyInvalidVirtualBackground :: Maybe PotentiallyInvalidAsset,
     pict :: Maybe Pict,
     activatedWriteTime :: Maybe (Writetime ())
   }
@@ -155,6 +156,7 @@ data UserRowPG = UserRowPG
     textStatus :: Maybe TextStatus,
     userType :: UserType,
     assets :: Maybe [Asset],
+    virtualBackground :: Maybe Asset,
     pict :: Maybe Pict,
     richInfo :: Maybe RichInfoAssocList,
     createdAt :: UTCTime

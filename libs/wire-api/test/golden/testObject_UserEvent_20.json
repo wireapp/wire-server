@@ -1,0 +1,12 @@
+{
+    "type": "user.update",
+    "user": {
+        "id": "539d9183-32a5-4fc4-ba5c-4634454e7585",
+        "sso_id_deleted": false,
+        "virtual_background": {
+            "key": "3-1-5cd81cc4-c643-4e9c-849c-c596a88c27fd",
+            "size": "complete",
+            "type": "image"
+        }
+    }
+}
