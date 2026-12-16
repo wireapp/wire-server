@@ -42,13 +42,14 @@ makeSem ''GundeckAPIAccess
 
 runGundeckAPIAccess :: (Member Rpc r, Member (Embed IO) r) => Endpoint -> Sem (GundeckAPIAccess : r) a -> Sem r a
 runGundeckAPIAccess ep = interpret $ \case
-  PushV2 pushes ->
-    -- Keep application retries disabled for this non-idempotent POST.
+  PushV2 pushes -> do
+    chunkedReq <- jsonChunkedIO pushes
+    -- No retries because the chunked request body cannot be replayed.
     void . rpc "gundeck" ep $
       method POST
         . path "/i/push/v2"
         . expect2xx
-        . jsonChunkedReplayable pushes
+        . chunkedReq
   UserDeleted uid -> do
     void . rpcWithRetries "gundeck" ep $
       method DELETE
