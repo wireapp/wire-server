@@ -59,7 +59,7 @@ def add_zone(zones, rate):
     return zones + [zone]
 
 
-def add_location_limit(routes, burst):
+def add_location_limit(routes, burst, delay):
     starts = [
         i
         for i, line in enumerate(routes)
@@ -72,11 +72,19 @@ def add_location_limit(routes, burst):
     for line in routes[start + 1 :]:
         if is_content(line) and indent(line) <= dash:
             break
-        if line.strip().startswith("specific_rate_limits:"):
-            sys.exit("error: /list-users already has 'specific_rate_limits'")
+        for key in ("specific_rate_limits", "unlimited_requests_endpoint"):
+            if line.strip().startswith(f"{key}:"):
+                sys.exit(f"error: /list-users already has '{key}'")
     pad = " " * (dash + 2)
     limit = [f"{pad}specific_rate_limits:", f"{pad}- zone: {ZONE}"]
-    if burst > 0:  # nginx refuses to start with 'burst=0'
+    if delay is not None:
+        # The template always appends 'nodelay;', which excludes 'delay'. It copies
+        # the burst verbatim, so end the directive here and comment out the rest.
+        limit.append(f'{pad}  burst: "{burst} delay={delay}; #"')
+        # Drop the general per-user limit for this route. Its burst of 20 would
+        # reject requests that are supposed to wait.
+        limit.insert(0, f"{pad}unlimited_requests_endpoint: true")
+    elif burst > 0:  # nginx refuses to start with 'burst=0'
         limit.append(f"{pad}  burst: {burst}")
     return routes[: start + 1] + limit + routes[start + 1 :]
 
@@ -89,7 +97,7 @@ def rate(value):
 
 def burst(value):
     if not re.fullmatch(r"[0-9]+", value):
-        raise argparse.ArgumentTypeError("must be a whole number, 0 for no burst")
+        raise argparse.ArgumentTypeError("must be a whole number")
     return int(value)
 
 
@@ -112,18 +120,28 @@ def main():
         "loads 2000 users with 10 simultaneous requests, so keep this at 9 or more",
     )
     parser.add_argument(
+        "--delay",
+        type=burst,
+        help="forward this many extra requests at once and make the ones above it, up "
+        "to --burst, wait instead of rejecting them. The longest wait is "
+        "(burst - delay) / rate; keep it well below the timeouts of proxies in "
+        "front of nginz (default: never wait)",
+    )
+    parser.add_argument(
         "--subchart",
         action="store_true",
         help="nest the output under 'nginz:', as the wire-server chart expects",
     )
     args = parser.parse_args()
+    if args.delay is not None and not 0 < args.delay < args.burst:
+        parser.error("--delay must be at least 1 and less than --burst")
 
     with open(args.values, encoding="utf-8") as f:
         nginx_conf = block(f.read().splitlines(), "nginx_conf")
 
     zones = add_zone(block(nginx_conf, "user_rate_limit_request_zones"), args.rate)
     upstreams = block(nginx_conf, "upstreams")
-    brig = add_location_limit(block(upstreams, "brig"), args.burst)
+    brig = add_location_limit(block(upstreams, "brig"), args.burst, args.delay)
 
     lines = [nginx_conf[0], *zones, upstreams[0], *brig]
     if args.subchart:
