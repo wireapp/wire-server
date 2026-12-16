@@ -476,7 +476,7 @@ spec = describe "UserSubsystem.Interpreter" do
                   .&&. userAfterUpdate.userDisplayName === fromMaybe userBeforeUpdate.userDisplayName update.name
                   .&&. userAfterUpdate.userPict === fromMaybe userBeforeUpdate.userPict update.pict
                   .&&. userAfterUpdate.userAssets === fromMaybe userBeforeUpdate.userAssets update.assets
-                  .&&. userAfterUpdate.userVirtualBackground === fromMaybe userBeforeUpdate.userVirtualBackground update.virtualBackground
+                  .&&. userAfterUpdate.userVirtualBackground === maybe userBeforeUpdate.userVirtualBackground virtualBackgroundUpdateToMaybe update.virtualBackground
                   .&&. userAfterUpdate.userAccentId === fromMaybe userBeforeUpdate.userAccentId update.accentId
                   .&&. userAfterUpdate.userLocale === fromMaybe userBeforeUpdate.userLocale update.locale
               Left UserSubsystemMlsRemovalNotAllowed -> mlsRemoval === True

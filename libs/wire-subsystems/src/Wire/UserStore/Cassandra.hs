@@ -388,7 +388,7 @@ updateUserImpl uid update =
     for_ update.textStatus \s -> addPrepQuery userTextStatusUpdate (s, uid)
     for_ update.pict \p -> addPrepQuery userPictUpdate (p, uid)
     for_ update.assets \a -> addPrepQuery userAssetsUpdate (a, uid)
-    for_ update.virtualBackground \vb -> addPrepQuery userVirtualBackgroundUpdate (vb, uid)
+    for_ update.virtualBackground \vb -> addPrepQuery userVirtualBackgroundUpdate (virtualBackgroundUpdateToMaybe vb, uid)
     for_ update.locale \a -> addPrepQuery userLocaleUpdate (a.lLanguage, a.lCountry, uid)
     for_ update.accentId \c -> addPrepQuery userAccentIdUpdate (c, uid)
     for_ update.supportedProtocols \a -> addPrepQuery userSupportedProtocolsUpdate (a, uid)

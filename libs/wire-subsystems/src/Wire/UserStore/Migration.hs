@@ -47,6 +47,7 @@ import Polysemy.Resource
 import Polysemy.TinyLog
 import Prometheus qualified
 import System.Logger.Class qualified as Log
+import Wire.API.Asset (AssetKey)
 import Wire.API.Password
 import Wire.API.PostgresMarshall
 import Wire.API.User
@@ -263,7 +264,8 @@ type UserTuplePG =
    Maybe EmailAddress, Maybe UTCTimeMillis, Maybe Int32, Maybe Handle, Maybe Language,
    Maybe ManagedBy, Name, Maybe Password, Maybe ProviderId, Maybe ServiceId,
    Maybe UserSSOId, Maybe AccountStatus, Maybe (Set BaseProtocolTag), Maybe TeamId, Maybe TextStatus,
-   UserType, Maybe Pict, Maybe RichInfoAssocList, Maybe Bool, UTCTime
+   UserType, Maybe Pict, Maybe RichInfoAssocList, Maybe Bool, UTCTime,
+   Maybe AssetKey, Maybe AssetSize
   )
 
 userRowPGToTuple :: UserRowPG -> UserTuplePG
@@ -272,7 +274,8 @@ userRowPGToTuple user =
    user.emailUnvalidated, user.expires, user.featureConferenceCalling, user.handle, user.language,
    user.managedBy, user.name, user.password, user.providerId, user.serviceId,
    user.ssoId, user.status, user.supportedProtocols, user.teamId, user.textStatus,
-   user.userType, user.pict, user.richInfo, user.searchable, user.createdAt)
+   user.userType, user.pict, user.richInfo, user.searchable, user.createdAt,
+   (.assetKey) <$> user.virtualBackground, (.assetSize) =<< user.virtualBackground)
 {- ORMOLU_ENABLE -}
 
 saveToPostgres :: (PGConstraints r, Member TinyLog r) => UserRowPG -> Maybe ServiceConv -> Sem r ()
@@ -300,8 +303,6 @@ saveToPostgres user mServiceConv = do
         for_ user.assets $ \assets -> do
           Transaction.statement user.id_ deleteAssetsStatement
           Transaction.statement (mkAssetRows user.id_ assets) insertAssetsStatement
-        -- always written, so that re-running the migration also clears it
-        Transaction.statement (user.id_, user.virtualBackground) updateVirtualBackgroundStatement
         when (user.status /= Just Deleted) $ do
           for_ mServiceConv $ \serviceConv ->
             Transaction.statement (user.id_, serviceConv.convId, serviceConv.teamId) insertBotConv
@@ -338,14 +339,16 @@ saveToPostgres user mServiceConv = do
            email_unvalidated, expires, feature_conference_calling, handle, language,
            managed_by, name, password, provider, service,
            sso_id, account_status, supported_protocols, team, text_status,
-           user_type, picture, rich_info, searchable, created_at
+           user_type, picture, rich_info, searchable, created_at,
+           virtual_background_key, virtual_background_size
           )
           VALUES
           ($1 :: uuid, $2 :: integer, $3 :: boolean, $4 :: text?, $5 :: text?,
            $6 :: text?, $7 :: timestamptz?, $8 :: integer?, $9 :: text?, $10 :: text?,
            $11 :: integer?, $12 :: text, $13 :: text?, $14 :: uuid?, $15 :: uuid?,
            $16 :: jsonb?, $17 :: integer?, $18 :: integer?, $19 :: uuid?, $20 :: text?,
-           $21 :: integer, $22 :: jsonb?, $23 :: jsonb?, $24 :: boolean?, $25 :: timestamptz
+           $21 :: integer, $22 :: jsonb?, $23 :: jsonb?, $24 :: boolean?, $25 :: timestamptz,
+           $26 :: text?, $27 :: integer?
           )
           ON CONFLICT (id) DO NOTHING
       |]

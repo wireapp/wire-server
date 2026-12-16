@@ -967,7 +967,7 @@ mkProfileUpdateEvent uid update =
       }
 
 -- | Self-only event (see 'Brig.IO.Intra.dispatchNotifications').
-mkVirtualBackgroundUpdateEvent :: UserId -> Maybe Asset -> UserEvent
+mkVirtualBackgroundUpdateEvent :: UserId -> VirtualBackgroundUpdate -> UserEvent
 mkVirtualBackgroundUpdateEvent uid virtualBackground =
   UserUpdated $ (emptyUserUpdatedData uid) {eupVirtualBackground = Just virtualBackground}
 

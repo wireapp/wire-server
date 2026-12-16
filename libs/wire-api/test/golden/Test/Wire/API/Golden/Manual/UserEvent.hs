@@ -228,7 +228,7 @@ testObject_UserEvent_20 =
         (emptyUserUpdatedData (userId alice))
           { eupVirtualBackground =
               Just
-                ( Just
+                ( SetVirtualBackground
                     ( ImageAsset
                         (AssetKeyV3 (Id (fromJust (UUID.fromString "5cd81cc4-c643-4e9c-849c-c596a88c27fd"))) AssetEternal)
                         (Just AssetComplete)
@@ -242,7 +242,7 @@ testObject_UserEvent_21 =
   UserEvent
     ( UserUpdated
         (emptyUserUpdatedData (userId alice))
-          { eupVirtualBackground = Just Nothing
+          { eupVirtualBackground = Just RemoveVirtualBackground
           }
     )
 

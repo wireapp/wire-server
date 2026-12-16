@@ -23,7 +23,6 @@ module Wire.UserStore.Postgres
     deleteAssetsStatement,
     insertAssetsStatement,
     mkAssetRows,
-    updateVirtualBackgroundStatement,
   )
 where
 
@@ -604,7 +603,7 @@ updateUserImpl uid MkStoredUserUpdate {..} = do
       Transaction.statement uid deleteAssetsStatement
       Transaction.statement (mkAssetRows uid newAssets) insertAssetsStatement
     for_ virtualBackground $ \newVirtualBackground ->
-      Transaction.statement (uid, newVirtualBackground) updateVirtualBackgroundStatement
+      Transaction.statement (uid, virtualBackgroundUpdateToMaybe newVirtualBackground) updateVirtualBackgroundStatement
   where
     updateUserFields :: Hasql.Statement (UserId, Maybe Name, Maybe TextStatus, Maybe Pict, Maybe ColourId, Maybe (Set BaseProtocolTag)) ()
     updateUserFields =

@@ -45,8 +45,7 @@ data StoredUserUpdate = MkStoredUserUpdate
     textStatus :: Maybe TextStatus,
     pict :: Maybe Pict,
     assets :: Maybe [Asset],
-    -- | 'Just Nothing' removes the virtual background.
-    virtualBackground :: Maybe (Maybe Asset),
+    virtualBackground :: Maybe VirtualBackgroundUpdate,
     accentId :: Maybe ColourId,
     locale :: Maybe Locale,
     supportedProtocols :: Maybe (Set BaseProtocolTag)
