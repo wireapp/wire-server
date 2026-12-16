@@ -952,8 +952,7 @@ storedUserUpdate update =
       supportedProtocols = update.supportedProtocols
     }
 
--- | Event sent to contacts. It must never carry private fields such as the
--- virtual background, see 'mkVirtualBackgroundUpdateEvent'.
+-- | Event sent to contacts. It must never carry private fields.
 mkProfileUpdateEvent :: UserId -> UserProfileUpdate -> UserEvent
 mkProfileUpdateEvent uid update =
   UserUpdated $
