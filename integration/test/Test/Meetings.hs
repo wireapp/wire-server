@@ -285,6 +285,7 @@ testMeetingOwnerTeamDisabledBlocksJoin :: (HasCallStack) => App ()
 testMeetingOwnerTeamDisabledBlocksJoin = withLicensedBackend $ \dom -> do
   (ownerA, tidA, _) <- createTeam dom 1
   (ownerB, _tidB, _) <- createTeam dom 1
+  setMeetingsPremium ownerA tidA "enabled" (True, False, False)
   meeting <- createDefaultMeeting ownerA
   (_, domain) <- getMeetingIdAndDomain meeting
   (key, code) <- linkKeyAndCode <$> (meeting %. "link" >>= asString)
@@ -340,6 +341,26 @@ testMeetingListCrossTeamWhenDisabled = do
 setMeetingsStatus :: (HasCallStack, MakesValue user) => user -> String -> String -> App ()
 setMeetingsStatus owner tid status =
   I.setTeamFeatureConfig owner tid "meetings" (object ["status" .= status, "lockStatus" .= "unlocked"])
+    >>= assertStatus 200
+
+-- | Unlock and configure the @meetingsPremium@ feature flag for a team.
+setMeetingsPremium :: (HasCallStack, MakesValue user) => user -> String -> String -> (Bool, Bool, Bool) -> App ()
+setMeetingsPremium owner tid status (invitationLinks, emailsSending, calendarsIntegration) = do
+  I.setTeamFeatureLockStatus owner tid "meetingsPremium" "unlocked"
+  I.setTeamFeatureConfig
+    owner
+    tid
+    "meetingsPremium"
+    ( object
+        [ "status" .= status,
+          "config"
+            .= object
+              [ "invitation_links" .= invitationLinks,
+                "emails_sending" .= emailsSending,
+                "calendars_integration" .= calendarsIntegration
+              ]
+        ]
+    )
     >>= assertStatus 200
 
 -- | The meeting ids of a @GET /meetings/list@ response body.
@@ -1122,7 +1143,8 @@ testMeetingInteropV18ToV19 = do
 -- conversation's guest link, and enforces creator-only access.
 testMeetingLinkRefresh :: (HasCallStack) => App ()
 testMeetingLinkRefresh = withLicensedBackend $ \dom -> do
-  (owner, _tid, _members) <- createTeam dom 1
+  (owner, tid, _members) <- createTeam dom 1
+  setMeetingsPremium owner tid "enabled" (True, False, False)
   now <- liftIO getCurrentTime
   let startTime = addUTCTime 3600 now
       endTime = addUTCTime 7200 now
@@ -1296,7 +1318,8 @@ linkKeyAndCode link = (lookupParam "key=", lookupParam "code=")
 -- refresh) yield 404.
 testMeetingJoinByLink :: (HasCallStack) => App ()
 testMeetingJoinByLink = withLicensedBackend $ \dom -> do
-  (owner, _tid, [bob]) <- createTeam dom 2
+  (owner, tid, [bob]) <- createTeam dom 2
+  setMeetingsPremium owner tid "enabled" (True, False, False)
   now <- liftIO getCurrentTime
   let startTime = addUTCTime 3600 now
       endTime = addUTCTime 7200 now
@@ -1346,7 +1369,8 @@ testMeetingLinkJoin = withLicensedBackend $ \dom -> do
   codeStorage <- readServiceConfig Galley %. "postgresMigration.conversationCodes" >>= asString
   let isCassandraCodeStore = codeStorage == "cassandra"
 
-  (alice, _tid, [bob]) <- createTeam dom 2
+  (alice, tid, [bob]) <- createTeam dom 2
+  setMeetingsPremium alice tid "enabled" (True, False, False)
   now <- liftIO getCurrentTime
   let newMeeting = defaultMeetingJson "Link Meeting" (addUTCTime 3600 now) (addUTCTime 7200 now) []
   when isCassandraCodeStore $ do
@@ -1432,7 +1456,8 @@ testMeetingLinkTempGuest = withLicensedBackend $ \dom -> do
   codeStorage <- readServiceConfig Galley %. "postgresMigration.conversationCodes" >>= asString
   let isCassandraCodeStore = codeStorage == "cassandra"
 
-  (owner, _tid, _) <- createTeam dom 1
+  (owner, tid, _) <- createTeam dom 1
+  setMeetingsPremium owner tid "enabled" (True, False, False)
 
   when isCassandraCodeStore $ do
     -- Creation fails closed: no code store, no link.
@@ -1552,7 +1577,8 @@ testMeetingAccessUpdateRejected = do
 -- rejected at decode time.
 testMeetingCreatePassword :: (HasCallStack) => App ()
 testMeetingCreatePassword = withLicensedBackend $ \dom -> do
-  (owner, _tid, [bob]) <- createTeam dom 2
+  (owner, tid, [bob]) <- createTeam dom 2
+  setMeetingsPremium owner tid "enabled" (True, False, False)
   domain <- objDomain owner
   now <- liftIO getCurrentTime
   let newMeeting =
@@ -1594,10 +1620,10 @@ testMeetingLinkJoinNotFound = withLicensedBackend $ \dom -> do
   getMeetingCodeCheck alice domain key code Nothing >>= assertLabel 404 "meeting-not-found"
   postMeetingJoin alice domain key code Nothing >>= assertLabel 404 "meeting-not-found"
 
--- | WPB-29643: on a deployment whose license does not cover invitation
--- links (the default, unlicensed static backend), both join-by-link verbs
--- return 403 id-feature-error before any link resolution. Meeting creation
--- is NOT gated, and unknown keys do not leak a 404.
+-- | WPB-30742: on an unlicensed deployment (the default static backend),
+-- @meetingsPremium@ is clamped to disabled, so resolving a real meeting's
+-- join link returns 403 id-feature-error, while unknown keys return
+-- 404 meeting-not-found. Meeting creation is NOT gated.
 testMeetingJoinByLinkUnlicensed :: (HasCallStack) => App ()
 testMeetingJoinByLinkUnlicensed = do
   (owner, _tid, [bob]) <- createTeam OwnDomain 2
@@ -1610,13 +1636,63 @@ testMeetingJoinByLinkUnlicensed = do
   let unkKey = replicate 20 'A'
       unkCode = replicate 12 'A'
       (key, code) = maybe (unkKey, unkCode) linkKeyAndCode mLink
-  -- The meeting was created fine (201 above), but both link verbs are
-  -- license-gated:
+  -- The meeting was created fine (201 above), but both link verbs are gated:
   getMeetingCodeCheck bob domain key code Nothing >>= assertLabel 403 "id-feature-error"
   postMeetingJoin bob domain key code Nothing >>= assertLabel 403 "id-feature-error"
-  -- A format-valid but unknown key hits the gate before resolution too.
-  getMeetingCodeCheck bob domain unkKey unkCode Nothing >>= assertLabel 403 "id-feature-error"
-  postMeetingJoin bob domain unkKey unkCode Nothing >>= assertLabel 403 "id-feature-error"
+  -- Format-valid unknown keys return 404 meeting-not-found.
+  getMeetingCodeCheck bob domain unkKey unkCode Nothing >>= assertLabel 404 "meeting-not-found"
+  postMeetingJoin bob domain unkKey unkCode Nothing >>= assertLabel 404 "meeting-not-found"
+
+-- | WPB-30742: join-by-link is gated per owning team via @meetingsPremium@.
+testMeetingJoinByLinkPerTeamFeatureFlag :: (HasCallStack) => App ()
+testMeetingJoinByLinkPerTeamFeatureFlag = withLicensedBackend $ \dom -> do
+  (ownerA, tidA, [memberA]) <- createTeam dom 2
+  (ownerB, tidB, _) <- createTeam dom 1
+  setMeetingsPremium ownerA tidA "enabled" (True, False, False)
+  setMeetingsPremium ownerB tidB "enabled" (False, True, True)
+
+  meetingA <- createDefaultMeeting ownerA
+  (_, domainA) <- getMeetingIdAndDomain meetingA
+  (keyA, codeA) <- linkKeyAndCode <$> (meetingA %. "link" >>= asString)
+
+  meetingB <- createDefaultMeeting ownerB
+  (_, domainB) <- getMeetingIdAndDomain meetingB
+  (keyB, codeB) <- linkKeyAndCode <$> (meetingB %. "link" >>= asString)
+
+  getMeetingCodeCheck memberA domainA keyA codeA Nothing >>= assertStatus 200
+  postMeetingJoin memberA domainA keyA codeA Nothing >>= assertStatus 200
+
+  getMeetingCodeCheck memberA domainB keyB codeB Nothing >>= assertLabel 403 "id-feature-error"
+  postMeetingJoin memberA domainB keyB codeB Nothing >>= assertLabel 403 "id-feature-error"
+
+  -- Disabling Team A's invitation_links immediately blocks its join link.
+  setMeetingsPremium ownerA tidA "enabled" (False, False, False)
+  getMeetingCodeCheck memberA domainA keyA codeA Nothing >>= assertLabel 403 "id-feature-error"
+  postMeetingJoin memberA domainA keyA codeA Nothing >>= assertLabel 403 "id-feature-error"
+
+-- | WPB-30742: externally-managed calendar meeting creation is gated per
+-- creator's team via @meetingsPremium.calendars_integration@.
+testMeetingCalendarPerTeamFeatureFlag :: (HasCallStack) => App ()
+testMeetingCalendarPerTeamFeatureFlag = withCalendarBackend True $ \dom calendarCid _ -> do
+  (ownerA, tidA, _) <- createTeam dom 1
+  (ownerB, _tidB, _) <- createTeam dom 1
+  setMeetingsPremium ownerA tidA "enabled" (False, False, True)
+
+  now <- liftIO getCurrentTime
+  let startTime = addUTCTime 3600 now
+      endTime = addUTCTime 7200 now
+  calendarMeeting <-
+    setField "externally_calendar_id" ("cal-1" :: String)
+      =<< setField "externally_calendar_event_id" ("evt-1" :: String)
+      =<< setField
+        "externally_managed_by"
+        ("google_calendar" :: String)
+        (defaultMeetingJson "Per-Team Calendar Meeting" startTime endTime [])
+
+  tokenA <- meetingsAccessToken ownerA calendarCid
+  tokenB <- meetingsAccessToken ownerB calendarCid
+  postMeetingsOAuth ownerA tokenA calendarMeeting >>= assertStatus 201
+  postMeetingsOAuth ownerB tokenB calendarMeeting >>= assertLabel 403 "id-feature-error"
 
 -- | WPB-30011: on a deployment whose license does not cover calendar
 -- integration, calendar-managed meeting creation returns 403
@@ -1650,7 +1726,8 @@ testMeetingCalendarPaywalled = withCalendarBackend False $ \dom calendarCid _ ->
 -- other OAuth apps, and are off limits to the calendar integration.
 testMeetingGoogleCalendarManaged :: (HasCallStack) => App ()
 testMeetingGoogleCalendarManaged = withCalendarBackend True $ \dom calendarCid otherCid -> do
-  (owner, _tid, _members) <- createTeam dom 1
+  (owner, tid, _members) <- createTeam dom 1
+  setMeetingsPremium owner tid "enabled" (False, False, True)
   now <- liftIO getCurrentTime
   let startTime = addUTCTime 3600 now
       endTime = addUTCTime 7200 now

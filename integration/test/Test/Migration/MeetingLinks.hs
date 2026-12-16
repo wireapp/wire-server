@@ -33,7 +33,7 @@ import Data.Time.Clock
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as UUIDV4
 import SetupHelpers
-import Test.Meetings (defaultMeetingJson, getMeetingIdAndDomain, linkKeyAndCode, withLicensedBackendR)
+import Test.Meetings (defaultMeetingJson, getMeetingIdAndDomain, linkKeyAndCode, setMeetingsPremium, withLicensedBackendR)
 import Testlib.PG (execSql)
 import Testlib.Prelude
 import Text.Regex.TDFA ((=~))
@@ -70,7 +70,8 @@ backfillSql =
 
 testMeetingJoinCodeBackfill :: (HasCallStack) => App ()
 testMeetingJoinCodeBackfill = withLicensedBackendR $ \backend dom -> do
-  (owner, _tid, [bob]) <- createTeam dom 2
+  (owner, tid, [bob]) <- createTeam dom 2
+  setMeetingsPremium owner tid "enabled" (True, False, False)
   now <- liftIO getCurrentTime
   let newMeeting = defaultMeetingJson "Backfill Meeting" (addUTCTime 3600 now) (addUTCTime 7200 now) []
 

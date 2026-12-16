@@ -122,7 +122,8 @@ module Wire.API.Team.Feature
     SimplifiedUserConnectionRequestQRCodeConfig (..),
     StealthUsersConfig (..),
     MeetingsConfig (..),
-    MeetingsPremiumConfig (..),
+    MeetingsPremiumConfig,
+    MeetingsPremiumConfigB (..),
     BackgroundEffectsConfig (..),
     TotpConfig,
     Features,
@@ -2412,33 +2413,63 @@ instance ToObjectSchema MeetingsConfig where
   objectSchema = pure MeetingsConfig
 
 --------------------------------------------------------------------------------
--- MeetingPremium Feature
---
--- /Deprecated (WPB-26771)./ This feature flag no longer affects meeting
--- behaviour: team meetings are always non-trial. It is kept solely for API
--- compatibility (the public\/internal endpoints still exist) and defaults to
--- /enabled and locked/. Scheduled for removal in a future release.
+-- MeetingsPremium Feature
 
-{-# DEPRECATED MeetingsPremiumConfig "Deprecated (WPB-26771): no longer affects meeting trial status; kept for API compatibility." #-}
+-- | Feature flag controlling premium meeting capabilities (invitation links,
+-- email sending, and calendar integration) for a team, bounded by the
+-- deployment license.
+data MeetingsPremiumConfigB t f = MeetingsPremiumConfig
+  { invitationLinks :: Wear t f Bool,
+    emailsSending :: Wear t f Bool,
+    calendarsIntegration :: Wear t f Bool
+  }
+  deriving (Generic, BareB)
 
-data MeetingsPremiumConfig = MeetingsPremiumConfig
-  deriving (Eq, Show, Generic, GSOP.Generic)
-  deriving (Arbitrary) via (GenericUniform MeetingsPremiumConfig)
-  deriving (RenderableSymbol) via (RenderableTypeName MeetingsPremiumConfig)
-  deriving (ParseDbFeature, Default) via TrivialFeature MeetingsPremiumConfig
+deriving instance FunctorB (MeetingsPremiumConfigB Covered)
 
-instance ToSchema MeetingsPremiumConfig where
-  schema = object objectSchema
+deriving instance ApplicativeB (MeetingsPremiumConfigB Covered)
+
+deriving instance TraversableB (MeetingsPremiumConfigB Covered)
+
+type MeetingsPremiumConfig = MeetingsPremiumConfigB Bare Identity
+
+deriving instance Eq MeetingsPremiumConfig
+
+deriving instance Show MeetingsPremiumConfig
+
+deriving via (RenderableTypeName MeetingsPremiumConfig) instance (RenderableSymbol MeetingsPremiumConfig)
+
+deriving via (GenericUniform MeetingsPremiumConfig) instance (Arbitrary MeetingsPremiumConfig)
+
+deriving via (BarbieFeature MeetingsPremiumConfigB) instance (ParseDbFeature MeetingsPremiumConfig)
+
+deriving via (BarbieFeature MeetingsPremiumConfigB) instance (ToSchema MeetingsPremiumConfig)
+
+instance Default MeetingsPremiumConfig where
+  def =
+    MeetingsPremiumConfig
+      { invitationLinks = False,
+        emailsSending = False,
+        calendarsIntegration = False
+      }
+
+instance (Typeable f, FieldF f) => ToSchema (MeetingsPremiumConfigB Covered f) where
+  schema =
+    object $
+      MeetingsPremiumConfig
+        <$> invitationLinks .= fieldF "invitation_links" schema
+        <*> emailsSending .= fieldF "emails_sending" schema
+        <*> calendarsIntegration .= fieldF "calendars_integration" schema
 
 instance Default (LockableFeature MeetingsPremiumConfig) where
-  def = defLockedFeature {status = FeatureStatusEnabled}
+  def = defLockedFeature
+
+instance ToObjectSchema MeetingsPremiumConfig where
+  objectSchema = fromMaybe def <$> optField "config" schema
 
 instance IsFeatureConfig MeetingsPremiumConfig where
   type FeatureSymbol MeetingsPremiumConfig = "meetingsPremium"
   featureSingleton = FeatureSingletonMeetingsPremiumConfig
-
-instance ToObjectSchema MeetingsPremiumConfig where
-  objectSchema = pure MeetingsPremiumConfig
 
 --------------------------------------------------------------------------------
 -- TotpConfig

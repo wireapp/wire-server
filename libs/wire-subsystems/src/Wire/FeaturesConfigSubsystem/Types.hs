@@ -22,26 +22,83 @@
 
 module Wire.FeaturesConfigSubsystem.Types where
 
+import Data.ByteString.Conversion (toByteString')
 import Data.Default
 import Data.Id (TeamId, UserId)
 import Data.SOP.Sing (SListI)
 import Imports
 import Polysemy
 import Polysemy.Input
+import Polysemy.TinyLog (TinyLog)
+import Polysemy.TinyLog qualified as TinyLog
+import System.Logger.Message qualified as Log
 import Wire.API.Team.Feature
 import Wire.API.Team.FeatureFlags
 import Wire.BrigAPIAccess (BrigAPIAccess, getAccountConferenceCallingConfigClient)
 import Wire.FeaturesConfigSubsystem.Utils (resolveServerFeature)
 import Wire.LegalHold
 import Wire.LegalHoldStore
+import Wire.Licensing.Effect (Licensing, getLicense)
+import Wire.Licensing.License qualified as Licensing
 
 type GetFeatureConfigEffects r =
   ( Member (Input FeatureFlags) r,
     Member (Input ExposeInvitationURLsAllowlist) r,
     Member LegalHoldStore r,
     Member (Input (FeatureDefaults LegalholdConfig)) r,
-    Member BrigAPIAccess r
+    Member BrigAPIAccess r,
+    Member Licensing r,
+    Member TinyLog r
   )
+
+anyMeetingsLicensed :: Licensing.License -> Bool
+anyMeetingsLicensed lic =
+  lic.meetings.invitationLinks
+    || lic.meetings.emailsSending
+    || lic.meetings.calendarsIntegration
+
+clampMeetingsPremiumConfig :: Licensing.License -> MeetingsPremiumConfig -> MeetingsPremiumConfig
+clampMeetingsPremiumConfig lic cfg =
+  MeetingsPremiumConfig
+    { invitationLinks = invitationLinks cfg && lic.meetings.invitationLinks,
+      emailsSending = emailsSending cfg && lic.meetings.emailsSending,
+      calendarsIntegration = calendarsIntegration cfg && lic.meetings.calendarsIntegration
+    }
+
+clampMeetingsPremiumToLicense ::
+  Licensing.License ->
+  LockableFeature MeetingsPremiumConfig ->
+  LockableFeature MeetingsPremiumConfig
+clampMeetingsPremiumToLicense lic feat =
+  LockableFeature
+    { status = if anyMeetingsLicensed lic then feat.status else FeatureStatusDisabled,
+      lockStatus = feat.lockStatus,
+      config = clampMeetingsPremiumConfig lic feat.config
+    }
+
+-- | Whether a feature exceeds the license, i.e. differs from its clamped form.
+meetingsPremiumExceedsLicense ::
+  Licensing.License ->
+  LockableFeature MeetingsPremiumConfig ->
+  Bool
+meetingsPremiumExceedsLicense lic feat =
+  clampMeetingsPremiumToLicense lic feat /= feat
+
+-- | The feature a patch yields given the pre-existing base state, with the
+-- base clamped to the license first so locking or disabling a feature after
+-- a license downgrade is not falsely rejected by stale pre-downgrade DB rows.
+applyMeetingsPremiumPatchForValidation ::
+  Licensing.License ->
+  LockableFeature MeetingsPremiumConfig ->
+  LockableFeaturePatch MeetingsPremiumConfig ->
+  LockableFeature MeetingsPremiumConfig
+applyMeetingsPremiumPatchForValidation lic baseFeature patch =
+  let clampedBase = clampMeetingsPremiumToLicense lic baseFeature
+   in LockableFeature
+        { status = fromMaybe clampedBase.status patch.status,
+          lockStatus = fromMaybe clampedBase.lockStatus patch.lockStatus,
+          config = fromMaybe clampedBase.config patch.config
+        }
 
 newtype ExposeInvitationURLsAllowlist
   = ExposeInvitationURLsAllowlist [TeamId]
@@ -63,6 +120,13 @@ class
     UserId ->
     Sem r (LockableFeature cfg)
   getFeatureForUser _uid = resolveServerFeature
+  getFeatureForServer ::
+    (GetFeatureConfigEffects r) =>
+    Sem r (LockableFeature cfg)
+  default getFeatureForServer ::
+    (GetFeatureConfigEffects r) =>
+    Sem r (LockableFeature cfg)
+  getFeatureForServer = resolveServerFeature
   computeFeature ::
     (GetFeatureConfigEffects r) =>
     TeamId ->
@@ -166,7 +230,20 @@ instance GetFeatureConfig StealthUsersConfig
 
 instance GetFeatureConfig MeetingsConfig
 
-instance GetFeatureConfig MeetingsPremiumConfig
+instance GetFeatureConfig MeetingsPremiumConfig where
+  getFeatureForUser _uid = pure defLockedFeature
+  getFeatureForServer = do
+    defFeature <- resolveServerFeature @MeetingsPremiumConfig
+    lic <- getLicense
+    pure $ clampMeetingsPremiumToLicense lic defFeature
+  computeFeature tid defFeature dbFeature = do
+    lic <- getLicense
+    let feat = resolveDbFeature defFeature dbFeature
+    when (meetingsPremiumExceedsLicense lic feat) $
+      TinyLog.warn $
+        Log.msg ("meetingsPremium team config exceeds the license, serving the license-clamped value" :: ByteString)
+          . Log.field "team" (toByteString' tid)
+    pure $ clampMeetingsPremiumToLicense lic feat
 
 instance GetFeatureConfig BackgroundEffectsConfig
 

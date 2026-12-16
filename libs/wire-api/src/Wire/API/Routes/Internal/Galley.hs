@@ -119,7 +119,7 @@ type IFeatureAPI =
     :<|> IFeatureStatusLockStatusPut SimplifiedUserConnectionRequestQRCodeConfig
     :<|> IFeatureStatusLockStatusPut StealthUsersConfig
     :<|> IFeatureStatusLockStatusPut MeetingsConfig
-    :<|> Until 'V17 ::> IFeatureStatusLockStatusPut MeetingsPremiumConfig
+    :<|> IFeatureStatusLockStatusPut MeetingsPremiumConfig
     :<|> Until 'V17 ::> IFeatureStatusLockStatusPut BackgroundEffectsConfig
     :<|> IFeatureStatusLockStatusPut TotpConfig
     -- all feature configs

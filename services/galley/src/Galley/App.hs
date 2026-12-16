@@ -121,7 +121,7 @@ import Wire.ExternalAccess (ExternalAccess)
 import Wire.ExternalAccess.External
 import Wire.FeaturesConfigSubsystem
 import Wire.FeaturesConfigSubsystem.Interpreter
-import Wire.FeaturesConfigSubsystem.Types (ExposeInvitationURLsAllowlist (..))
+import Wire.FeaturesConfigSubsystem.Types (ExposeInvitationURLsAllowlist (..), meetingsPremiumExceedsLicense)
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.FederationAPIAccess.Interpreter
 import Wire.FederationSubsystem
@@ -136,7 +136,7 @@ import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.LegalHoldStore.Cassandra (interpretLegalHoldStoreToCassandra)
 import Wire.LegalHoldStore.Env (LegalHoldEnv (..))
 import Wire.LegalHoldStore.Postgres (interpretLegalHoldStoreWithPostgresTeamMembers)
-import Wire.Licensing.Effect (Licensing)
+import Wire.Licensing.Effect (Licensing, getLicense)
 import Wire.Licensing.Interpreter (runLicense)
 import Wire.Licensing.License qualified as Licensing
 import Wire.ListItems (ListItems)
@@ -211,13 +211,13 @@ type GalleyEffects =
   '[ MeetingsSubsystem,
      ConversationSubsystem,
      MeetingNotifier,
-     Licensing,
      JobSubsystem,
      Input RequestId,
      FederationSubsystem,
      TeamCollaboratorsSubsystem,
      Input AllTeamFeatures,
      FeaturesConfigSubsystem,
+     Licensing,
      TeamSubsystem,
      SparAPIAccess,
      NotificationSubsystem,
@@ -363,6 +363,7 @@ createEnv o l = do
   mgr <- initHttpManager o
   h2mgr <- initHttp2Manager
   codeURIcfg <- validateOptions o
+  warnMeetingsPremiumExceedsLicense o l
   postgres <- initPostgresPool o._postgresqlPool o._postgresql o._postgresqlPassword
   let disableTlsV1 = True
   Env (RequestId defRequestId) o l mgr h2mgr (o ^. O.federator) (o ^. O.brig) cass postgres
@@ -373,6 +374,26 @@ createEnv o l = do
     <*> traverse (mkRabbitMqChannelMVar l (Just "galley")) (o ^. rabbitmq)
     <*> pure codeURIcfg
     <*> newRateLimitEnv (o ^. settings . passwordHashingRateLimit)
+
+-- | The license is re-checked per request (it can expire), so a server
+-- config wider than the license is clamped at read time, not rejected here;
+-- this only tells the operator that part of their config has no effect.
+warnMeetingsPremiumExceedsLicense :: Opts -> Logger -> IO ()
+warnMeetingsPremiumExceedsLicense o l = do
+  lic <-
+    runM
+      . runLicense
+        (Licensing.Domain (domainText (o ^. settings . federationDomain)))
+        (o ^. settings . license)
+      $ getLicense
+  let serverFeature = o ^. settings . featureFlags . to (featureDefaults @MeetingsPremiumConfig)
+  when (meetingsPremiumExceedsLicense lic serverFeature) $
+    Log.warn l $
+      Log.msg
+        ( "settings.featureFlags.meetingsPremium exceeds the deployment license; \
+          \the license-clamped value is served instead" ::
+            ByteString
+        )
 
 initCassandra :: Opts -> Logger -> IO ClientState
 initCassandra o l =
@@ -630,15 +651,15 @@ evalGalley e =
         . runNotificationSubsystemGundeck (notificationSubsystemConfig e)
         . interpretSparAPIAccessToRpc (e ^. options . spar)
         . interpretTeamSubsystem teamSubsystemConfig
+        . licenseInterpreter
         . runFeaturesConfigSubsystem
         . runInputSem getAllTeamFeaturesForServer
         . interpretTeamCollaboratorsSubsystem
         . runFederationSubsystem conversationSubsystemConfig.federationProtocols
         . runInputConst (e ^. reqId)
         . interpretJobSubsystem defaultJobSubsystemConfig
-        . licenseInterpreter
-        -- Licensing sits outside the meeting notifier: member-add sends
-        -- invitation emails, which are license-gated (WPB-30563).
+        -- Licensing sits below FeaturesConfigSubsystem, which reads it (meetingsPremium
+        -- clamping); the meeting notifier no longer needs it directly.
         . interpretMeetingNotifier (Meeting.emailsEnabled meetingCfg)
         . interpretConversationSubsystem
         . Meeting.interpretMeetingsSubsystem meetingCfg
