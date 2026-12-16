@@ -591,13 +591,14 @@ testPQCiphersuitesNeedV20 = do
         resp.json %. "label" `shouldMatch` "mls-protocol-error"
   [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
   [alice1, bob1] <- traverse (createMLSClient def {ciphersuites = [suite]}) [alice, bob]
-  (kp, _) <- generateKeyPackage bob1 suite
+  (kp, kpRef) <- generateKeyPackage bob1 suite
 
   withAPIVersion 19 $ do
     bindResponse (uploadKeyPackages bob1 [kp]) assertUnknownSuite
     bindResponse (countKeyPackages suite bob1) assertUnknownSuite
     bindResponse (claimKeyPackages suite alice1 bob) assertUnknownSuite
-    bindResponse (deleteKeyPackages suite bob1 []) assertUnknownSuite
+    -- An empty list fails body validation before the suite check.
+    bindResponse (deleteKeyPackages suite bob1 [kpRef]) assertUnknownSuite
 
   bindResponse (uploadKeyPackages bob1 [kp]) $ \resp ->
     resp.status `shouldMatchInt` 201
