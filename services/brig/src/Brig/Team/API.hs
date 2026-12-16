@@ -74,6 +74,7 @@ import Wire.AuthenticationSubsystem
 import Wire.BlockListStore
 import Wire.ClientStore (ClientStore)
 import Wire.ConnectionStore (ConnectionStore)
+import Wire.DeleteQueue (DeleteQueue)
 import Wire.EmailSubsystem.Interpreter (renderInvitationUrl)
 import Wire.Error
 import Wire.Events (Events)
@@ -124,6 +125,7 @@ servantAPI ::
     Member UserStore r,
     Member UserKeyStore r,
     Member (ConnectionStore InternalPaging) r,
+    Member DeleteQueue r,
     Member (UserPendingActivationStore p) r
   ) =>
   ServerT TeamsAPI (Handler r)
@@ -260,6 +262,7 @@ deleteInvitation ::
     Member UserStore r,
     Member UserKeyStore r,
     Member (UserPendingActivationStore p) r,
+    Member DeleteQueue r,
     Member (Input (Local ())) r
   ) =>
   UserId ->
