@@ -503,7 +503,7 @@ newRegularConversation lusr newConv = do
                   cnvmMessageTimer = newConv.newConvMessageTimer,
                   cnvmReceiptMode = case Public.newConvProtocol newConv of
                     BaseProtocolProteusTag -> newConv.newConvReceiptMode
-                    BaseProtocolMLSTag -> Just def,
+                    BaseProtocolMLSTag -> newConv.newConvReceiptMode <|> Just def,
                   cnvmTeam = fmap cnvTeamId newConv.newConvTeam,
                   cnvmGroupConvType = Just newConv.newConvGroupConvType,
                   cnvmChannelAddPermission = if newConv.newConvGroupConvType == Channel then newConv.newConvChannelAddPermission <|> Just def else Nothing,
