@@ -39,6 +39,7 @@ import Control.Monad.Trans.Except
 import Data.ByteString.Conversion (toByteString)
 import Data.Id
 import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Misc (Duration (..), unsafeParseDuration)
 import Data.Qualified
 import Data.Range
 import Data.Text.Encoding (encodeUtf8)
@@ -192,10 +193,12 @@ createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> 
   claimExpiresAt <- do
     ttl <- asks (.settings.teamInvitationTimeout)
     now <- liftIO =<< asks (.currentTime)
-    -- A paused SCIM request may hold the claim without having written the
-    -- invitation yet. Give it 72 extra hours to resume before cleanup can
-    -- free the email for another request.
-    pure $ addUTCTime (72 * 60 * 60) (addUTCTime (realToFrac ttl) now)
+    -- A paused SCIM request may hold the claim without having written
+    -- the invitation yet. Give it a few extra hours before cleanup
+    -- can free the email for another request.
+    let grace = realToFrac (unsafeParseDuration "72h").duration
+        absolute = addUTCTime grace (addUTCTime (realToFrac ttl) now)
+    pure absolute
   reserved <- lift . liftSem $ Store.reserveScimInvitation tid email invId claimExpiresAt
   unless reserved $ throwStd scimInvitationEmailTaken
   -- 'createUserInviteViaScim' only throws before an account exists (validation, lost handle
