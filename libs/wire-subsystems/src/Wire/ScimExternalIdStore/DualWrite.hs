@@ -21,6 +21,7 @@ module Wire.ScimExternalIdStore.DualWrite
 where
 
 import Cassandra (Client)
+import Data.Id (TeamId)
 import Imports
 import Polysemy
 import Polysemy.Async (Async)
@@ -29,7 +30,7 @@ import Polysemy.Error (Error)
 import Polysemy.Resource (Resource)
 import Polysemy.Time.Data.TimeUnit (MilliSeconds (..))
 import Polysemy.TinyLog (TinyLog)
-import Wire.API.User.Scim (validScimIdExternal)
+import Wire.API.User.Scim (ValidScimId, validScimIdExternal)
 import Wire.MigrationLock
 import Wire.Postgres (PGConstraints)
 import Wire.ScimExternalIdStore
@@ -72,10 +73,49 @@ interpretScimExternalIdStoreToCassandraAndPostgres = interpret $ \case
       -- removes.
       Postgres.interpretScimExternalIdStoreToPostgres (delete tid eid)
       Cassandra.scimExternalIdStoreToCassandra (delete tid eid)
-  InsertStatus tid veid uid status ->
-    let eid = validScimIdExternal veid
-     in withMigrationLocks LockShared (MilliSeconds 500) [ScimExternalIdLockKey (tid, eid)] $ do
-          Cassandra.scimExternalIdStoreToCassandra (insertStatus tid veid uid status)
-          Postgres.interpretScimExternalIdStoreToPostgres (insertStatus tid veid uid status)
+  ReserveCreation tid veid previous uid ->
+    withExternalIdLock tid veid $ do
+      reserved <- Cassandra.scimExternalIdStoreToCassandra (reserveCreation tid veid previous uid)
+      when reserved $ mirrorToPostgres tid veid
+      pure reserved
+  CancelCreation tid veid uid ->
+    withExternalIdLock tid veid $ do
+      Cassandra.scimExternalIdStoreToCassandra (cancelCreation tid veid uid)
+      mirrorToPostgres tid veid
+  CompleteCreation tid veid uid ->
+    withExternalIdLock tid veid $ do
+      completed <- Cassandra.scimExternalIdStoreToCassandra (completeCreation tid veid uid)
+      when completed $ mirrorToPostgres tid veid
+      pure completed
   LookupStatus tid veid ->
     Cassandra.scimExternalIdStoreToCassandra (Wire.ScimExternalIdStore.lookupStatus tid veid)
+
+withExternalIdLock ::
+  ( PGConstraints r,
+    Member TinyLog r,
+    Member (Error MigrationLockError) r,
+    Member Async r,
+    Member Race r,
+    Member Resource r
+  ) =>
+  TeamId ->
+  ValidScimId ->
+  Sem r a ->
+  Sem r a
+withExternalIdLock tid veid =
+  withMigrationLocks LockShared (MilliSeconds 500) [ScimExternalIdLockKey (tid, validScimIdExternal veid)]
+
+-- | The reservation operations are conditional writes in Cassandra, the
+-- source of truth. Postgres mirrors the resulting row rather than
+-- re-evaluating the condition against its own (possibly not yet backfilled)
+-- copy.
+mirrorToPostgres ::
+  (Member (Embed Client) r, PGConstraints r) =>
+  TeamId ->
+  ValidScimId ->
+  Sem r ()
+mirrorToPostgres tid veid = do
+  row <- Cassandra.scimExternalIdStoreToCassandra (lookupStatus tid veid)
+  case row of
+    Nothing -> Postgres.interpretScimExternalIdStoreToPostgres (delete tid (validScimIdExternal veid))
+    Just (uid, status) -> Postgres.upsertScimExternalId tid (validScimIdExternal veid) uid (Just status)
