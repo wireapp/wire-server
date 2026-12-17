@@ -25,7 +25,7 @@ import Options.Applicative
 import Test.Tasty.Options
 
 newtype IntegrationConfigFile = IntegrationConfigFile String
-  deriving (Eq, Ord)
+  deriving (Eq, Ord, Typeable)
 
 instance IsOption IntegrationConfigFile where
   defaultValue = IntegrationConfigFile "/etc/wire/integration/integration.yaml"

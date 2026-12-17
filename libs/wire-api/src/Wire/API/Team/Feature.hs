@@ -472,7 +472,7 @@ data Feature (cfg :: Type) = Feature
   { status :: FeatureStatus,
     config :: cfg
   }
-  deriving stock (Eq, Show, Generic, Functor)
+  deriving stock (Eq, Show, Generic, Typeable, Functor)
   deriving (ToJSON, FromJSON, S.ToSchema) via (Schema (Feature cfg))
 
 instance (Arbitrary cfg) => Arbitrary (Feature cfg) where

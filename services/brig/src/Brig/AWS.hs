@@ -157,6 +157,8 @@ data Error where
 
 deriving instance Show Error
 
+deriving instance Typeable Error
+
 instance Exception Error
 
 --------------------------------------------------------------------------------

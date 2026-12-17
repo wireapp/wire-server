@@ -107,7 +107,7 @@ data FederatorClientHTTP2Error
   | FederatorClientHTTP2Exception HTTP2.HTTP2Error
   | FederatorClientTLSException SomeSSLException
   | FederatorClientConnectionError IOException
-  deriving (Show)
+  deriving (Show, Typeable)
 
 instance Exception FederatorClientHTTP2Error
 
@@ -134,7 +134,7 @@ data FederatorClientError
     -- found among the alternative. This error could in principle be checked
     -- statically, but it is not trivial to do so.
     FederatorClientVersionMismatch
-  deriving (Show)
+  deriving (Show, Typeable)
 
 instance Exception FederatorClientError
 
@@ -167,13 +167,13 @@ data FederationError
     -- like "can't delete remote domains from config file", which is only
     -- needed until we start disregarding the config file.
     FederationUnexpectedError Text
-  deriving (Show)
+  deriving (Show, Typeable)
 
 data VersionNegotiationError
   = InvalidVersionInfo
   | RemoteTooOld
   | RemoteTooNew
-  deriving (Show)
+  deriving (Show, Typeable)
 
 versionNegotiationErrorMessage :: VersionNegotiationError -> LText
 versionNegotiationErrorMessage InvalidVersionInfo =

@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- This file is part of the Wire Server implementation.
@@ -60,6 +61,7 @@ data RPCException = RPCException
     rpceRequest :: !Request,
     rpceCause :: !SomeException
   }
+  deriving (Typeable)
 
 instance Exception RPCException
 

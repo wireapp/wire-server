@@ -42,6 +42,7 @@ import Data.Metrics.Servant
 import Data.Proxy
 import Data.Text (pack, strip)
 import Data.Text.Encoding (encodeUtf8)
+import Data.Typeable
 import Imports hiding (head, threadDelay)
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp hiding (run)
@@ -151,7 +152,7 @@ uncaughtExceptionHandler :: SignalledToExit -> IO ()
 uncaughtExceptionHandler _ = pure ()
 
 data SignalledToExit = SignalledToExit
-  deriving (Show)
+  deriving (Typeable, Show)
 
 instance Exception SignalledToExit
 

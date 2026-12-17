@@ -318,21 +318,6 @@ let
       sha256 = "sha256-DCoVG0Y2aaMjinOP2GWmew0WmjN96j3/UUzEWxN7Ajs=";
     };
 
-    # singletons for GHC 9.12 (template-haskell 2.23). nixpkgs only has the
-    # 9.10 (3.4) and the 9.14 (3.5.1) series.
-    th-desugar = {
-      version = "1.18";
-      sha256 = "sha256-hMqc7D0kYOmFt+a2hz4XL3ktd9N29O7pd+L3UCodEGA=";
-    };
-    singletons-th = {
-      version = "3.5";
-      sha256 = "sha256-aXix9kawHnzUZSgLODIQzF2cuBgUCHExNrLwRNOJaV0=";
-    };
-    singletons-base = {
-      version = "3.5";
-      sha256 = "sha256-zI3Oh59IadRn8qVSOqz+U4svHGvRM+NwdomBrJhWGkA=";
-    };
-
     # io-classes (for hasql2)
     io-classes = {
       version = "1.11.0.0";

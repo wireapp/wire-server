@@ -51,7 +51,7 @@ data MLSPrivateKeyException = MLSPrivateKeyException
   { mpkePath :: FilePath,
     mpkeMsg :: String
   }
-  deriving (Eq, Show)
+  deriving (Eq, Show, Typeable)
 
 instance Exception MLSPrivateKeyException where
   displayException e = mpkePath e <> ": " <> mpkeMsg e

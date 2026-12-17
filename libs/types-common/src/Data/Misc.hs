@@ -465,7 +465,7 @@ data Rsa
 newtype Fingerprint a = Fingerprint
   { fingerprintBytes :: ByteString
   }
-  deriving stock (Eq, Show, Generic)
+  deriving stock (Eq, Show, Generic, Typeable)
   deriving newtype (FromByteString, ToByteString, NFData)
 
 deriving via

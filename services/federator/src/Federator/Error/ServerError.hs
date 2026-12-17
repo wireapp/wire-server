@@ -29,7 +29,7 @@ data ServerError
   = InvalidRoute
   | UnknownComponent Text
   | NoOriginDomain
-  deriving (Eq, Show)
+  deriving (Eq, Show, Typeable)
 
 instance Exception ServerError
 
