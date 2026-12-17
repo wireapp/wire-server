@@ -315,6 +315,23 @@
         "type": "github"
       }
     },
+    "pcre-light": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796549011,
+        "narHash": "sha256-ZAhaB1GNyBj2Y+f5iYpjPLXT0D3z9lqs39UfKIzglno=",
+        "ref": "refs/heads/main",
+        "rev": "2bbf787a2e38f6acbdeb80c58051777049702a4d",
+        "revCount": 73,
+        "type": "git",
+        "url": "https://codeberg.org/daniel-casanueva/pcre-light.git"
+      },
+      "original": {
+        "rev": "2bbf787a2e38f6acbdeb80c58051777049702a4d",
+        "type": "git",
+        "url": "https://codeberg.org/daniel-casanueva/pcre-light.git"
+      }
+    },
     "postgresql-connection-string": {
       "flake": false,
       "locked": {
@@ -363,6 +380,7 @@
         "hspec-wai": "hspec-wai",
         "http-client": "http-client",
         "nixpkgs": "nixpkgs",
+        "pcre-light": "pcre-light",
         "postgresql-connection-string": "postgresql-connection-string",
         "postie": "postie",
         "sbomnix": "sbomnix",

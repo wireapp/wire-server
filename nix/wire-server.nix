@@ -466,9 +466,16 @@ let
   };
 
   # headroom needs pcre-light, which nixpkgs marks broken since it dropped
-  # pcre (v1). Build it against pcre from nixos-24.11.
+  # pcre (v1). Upstream has since migrated to the pcre2 backend on their
+  # Codeberg repo (not yet released to Hackage); build that against nixpkgs'
+  # pcre2. pcre-heavy (headroom's other regex dependency) calls pcre-light's
+  # low-level exec FFI directly, so it needs patching too: pcre2 replaced the
+  # ovector argument it used with a match-data block.
   headroom = (pkgs.haskellPackages.extend (hself: hsuper: {
-    pcre-light = hlib.markUnbroken (hsuper.pcre-light.override { pcre = pkgs_24_11.pcre; });
+    pcre-light = hlib.addPkgconfigDepend
+      (hlib.enableCabalFlag (hself.callCabal2nix "pcre-light" inputs.pcre-light { }) "use-pkg-config")
+      pkgs.pcre2;
+    pcre-heavy = hlib.appendPatch hsuper.pcre-heavy ./patches/pcre-heavy-pcre2.patch;
   })).headroom;
 
   # Tools common between CI and developers

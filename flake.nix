@@ -109,6 +109,13 @@
       url = "github:velveteer/arbiter?rev=70350ec8631a34b9bd0ae1a7d51e92c831184619";
       flake = false;
     };
+
+    pcre-light = {
+      # nixpkgs' pcre-light is stuck on PCRE1, which nixpkgs dropped. Upstream
+      # moved to Codeberg and migrated to the PCRE2 backend there.
+      url = "git+https://codeberg.org/daniel-casanueva/pcre-light.git?rev=2bbf787a2e38f6acbdeb80c58051777049702a4d";
+      flake = false;
+    };
   };
 
   outputs = inputs@{ nixpkgs, flake-utils, tom-bombadil, sbomnix, ... }:

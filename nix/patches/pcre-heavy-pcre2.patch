@@ -1,0 +1,65 @@
+Port rawMatch to pcre-light's PCRE2 match-data API.
+
+pcre-light moved from binding libpcre (PCRE1) to libpcre2-8, replacing
+pcre2_exec's plain ovector argument with a pcre2_match_data block that must
+be allocated per compiled pattern and whose ovector is read back separately
+(see Text.Regex.PCRE.Light.Base and the pcre2_match/pcre2_get_ovector_pointer
+C API). pcre-heavy's rawMatch called the old ovector-based signature
+directly; this updates it to create/free a match data block per call and
+read the ovector from it, mirroring how pcre-light's own `match` function
+in Text.Regex.PCRE.Light uses the new API (including the empty-subject
+nullPtr workaround).
+
+--- a/library/Text/Regex/PCRE/Heavy.hs
++++ b/library/Text/Regex/PCRE/Heavy.hs
+@@ -54,6 +54,7 @@
+ import qualified Data.ByteString.Internal as BS
+ import           System.IO.Unsafe (unsafePerformIO)
+ import           Foreign (withForeignPtr, allocaBytes, nullPtr, plusPtr, peekElemOff)
++import           Control.Exception (bracket)
+ 
+ -- $setup
+ -- >>> :set -XQuasiQuotes -XFlexibleContexts -XOverloadedStrings
+@@ -88,25 +89,31 @@
+ -- >>> rawMatch [re|(\w)(\w)|] "a a ab abc ba" 0 []
+ -- Just [(4,6),(4,5),(5,6)]
+ rawMatch ∷ Regex → SBS → Int → [PCREExecOption] → Maybe [(Int, Int)]
+-rawMatch r@(Regex pcreFp _) s offset opts = unsafePerformIO $ do
+-  withForeignPtr pcreFp $ \pcrePtr → do
+-    let nCapt = PCRE.captureCount r
+-        ovecSize = (nCapt + 1) * 3
+-        ovecBytes = ovecSize * size_of_cint
+-    allocaBytes ovecBytes $ \ovec → do
++rawMatch r@(Regex pcreFp _) s offset opts = unsafePerformIO $
++  withForeignPtr pcreFp $ \pcrePtr →
++    bracket (c_pcre_match_data_create_from_pattern pcrePtr nullPtr)
++            c_pcre_match_data_free $ \matchData → do
+       let (strFp, off, len) = BS.toForeignPtr s
+       withForeignPtr strFp $ \strPtr → do
+-        results ← c_pcre_exec pcrePtr nullPtr (strPtr `plusPtr` off) (fromIntegral len) (fromIntegral offset)
+-                               (combineExecOptions opts) ovec (fromIntegral ovecSize)
++        let exec csub clen = c_pcre_exec pcrePtr csub (fromIntegral clen) (fromIntegral offset)
++                                          (combineExecOptions opts) matchData nullPtr
++        -- An empty ByteString may be represented with a nullPtr. Passing a
++        -- nullPtr to pcre2_match will cause it to return an error, even if
++        -- the pattern could succesfully match an empty subject. As a
++        -- workaround, allocate a small buffer and pass that to pcre2_match.
++        results ← if strPtr == nullPtr
++                    then allocaBytes 1 $ \buf → exec buf 0
++                    else exec (strPtr `plusPtr` off) len
+         if results < 0 then return Nothing
+-        else
++        else do
++          ovec ← c_pcre_get_ovector_pointer matchData
+           let loop n o acc =
+-                if n == results then return $ Just $ reverse acc
++                if n == fromIntegral results then return $ Just $ reverse acc
+                 else do
+                   i ← peekElemOff ovec $! o
+                   j ← peekElemOff ovec (o + 1)
+                   loop (n + 1) (o + 2) ((fromIntegral i, fromIntegral j) : acc)
+-          in loop 0 0 []
++          loop 0 0 []
+ 
+ nextMatch ∷ Regex → [PCREExecOption] → SBS → Int → Maybe (NE.NonEmpty (Int, Int), Int)
+ nextMatch r opts str offset =
