@@ -52,7 +52,7 @@ self: super: {
   # https://github.com/haskell/haskell-language-server/issues/4674
   haskell = super.haskell // {
     packages = super.haskell.packages // {
-      ghc910 = super.haskell.packages.ghc910.override {
+      ghc912 = super.haskell.packages.ghc912.override {
         overrides = hfinal: hprev:
           let
             hlsPackages = hfinal.extend (hself: hsuper:
@@ -68,7 +68,8 @@ self: super: {
                 hiedb = hackage "hiedb" "0.8.0.0" "sha256-Sa0tE8Sx373hCr6lcW3XZxtW61xAOSd52pPrKn8fUB4=";
                 lsp = hackage "lsp" "2.8.0.0" "sha256-2R+B6KIl2ly9fQwotMhDVRl3c9acf6EKEMlpbSZXnfg=";
                 unordered-containers = hackage "unordered-containers" "0.2.21" "sha256-YGklj5D14AvkiaVkJH44E7YjSb8wivPrHZz3vgsmSFk=";
-                # HLS 2.15 needs Cabal(-syntax) 3.14 (GHC ships 3.12); all of its dependencies must agree.
+                # nixpkgs builds ormolu/fourmolu against the non-boot Cabal(-syntax) 3.14,
+                # so all of HLS's dependencies must use that one rather than GHC's own copy.
                 Cabal = hself.Cabal_3_14_2_0;
                 Cabal-syntax = hself.Cabal-syntax_3_14_2_0;
                 extensions = hackage "extensions" "0.1.1.0" "sha256-e/bhNgpB6i4tSmf4eXsP/YERAw3eP1IXusUntWLgeno=";
