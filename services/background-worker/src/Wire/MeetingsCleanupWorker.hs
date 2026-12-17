@@ -76,7 +76,7 @@ cleanupLoop env cutoffTime batchSize totalSoFar = do
     Left err -> do
       Log.err env.logger $
         Log.msg (Log.val "Failed to cleanup old meetings batch")
-          . Log.field "error" (show err)
+          . Log.field "error" err
           . Log.field "total_deleted_so_far" totalSoFar
       pure totalSoFar
     Right deletedCount -> do
