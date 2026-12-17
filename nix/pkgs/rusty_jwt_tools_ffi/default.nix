@@ -24,7 +24,7 @@ rustPlatform.buildRustPackage {
   cargoHash = "sha256-gvFEwb+Cxnk7GhWrKs4hEhfyAI/QiE8Zqd2ZXXLbvuE=";
 
   # Fix install_name on Darwin to use absolute paths
-  postInstall = lib.optionalString stdenv.isDarwin ''
+  postInstall = lib.optionalString stdenv.hostPlatform.isDarwin ''
     for lib in $out/lib/librusty_jwt_tools_ffi*.dylib; do
       if [ -f "$lib" ]; then
         libname=$(basename "$lib")
@@ -33,5 +33,5 @@ rustPlatform.buildRustPackage {
     done
   '';
 
-  nativeBuildInputs = lib.optionals stdenv.isDarwin [ stdenv.cc.bintools ];
+  nativeBuildInputs = lib.optionals stdenv.hostPlatform.isDarwin [ stdenv.cc.bintools ];
 }

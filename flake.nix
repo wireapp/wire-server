@@ -3,7 +3,7 @@
 
   inputs = {
     self.submodules = true;
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     tom-bombadil = {
       url = "github:wireapp/tom-bombadil";
@@ -157,7 +157,7 @@
             pkgs.kubernetes-helm
             pkgs.helmfile
             sbomnix.packages.${system}.default
-          ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+          ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # Linux-only container tools
             pkgs.skopeo
             pkgs.docker

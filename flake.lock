@@ -286,16 +286,16 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797294582,
-        "narHash": "sha256-wh8Pnx5zmTkWtD1m51O4MbTtpV55y61KSLTyb7VQNjc=",
+        "lastModified": 1797330049,
+        "narHash": "sha256-SLcNXthx/POOy9VnQ0bF5uYRz3e6WL+MZzaslFSGesA=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "30b364446a7aa3aeffd1995c318a599063e6d541",
+        "rev": "1a164748c5d5451df848db85587cb879247d700a",
         "type": "github"
       },
       "original": {
         "owner": "nixos",
-        "ref": "nixos-26.05",
+        "ref": "nixos-26.11",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -404,11 +404,11 @@
     "servant-openapi3": {
       "flake": false,
       "locked": {
-        "lastModified": 1716983629,
-        "narHash": "sha256-iKMWd+qm8hHhKepa13VWXDPCpTMXxoOwWyoCk4lLlIY=",
+        "lastModified": 1797499673,
+        "narHash": "sha256-aD0RZRGTIuaGiWbmGouXE6ijWYRSZ+uVuO+BAQHbfrY=",
         "owner": "wireapp",
         "repo": "servant-openapi3",
-        "rev": "0db0095040df2c469a48f5b8724595f82afbad0c",
+        "rev": "315c72af345a15a4db76cda3e867317b0597da6c",
         "type": "github"
       },
       "original": {
