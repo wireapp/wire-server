@@ -554,10 +554,13 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
               -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
               -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
               Right _ -> lift $ BrigAPIAccess.setHandle buid handle
-              Left BrigAPIAccess.ScimInviteHandleTaken -> do
+              Left conflict -> do
                 -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.
                 lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
-                throwError $ Scim.conflict {Scim.detail = Just "The given handle is already taken."}
+                throwError $ Scim.conflict {Scim.detail = Just (conflictDetail conflict)}
+          conflictDetail = \case
+            BrigAPIAccess.ScimInviteEmailTaken -> "The given e-mail address is in use."
+            BrigAPIAccess.ScimInviteHandleTaken -> "The given handle is already taken."
       these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
       lift $ do
         Logger.debug ("createValidScimUser: brig says " <> show buid)

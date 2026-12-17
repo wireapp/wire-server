@@ -31,6 +31,7 @@ import Brig.API.User (createUserInviteViaScim)
 import Brig.API.User qualified as API
 import Brig.API.Util (logEmail, logInvitationCode)
 import Brig.App as App
+import Brig.Options qualified as Opt
 import Brig.Effects.UserPendingActivationStore (UserPendingActivationStore)
 import Brig.Template
 import Control.Lens (view, (^.))
@@ -42,6 +43,7 @@ import Data.Qualified
 import Data.Range
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.Lazy qualified as LT
+import Data.Time.Clock (addUTCTime)
 import Imports hiding (head)
 import Network.Wai.Utilities hiding (Error, code, message)
 import Polysemy
@@ -152,6 +154,7 @@ createInvitationViaScim ::
   ( Member BlockListStore r,
     Member UserKeyStore r,
     Member UserStore r,
+    Member InvitationStore r,
     Member (UserPendingActivationStore p) r,
     Member TinyLog r,
     Member TeamInvitationSubsystem r,
@@ -183,13 +186,31 @@ createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> 
   -- Create the account (and claim the handle) before the invitation mail goes out, so a
   -- lost handle race has no side effects.  If the invitation fails afterwards, the inactive
   -- account is removed by the pending-activation cleanup.
-  user <- createUserInviteViaScim newUser
+  --
+  -- Reserve the email first, so a concurrent SCIM invitation with another externalId but the
+  -- same email gets 409 without side effects.
+  claimExpiresAt <- do
+    ttl <- asks (.settings.teamInvitationTimeout)
+    now <- liftIO =<< asks (.currentTime)
+    -- A paused SCIM request may hold the claim without having written the
+    -- invitation yet. Give it 72 extra hours to resume before cleanup can
+    -- free the email for another request.
+    pure $ addUTCTime (72 * 60 * 60) (addUTCTime (realToFrac ttl) now)
+  reserved <- lift . liftSem $ Store.reserveScimInvitation tid email invId claimExpiresAt
+  unless reserved $ throwStd scimInvitationEmailTaken
+  -- 'createUserInviteViaScim' only throws before an account exists (validation, lost handle
+  -- claim), so the email can be released.
+  user <-
+    createUserInviteViaScim newUser `catchE` \e -> do
+      lift . liftSem $ Store.cancelScimInvitation tid email invId
+      throwE e
   localNothing <- lift . liftSem $ qualifyLocal' Nothing
   void $
     logInvitationRequest context $
       lift $
         liftSem $
           internalCreateInvitation tid (Just invId) inviteeRole localNothing fromEmail invreq
+  lift . liftSem $ Store.completeScimInvitation tid email invId
   pure user
 
 logInvitationRequest :: (Member TinyLog r) => (Msg -> Msg) -> (Handler r) (Invitation, InvitationCode) -> Handler r (Invitation, InvitationCode)

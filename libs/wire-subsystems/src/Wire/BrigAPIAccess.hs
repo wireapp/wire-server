@@ -166,7 +166,7 @@ data BrigAPIAccess m a where
   CheckAdminGetTeamId :: UserId -> BrigAPIAccess m (Either Wai.Error TeamId)
   SendSAMLIdPChangedEmail :: IdpChangedNotification -> BrigAPIAccess m ()
 
-data ScimInvitationConflict = ScimInviteHandleTaken
+data ScimInvitationConflict = ScimInviteEmailTaken | ScimInviteHandleTaken
 
 makeSem ''BrigAPIAccess
 

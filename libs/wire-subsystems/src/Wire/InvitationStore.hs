@@ -40,7 +40,6 @@ module Wire.InvitationStore where
 import Data.Id (InvitationId, TeamId, UserId)
 import Data.Json.Util (UTCTimeMillis, toUTCTimeMillis)
 import Data.Range (Range)
-import Data.Time.Clock (UTCTime)
 import Database.CQL.Protocol (Record (..), TupleType, recordInstance)
 import Imports
 import Polysemy

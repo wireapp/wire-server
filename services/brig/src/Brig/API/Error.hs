@@ -191,6 +191,10 @@ emailExists = Wai.mkError status409 "email-exists" "The given e-mail address is 
 scimInvitationHandleTaken :: Wai.Error
 scimInvitationHandleTaken = Wai.mkError status409 "scim-invitation-handle-taken" "The given handle is already taken."
 
+-- | A concurrent SCIM invitation claimed the email first; no account or invitation was created.
+scimInvitationEmailTaken :: Wai.Error
+scimInvitationEmailTaken = Wai.mkError status409 "scim-invitation-email-taken" "A SCIM invitation for this address already exists or is being created."
+
 badRequest :: LText -> Wai.Error
 badRequest = Wai.mkError status400 "bad-request"
 

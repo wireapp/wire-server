@@ -853,6 +853,7 @@ createNoSAML extId email uid teamid uname locale role handle = do
   case (statusCode resp, Wai.label <$> responseJsonMaybe resp) of
     (200, _) -> Right . userId <$> decodeBodyOrThrow @User "brig" resp
     (201, _) -> Right . userId <$> decodeBodyOrThrow @User "brig" resp
+    (409, Just "scim-invitation-email-taken") -> pure (Left ScimInviteEmailTaken)
     (409, Just "scim-invitation-handle-taken") -> pure (Left ScimInviteHandleTaken)
     _ -> rethrow "brig" resp
 
