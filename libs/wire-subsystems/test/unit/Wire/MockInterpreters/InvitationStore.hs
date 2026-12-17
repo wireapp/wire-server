@@ -25,11 +25,13 @@ import Polysemy
 import Polysemy.State (State, get, gets, modify)
 import Wire.API.User (InvitationCode (..))
 import Wire.InvitationStore
+import Wire.UserKeyStore (emailKeyUniq, mkEmailKey)
 
 inMemoryInvitationStoreInterpreter ::
   forall r.
   ( Member (State (Map (TeamId, InvitationId) StoredInvitation)) r,
-    Member (State (Map (InvitationCode) StoredInvitation)) r
+    Member (State (Map (InvitationCode) StoredInvitation)) r,
+    Member (State (Map (TeamId, Text) (InvitationId, Bool))) r
   ) =>
   InterpreterFor InvitationStore r
 inMemoryInvitationStoreInterpreter = interpret \case
@@ -49,7 +51,21 @@ inMemoryInvitationStoreInterpreter = interpret \case
   LookupInvitationsByEmail em ->
     let c i = guard (i.email == em) $> i
      in mapMaybe c . elems <$> get @(Map (TeamId, InvitationId) _)
+  CleanupScimInvitationClaims _ -> error "CleanupScimInvitationClaims"
+  ReserveScimInvitation tid email iid _expiresAt -> do
+    let key = (tid, emailKeyUniq (mkEmailKey email))
+    previous <- gets (!? key)
+    available <- case previous of
+      Nothing -> pure True
+      Just (old, True) -> gets @(Map (TeamId, InvitationId) StoredInvitation) (M.notMember (tid, old))
+      Just (_, False) -> pure False
+    when available $ modify (M.insert key (iid, False))
+    pure available
+  CompleteScimInvitation tid email iid ->
+    modify $ M.adjust (\claim@(owner, _) -> if owner == iid then (iid, True) else claim) (tid, emailKeyUniq (mkEmailKey email))
+  CancelScimInvitation tid email iid ->
+    modify $ M.update (\claim -> if claim == (iid, False) then Nothing else Just claim) (tid, emailKeyUniq (mkEmailKey email))
   LookupInvitationsPaginated {} -> error "LookupInvitationsPaginated"
-  CountInvitations tid -> gets (fromIntegral . M.size . M.filterWithKey (\(tid', _) _v -> tid == tid'))
+  CountInvitations tid -> gets @(Map (TeamId, InvitationId) StoredInvitation) (fromIntegral . M.size . M.filterWithKey (\(tid', _) _v -> tid == tid'))
   DeleteInvitation _tid _invId -> error "DeleteInvitation"
   DeleteAllTeamInvitations _tid -> error "DeleteAllTeamInvitations"
