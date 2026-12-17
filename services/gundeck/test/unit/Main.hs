@@ -24,6 +24,7 @@ import Aws.Arn qualified
 import DelayQueue qualified
 import Gundeck.Notification.MetricsSpec qualified
 import Gundeck.OptionsSpec qualified
+import Gundeck.Presence.DbErrorSpec qualified
 import Gundeck.Push.MetricsSpec qualified
 import Gundeck.Push.WebsocketSpec qualified
 import Imports
@@ -43,6 +44,7 @@ main =
       [ DelayQueue.tests,
         Gundeck.Notification.MetricsSpec.tests,
         Gundeck.OptionsSpec.tests,
+        Gundeck.Presence.DbErrorSpec.tests,
         Gundeck.Push.MetricsSpec.tests,
         Gundeck.Push.WebsocketSpec.tests,
         Json.tests,

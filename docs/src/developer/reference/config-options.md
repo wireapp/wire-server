@@ -2351,6 +2351,53 @@ gundeck:
       insecureSkipVerifyTls: true
 ```
 
+
+## Configure the gundeck presence store
+
+Gundeck stores user presences either in Redis (default) or in PostgreSQL.  The
+backend is selected with the chart value `gundeck.presenceStore`
+(`"redis"` or `"postgresql"`); alternatively the environment variable
+`GUNDECK_PRESENCE_STORE` (same values) overrides the config file, which is how
+integration tests switch backends without touching YAML.
+
+Gundeck connects to PostgreSQL only when `postgresql` is configured (see
+[Configure PostgreSQL](#configure-postgresql) below).  Selecting `postgresql`
+as presence store requires `postgresql` and `postgresqlPool` to be set (the
+chart refuses to render otherwise, and gundeck fails to start without them);
+presences are then stored through that same connection, configured like this:
+
+```yaml
+gundeck:
+  config:
+    postgresql:
+      host: postgresql # DNS name without protocol
+      port: "5432"
+      user: wire-server
+      dbname: wire-server
+    postgresqlPool:
+      size: 100
+      acquisitionTimeout: 10s
+      idlenessTimeout: 10m
+  secrets:
+    pgPassword: <postgres-password> # mounted at /etc/wire/gundeck/secrets/pgPassword
+```
+
+Besides the password file (`postgresqlPassword`), the fields correspond to
+[libpq-connect parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
+Gundeck runs its PostgreSQL migrations at startup, so the `presence` table is
+created automatically.  When presences are stored in PostgreSQL, the
+`redis-ephemeral` chart (and its TLS certificates/reaper) are unnecessary.
+
+Like with Redis, all presences of a user expire 7 days after the user's most
+recent presence registration.  Expired presences are ignored on read and
+deleted by gundeck when their user registers a new presence.  Expired
+presences of users that never come back are deleted by the
+background-worker job `expire-presences` of the `expirations` queue (see
+below).  This job uses the background-worker's PostgreSQL settings, so
+gundeck must store presences in the same database.  During a rolling upgrade,
+background-worker replicas of a version without the `expire-presences` job do
+not run it; the replicas of the new version do.
+
 ## Configure RabbitMQ
 
 RabbitMQ authentication must be configured on brig, galley and background-worker. For example:
@@ -2592,6 +2639,10 @@ gundeck neither connects to PostgreSQL nor runs schema migrations. When it is
 set, `gundeck.config.postgresqlPool` is required as well. The chart ships no
 default for either. A `postgresMigration` block, if present, must be complete
 (including `notifications`).
+
+The exception is the PostgreSQL presence store: when `gundeck.presenceStore`
+is `postgresql`, `gundeck.config.postgresql` and `postgresqlPool` are required
+(see [Configure the gundeck presence store](#configure-the-gundeck-presence-store)).
 
 **Reconciling pre-existing client-store tables**
 
@@ -2935,4 +2986,4 @@ Notes
 - `jobs.workerThreads` controls the number of worker threads in each job queue. The default is `1`; increasing it allows jobs in that queue to run in parallel when their group keys permit it.
 - All job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
 - The job runner is poll-only and does not require an additional PostgreSQL listener connection.
-- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`), `expire-oauth-auth-code` (table `oauth_auth_code`) and `expire-mls-proposal-refs` (table `mls_proposal_refs`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. The first two replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
+- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`), `expire-oauth-auth-code` (table `oauth_auth_code`), `expire-mls-proposal-refs` (table `mls_proposal_refs`) and `expire-presences` (table `presence`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. The first two replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).

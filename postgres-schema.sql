@@ -2359,6 +2359,22 @@ CREATE TABLE public.prekeys (
 ALTER TABLE public.prekeys OWNER TO "wire-server";
 
 --
+-- Name: presence; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.presence (
+    user_id uuid NOT NULL,
+    conn_id text NOT NULL,
+    resource text NOT NULL,
+    client_id text,
+    created_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '7 days'::interval) NOT NULL
+);
+
+
+ALTER TABLE public.presence OWNER TO "wire-server";
+
+--
 -- Name: properties; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -3142,6 +3158,14 @@ ALTER TABLE ONLY public.prekeys
 
 
 --
+-- Name: presence presence_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.presence
+    ADD CONSTRAINT presence_pkey PRIMARY KEY (user_id, conn_id);
+
+
+--
 -- Name: properties properties_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -3921,6 +3945,13 @@ CREATE INDEX mls_proposal_refs_expires_at_idx ON public.mls_proposal_refs USING 
 --
 
 CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btree (expires_at);
+
+
+--
+-- Name: presence_expires_at_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX presence_expires_at_idx ON public.presence USING btree (expires_at);
 
 
 --
