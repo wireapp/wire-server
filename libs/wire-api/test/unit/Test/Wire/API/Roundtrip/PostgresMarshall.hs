@@ -58,10 +58,10 @@ import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2Hashed
 import Wire.API.Password.Scrypt (encodeScryptPassword)
 import Wire.API.PostgresMarshall
 import Wire.API.Properties qualified as Property
-import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
-import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Provider.Service (ServiceKey, ServiceToken)
 import Wire.API.Provider.Service.Tag (ServiceTag)
+import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
+import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
 import Wire.API.Team.Permission (Permissions)
 import Wire.API.Team.SearchVisibility (TeamSearchVisibility)
