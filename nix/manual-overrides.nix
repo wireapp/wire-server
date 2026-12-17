@@ -33,6 +33,7 @@ hself: hsuper: {
   hedgehog-quickcheck = hlib.doJailbreak hsuper.hedgehog-quickcheck;
   http-api-data = hlib.doJailbreak hsuper.http-api-data;
   integer-conversion = hlib.doJailbreak hsuper.integer-conversion;
+  integer-logarithms = hlib.doJailbreak hsuper.integer-logarithms;
   lrucaching = hlib.doJailbreak hsuper.lrucaching;
   lzma = hlib.doJailbreak hsuper.lzma;
   openapi3 = hlib.doJailbreak hsuper.openapi3;
@@ -81,7 +82,7 @@ hself: hsuper: {
   hasql-resource-pool = hlib.dontCheck hsuper.hasql-resource-pool;
   hasql-migration = hlib.markUnbroken (hlib.doJailbreak (hlib.dontCheck hsuper.hasql-migration));
   hasql-transaction = hlib.dontCheck hsuper.hasql-transaction;
-  postgresql-binary = hlib.dontCheck (hsuper.postgresql-binary_0_15_0_1);
+  postgresql-binary = hlib.dontCheck hsuper.postgresql-binary;
   monad-logger-aeson = hlib.markUnbroken (hlib.dontCheck hsuper.monad-logger-aeson);
   # Integration tests require a PostgreSQL server on localhost:5432.
   arbiter-hasql = hlib.dontCheck hsuper.arbiter-hasql;
@@ -100,9 +101,9 @@ hself: hsuper: {
   bytestring-arbitrary = hlib.markUnbroken (hlib.doJailbreak hsuper.bytestring-arbitrary);
   lens-datetime = hlib.markUnbroken (hlib.doJailbreak hsuper.lens-datetime);
   postie = hlib.doJailbreak hsuper.postie;
-  # added servant-openapi3 because the version bounds of some dependent packages
-  # of our pin exclude the versions in our current nixpkgs
-  servant-openapi3 = hlib.doJailbreak (hlib.dontCheck hsuper.servant-openapi3);
+  # Mark request bodies as required (https://github.com/biocad/servant-openapi3/pull/49).
+  # The test suite expects request bodies without the required flag.
+  servant-openapi3 = hlib.dontCheck hsuper.servant-openapi3;
   amazonka-s3-streaming = hlib.doJailbreak hsuper.amazonka-s3-streaming;
 
   # the libsodium haskell library is incompatible with the new version of the libsodium c library
@@ -125,14 +126,14 @@ hself: hsuper: {
   # (we can unfortunately not do anything here but update nixpkgs)
   # ------------------------------------
   # /proc doesn't exist on macOS, so skip tests there
-  system-linux-proc = (if stdenv.isDarwin then hlib.dontCheck else (x: x))
+  system-linux-proc = (if stdenv.hostPlatform.isDarwin then hlib.dontCheck else (x: x))
     (hlib.markUnbroken hsuper.system-linux-proc);
   # FSEvents doesn't work in nix sandbox on macOS; on Linux inotify works fine
-  fsnotify = (if stdenv.isDarwin then hlib.dontCheck else (x: x))
+  fsnotify = (if stdenv.hostPlatform.isDarwin then hlib.dontCheck else (x: x))
     (hlib.markUnbroken hsuper.fsnotify);
 
   # Federator monitor tests use fsnotify which doesn't work in nix sandbox on macOS
-  federator = (if stdenv.isDarwin then hlib.dontCheck else (x: x)) hsuper.federator;
+  federator = (if stdenv.hostPlatform.isDarwin then hlib.dontCheck else (x: x)) hsuper.federator;
 
   # -----------------
   # version overrides
@@ -141,12 +142,9 @@ hself: hsuper: {
   # warp requires curl in its testsuite
   warp = hlib.addTestToolDepends hsuper.warp [ curl ];
 
-  http-semantics = hsuper.http-semantics_0_4_0;
-  network-run = hsuper.network-run_0_5_0;
-  http2 = hsuper.http2_5_4_0;
   mlkem = hlib.dontCheck (hlib.markUnbroken hsuper.mlkem);
   # crypton 2.x and its dependent packages use Hackage pins in nix/haskell-pins.nix
-  # because nixos-26.05 provides no crypton 2.x.
+  # because nixos-26.11 provides no crypton 2.x.
   # The pinned amazonka-core rev caps crypton <1.2, a bound that main replaces with
   # ^>=2.0 || ^>=2.1.
   amazonka-core = hlib.doJailbreak hsuper.amazonka-core;
@@ -155,8 +153,8 @@ hself: hsuper: {
   warp-tls = hlib.doJailbreak hsuper.warp-tls;
   # Revision 3 of crypton-connection 0.4.6 permits tls <2.6 and crypton-x509-* <1.11,
   # which aren't permitted by nixpkgs revision 1.
-  crypton-connection = hlib.doJailbreak hsuper.crypton-connection_0_4_6;
-  wreq = hlib.dontCheck hsuper.wreq_0_5_4_5;
+  crypton-connection = hlib.doJailbreak hsuper.crypton-connection;
+  wreq = hlib.dontCheck hsuper.wreq;
 
   # -----------------
   # flags and patches
@@ -186,16 +184,6 @@ hself: hsuper: {
       ];
     });
 
-  # ---------------------------------------
-  # GHC 9.12
-  # ---------------------------------------
-  # The test suite needs singletons-base-code-generator, which is marked broken.
-  singletons-base = hlib.dontCheck hsuper.singletons-base;
-  # Golden test output differs: GHC 9.12 attaches a source location to exceptions.
-  hspec-junit-formatter = hlib.dontCheck hsuper.hspec-junit-formatter;
-  # base < 4.21 upper bounds
-  polysemy-conc = hlib.doJailbreak hsuper.polysemy-conc;
+  # incipit-core < 0.7 upper bound
   polysemy-resume = hlib.doJailbreak hsuper.polysemy-resume;
-  polysemy-test = hlib.doJailbreak hsuper.polysemy-test;
-  polysemy-time = hlib.doJailbreak hsuper.polysemy-time;
 }

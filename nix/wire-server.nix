@@ -465,6 +465,19 @@ let
     };
   };
 
+  # headroom needs pcre-light, which nixpkgs marks broken since it dropped
+  # pcre (v1). Upstream has since migrated to the pcre2 backend on their
+  # Codeberg repo (not yet released to Hackage); build that against nixpkgs'
+  # pcre2. pcre-heavy (headroom's other regex dependency) calls pcre-light's
+  # low-level exec FFI directly, so it needs patching too: pcre2 replaced the
+  # ovector argument it used with a match-data block.
+  headroom = (pkgs.haskellPackages.extend (hself: hsuper: {
+    pcre-light = hlib.addPkgconfigDepend
+      (hlib.enableCabalFlag (hself.callCabal2nix "pcre-light" inputs.pcre-light { }) "use-pkg-config")
+      pkgs.pcre2;
+    pcre-heavy = hlib.appendPatch hsuper.pcre-heavy ./patches/pcre-heavy-pcre2.patch;
+  })).headroom;
+
   # Tools common between CI and developers
   commonTools = [
     pkgs.cabal2nix
@@ -489,10 +502,10 @@ let
     pkgs.cfssl
     pkgs.awscli2
     (hlib.justStaticExecutables pkgs.haskellPackages.cabal-fmt)
-    (hlib.justStaticExecutables pkgs.haskellPackages.headroom)
+    (hlib.justStaticExecutables headroom)
     # weeder reads .hie files, so it has to be built with the same GHC.
     (hlib.justStaticExecutables haskellPackagesForGhc.weeder)
-  ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+  ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
     pkgs.skopeo
   ];
 
@@ -527,7 +540,7 @@ let
     # This gets sourced by direnv. Set NIX_PATH, so `nix-shell` uses the same nixpkgs as here.
     text = ''
       export NIX_PATH=nixpkgs=${toString pkgs.path}
-    '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+    '' + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
       export LOCALE_ARCHIVE=${pkgs.glibcLocales}/lib/locale/locale-archive
     '';
   };
@@ -576,7 +589,7 @@ let
     profileEnv
   ]
     ++ ghcWithPackages
-    ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+    ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
     # linux-only, not strictly required tools
     pkgs.docker-compose
   ];
