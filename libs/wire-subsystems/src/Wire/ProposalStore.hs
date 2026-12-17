@@ -19,7 +19,6 @@
 
 module Wire.ProposalStore where
 
-import Imports
 import Polysemy
 import Wire.API.MLS.Epoch
 import Wire.API.MLS.Group
@@ -28,7 +27,7 @@ import Wire.API.MLS.Serialisation
 
 data StoredProposal = StoredProposal
   { ref :: ProposalRef,
-    origin :: Maybe ProposalOrigin,
+    origin :: ProposalOrigin,
     proposal :: RawMLS Proposal
   }
 

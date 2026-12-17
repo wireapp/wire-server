@@ -121,7 +121,7 @@ createAndSendRemoveProposals lConvOrSubConv indices qusr cm = Codensity $ \k -> 
               ( msg,
                 StoredProposal
                   { ref = publicMessageRef cs pmsg,
-                    origin = Just ProposalOriginBackend,
+                    origin = ProposalOriginBackend,
                     proposal
                   }
               )

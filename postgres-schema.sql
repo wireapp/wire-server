@@ -2275,7 +2275,7 @@ CREATE TABLE public.mls_proposal_refs (
     group_id bytea NOT NULL,
     epoch bigint NOT NULL,
     ref bytea NOT NULL,
-    origin integer,
+    origin integer NOT NULL,
     proposal bytea NOT NULL,
     expires_at timestamp with time zone NOT NULL
 );
