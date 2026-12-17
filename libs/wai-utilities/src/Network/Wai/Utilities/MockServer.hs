@@ -35,7 +35,7 @@ import System.Timeout qualified as System
 -- | Thrown in IO by mock federator if the server could not be started after 10
 -- seconds.
 newtype MockTimeout = MockTimeout Warp.Port
-  deriving (Eq, Show, Typeable)
+  deriving (Eq, Show)
 
 instance Exception MockTimeout
 

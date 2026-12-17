@@ -82,7 +82,7 @@ import Wire.Sem.Logger.TinyLog
 data MockException
   = MockErrorResponse HTTP.Status LText
   | MockUnreachableBackendErrorResponse Domain
-  deriving (Eq, Show, Typeable)
+  deriving (Eq, Show)
 
 instance AsWai MockException where
   errorLogLevel _ = Log.Error

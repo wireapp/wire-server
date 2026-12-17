@@ -30,7 +30,7 @@ import Servant.Client
 import Servant.OpenApi
 
 -- Annotate that the route is deprecated
-data Deprecated deriving (Typeable)
+data Deprecated
 
 -- All of these instances are very similar to the instances
 -- for Summary. These don't impact the API directly, but are

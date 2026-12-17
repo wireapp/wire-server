@@ -1,4 +1,3 @@
-{-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE ViewPatterns #-}
@@ -203,7 +202,6 @@ bracketAsClientRN can us f = go [] us
 -- Awaiting & Asserting on Notifications
 
 newtype MatchFailure = MatchFailure SomeException
-  deriving (Typeable)
 
 instance Exception MatchFailure
 
@@ -215,7 +213,6 @@ instance Show MatchFailure where
 newtype MatchTimeout = MatchTimeout
   { timeoutFailures :: [MatchFailure]
   }
-  deriving (Typeable)
 
 instance Exception MatchTimeout
 
@@ -232,7 +229,6 @@ instance Show MatchTimeout where
           . showFailures es
 
 newtype RegistrationTimeout = RegistrationTimeout Int
-  deriving (Typeable)
 
 instance Exception RegistrationTimeout
 

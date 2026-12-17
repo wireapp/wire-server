@@ -58,7 +58,7 @@ data SearchRequest = SearchRequest
     onlyInTeams :: Maybe [TeamId],
     types :: Maybe [UserTypeFilter]
   }
-  deriving (Show, Eq, Generic, Typeable)
+  deriving (Show, Eq, Generic)
   deriving (Arbitrary) via (GenericUniform SearchRequest)
 
 instance ToJSON SearchRequest
@@ -71,7 +71,7 @@ data SearchResponse = SearchResponse
   { contacts :: [Contact],
     searchPolicy :: FederatedUserSearchPolicy
   }
-  deriving (Show, Generic, Typeable)
+  deriving (Show, Generic)
 
 instance ToJSON SearchResponse
 
