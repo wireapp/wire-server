@@ -1,0 +1,1 @@
+The next development cycle workflow authenticates its GitHub App with the client ID in `WIRE_CI_APP_CLIENT_ID`, as `app-id` is deprecated by `actions/create-github-app-token`.
