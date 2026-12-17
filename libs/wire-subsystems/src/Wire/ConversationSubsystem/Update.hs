@@ -2304,6 +2304,8 @@ updateCellsState ::
 updateCellsState cnv state = do
   when (state /= CellsDisabled) $ do
     conv <- E.getConversation cnv >>= note ConversationSubsystemErrorConvNotFound
+    when (conv.metadata.cnvmCellsState == CellsDisabled && not (null conv.remoteMembers)) $
+      throw ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
     tid <- note ConversationSubsystemErrorInvalidOperation conv.metadata.cnvmTeam
     (feat :: LockableFeature CellsConfig) <- getFeatureForTeam tid
     note ConversationSubsystemErrorInvalidOperation $ guard (feat.status == FeatureStatusEnabled)

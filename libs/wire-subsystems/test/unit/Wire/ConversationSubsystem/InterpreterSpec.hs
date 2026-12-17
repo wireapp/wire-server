@@ -35,6 +35,7 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (Arbitrary (..), Gen, Property, arbitrary, chooseInt, conjoin, counterexample, generate, ioProperty, vectorOf, (===))
 import Wire.API.Conversation hiding (Member)
+import Wire.API.Conversation.CellsState (CellsState (..))
 import Wire.API.Conversation.Config (ConversationSubsystemConfig (..))
 import Wire.API.Conversation.Protocol (ConversationMLSData (..), Protocol (..))
 import Wire.API.Conversation.Role hiding (DeleteConversation)
@@ -48,7 +49,7 @@ import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess (..))
 import Wire.BrigAPIAccess (BrigAPIAccess (..))
 import Wire.ConversationStore (ConversationStore (..))
 import Wire.ConversationSubsystem (RemoveMemberResponseMode (..))
-import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..), cellsBlocksRemoteMembers, cseToGalleyError, galleyErrorToCSE)
 import Wire.ConversationSubsystem.Update (guardPreventAdminlessGroupsFor, removeMemberQualified)
 import Wire.ExternalAccess (ExternalAccess (..))
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem (..))
@@ -67,6 +68,17 @@ import Wire.TeamSubsystem (TeamSubsystem (..))
 
 spec :: Spec
 spec = describe "ConversationSubsystem.Interpreter" do
+  it "allows remote members only while Cells is disabled" $ do
+    cellsBlocksRemoteMembers CellsDisabled `shouldBe` False
+    cellsBlocksRemoteMembers CellsPending `shouldBe` True
+    cellsBlocksRemoteMembers CellsReady `shouldBe` True
+
+  it "maps the Drive federation guard to a stable Galley error and back" $ do
+    cseToGalleyError ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
+      `shouldBe` Just RemoteMembersNotAllowedWithCells
+    galleyErrorToCSE RemoteMembersNotAllowedWithCells
+      `shouldBe` Just ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
+
   prop "guardPreventAdminlessGroupsFor promotes an eligible member and emits a targeted update [legacy]" $
     \domain teamId convId leaving eligible1 eligible2 ->
       ioProperty $ do

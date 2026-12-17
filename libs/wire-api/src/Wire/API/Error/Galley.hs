@@ -108,6 +108,7 @@ data GalleyError
   | ActionDenied Action
   | NotConnected
   | InvalidOperation
+  | RemoteMembersNotAllowedWithCells
   | InvalidTarget
   | ConvNotFound
   | ConvAccessDenied
@@ -246,6 +247,8 @@ type instance MapError ('ActionDenied action) = 'StaticError 403 "action-denied"
 type instance MapError 'NotConnected = 'StaticError 403 "not-connected" "Users are not connected"
 
 type instance MapError 'InvalidOperation = 'StaticError 403 "invalid-op" "Invalid operation"
+
+type instance MapError 'RemoteMembersNotAllowedWithCells = 'StaticError 403 "remote-members-not-allowed-with-cells" "Remote users cannot join a conversation while Drive is enabled"
 
 type instance MapError 'InvalidTarget = 'StaticError 403 "invalid-op" "Invalid target"
 
