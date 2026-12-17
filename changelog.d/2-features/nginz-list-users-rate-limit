@@ -1,0 +1,1 @@
+nginz: Limit how often each user can call `/list-users`. By default 2 requests per second with a burst of 20, per nginz pod.
