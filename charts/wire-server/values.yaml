@@ -961,6 +961,9 @@ spar:
     #   properties: cassandra
     #   teamStore: cassandra
     #   notifications: cassandra
+    #   clients: cassandra
+    #   mlsKeyPackages: cassandra
+    #   federationDomainConfig: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
