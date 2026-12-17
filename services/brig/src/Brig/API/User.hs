@@ -62,6 +62,7 @@ module Brig.API.User
   )
 where
 
+import Brig.API.Error (scimInvitationHandleTaken, throwStd)
 import Brig.API.Types
 import Brig.API.Util
 import Brig.App as App
@@ -569,7 +570,7 @@ createUserInviteViaScim ::
   ) =>
   NewUserScimInvitation ->
   ExceptT HttpError (AppT r) User
-createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _) = do
+createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _ mHandle) = do
   let emKey = mkEmailKey email
   verifyUniquenessAndCheckBlacklist emKey !>> identityErrorToBrigError
   account <- lift . wrapClient $ newStoredUserViaScim uid extId tid loc name email
@@ -583,8 +584,14 @@ createUserInviteViaScim (NewUserScimInvitation tid uid extId loc name email _) =
     pure $ addUTCTime (realToFrac ttl) now
   lift . liftSem $ UserPendingActivationStore.add (UserPendingActivation uid expiresAt)
 
-  lift . liftSem $ UserStore.createUser account Nothing
-  newStoredUserToUser . Qualified account <$> viewFederationDomain
+  case mHandle of
+    Nothing -> lift . liftSem $ UserStore.createUser account Nothing
+    Just hdl -> do
+      claimed <- lift . liftSem $ UserStore.createUserWithHandle account hdl
+      unless claimed $ do
+        lift . liftSem $ UserPendingActivationStore.remove uid
+        throwStd scimInvitationHandleTaken
+  newStoredUserToUser . Qualified (account {handle = mHandle} :: NewStoredUser) <$> viewFederationDomain
 
 -- | docs/reference/user/registration.md {#RefRestrictRegistration}.
 checkRestrictedUserCreation :: NewUser password -> ExceptT RegisterError (AppT r) ()

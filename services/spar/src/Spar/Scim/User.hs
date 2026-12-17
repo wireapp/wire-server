@@ -543,16 +543,23 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
       reserved <- lift $ ScimExternalIdStore.reserveCreation stiTeam externalId previousOwner buid
       unless reserved $ throwError externalIdTakenError
 
+      let doUref uref = lift $ do
+            -- FUTUREWORK: outsource this and some other fragments from
+            -- `createValidScimUser` into a function `createValidScimUserBrig` similar
+            -- to `createValidScimUserSpar`?
+            void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
+          doEmail email = do
+            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
+            case created of
+              -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
+              -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
+              Right _ -> lift $ BrigAPIAccess.setHandle buid handle
+              Left BrigAPIAccess.ScimInviteHandleTaken -> do
+                -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.
+                lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
+                throwError $ Scim.conflict {Scim.detail = Just "The given handle is already taken."}
+      these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
       lift $ do
-        let doUref uref = do
-              -- FUTUREWORK: outsource this and some other fragments from
-              -- `createValidScimUser` into a function `createValidScimUserBrig` similar
-              -- to `createValidScimUserSpar`?
-              void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
-            doEmail email = do
-              void $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role)
-              BrigAPIAccess.setHandle buid handle -- FUTUREWORK: possibly do the same one req as we do for saml?
-        these doEmail doUref (\_ uref -> doUref uref) (validScimIdAuthInfo externalId)
         Logger.debug ("createValidScimUser: brig says " <> show buid)
 
         BrigAPIAccess.setRichInfo buid richInfo

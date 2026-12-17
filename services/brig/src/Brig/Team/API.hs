@@ -89,6 +89,7 @@ import Wire.UserKeyStore
 import Wire.UserStore
 import Wire.UserSubsystem
 import Wire.UserSubsystem.Error
+import Wire.UserSubsystem.HandleBlacklist (isBlacklistedHandle)
 
 servantAPI ::
   ( Member GalleyAPIAccess r,
@@ -160,7 +161,8 @@ createInvitationViaScim ::
   TeamId ->
   NewUserScimInvitation ->
   Handler r User
-createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> invId)) _eid loc name email role) = do
+createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> invId)) _eid loc name email role handle) = do
+  when (any isBlacklistedHandle handle) $ throwStd $ errorToWai @'InvalidHandle
   env <- ask
   let inviteeRole = role
       fromEmail = env.emailSender
@@ -178,14 +180,17 @@ createInvitationViaScim tid newUser@(NewUserScimInvitation _tid _uid@(Id (Id -> 
           . logTeam tid
           . logEmail email
 
+  -- Create the account (and claim the handle) before the invitation mail goes out, so a
+  -- lost handle race has no side effects.  If the invitation fails afterwards, the inactive
+  -- account is removed by the pending-activation cleanup.
+  user <- createUserInviteViaScim newUser
   localNothing <- lift . liftSem $ qualifyLocal' Nothing
   void $
     logInvitationRequest context $
       lift $
         liftSem $
           internalCreateInvitation tid (Just invId) inviteeRole localNothing fromEmail invreq
-
-  createUserInviteViaScim newUser
+  pure user
 
 logInvitationRequest :: (Member TinyLog r) => (Msg -> Msg) -> (Handler r) (Invitation, InvitationCode) -> Handler r (Invitation, InvitationCode)
 logInvitationRequest context action =

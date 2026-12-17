@@ -187,6 +187,10 @@ verificationCodeThrottledError (VerificationCodeThrottled t) =
 emailExists :: Wai.Error
 emailExists = Wai.mkError status409 "email-exists" "The given e-mail address is in use."
 
+-- | A concurrent SCIM invitation claimed the handle first; no account was created.
+scimInvitationHandleTaken :: Wai.Error
+scimInvitationHandleTaken = Wai.mkError status409 "scim-invitation-handle-taken" "The given handle is already taken."
+
 badRequest :: LText -> Wai.Error
 badRequest = Wai.mkError status400 "bad-request"
 

@@ -55,4 +55,17 @@ spec = modifyMaxSuccess (const 1000) $ do
             status <- E.lookupStatus tid veid
             pure (withoutPrevious, withWrongPrevious, replaced, stolen, status)
        in actual === (False, False, True, False, Just (contender, ScimUserCreating))
+  prop "only cancels an externalId reservation that is still in progress for that user" $ \tid veid owner contender ->
+    owner /= contender ==>
+      let (_, actual) = run . scimExternalIdStoreToMem $ do
+            void $ E.reserveCreation tid veid Nothing owner
+            E.cancelCreation tid veid contender
+            blocked <- E.reserveCreation tid veid Nothing contender
+            E.cancelCreation tid veid owner
+            reserved <- E.reserveCreation tid veid Nothing contender
+            void $ E.completeCreation tid veid contender
+            E.cancelCreation tid veid contender
+            status <- E.lookupStatus tid veid
+            pure (blocked, reserved, status)
+       in actual === (False, True, Just (contender, ScimUserCreated))
   propsForInterpreter "scimExternalIdStoreToMem" snd $ pure . run . scimExternalIdStoreToMem

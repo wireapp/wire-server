@@ -45,6 +45,8 @@ scimExternalIdStoreToMem = (runState mempty .) $
       matches <- gets $ (== previous) . fmap fst . M.lookup key
       when matches $ modify $ M.insert key (uid, Just ScimUserCreating)
       pure matches
+    CancelCreation tid veid uid ->
+      modify $ M.update (\entry -> if entry == (uid, Just ScimUserCreating) then Nothing else Just entry) (tid, veid.validScimIdExternal)
     CompleteCreation tid veid uid -> do
       let key = (tid, veid.validScimIdExternal)
       matches <- gets $ (== Just (uid, Just ScimUserCreating)) . M.lookup key
