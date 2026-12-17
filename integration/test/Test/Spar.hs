@@ -55,6 +55,28 @@ testConcurrentScimCreatesLeaveOneInvitation =
       user <- randomScimUserWithEmail email email >>= removeField "emails"
       pure (email, user)
 
+-- | Distinct external IDs must still conflict when they select the same primary email.
+testConcurrentScimCreatesWithSamePrimaryEmailLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesWithSamePrimaryEmailLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    email <- randomEmail
+    replicateM count $ do
+      externalId <- randomExternalId -- (never parses as an email address)
+      user <- randomScimUserWithEmail externalId email
+      userWithPrimary <- setField "emails" [object ["value" .= email, "primary" .= True]] user
+      pure (email, userWithPrimary)
+
+-- | A handle conflict must not send an invitation to the losing address.
+testConcurrentScimCreatesWithSameHandleLeaveOneInvitation :: (HasCallStack) => App ()
+testConcurrentScimCreatesWithSameHandleLeaveOneInvitation =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    handle <- randomHandle
+    replicateM count $ do
+      email <- randomEmail
+      externalId <- randomExternalId
+      user <- randomScimUserWithEmail externalId email >>= setField "userName" handle
+      pure (email, user)
+
 assertConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => (Int -> App [(String, Value)]) -> App ()
 assertConcurrentScimCreatesLeaveOneInvitation mkUsers = do
   (owner, tid, _) <- createTeam OwnDomain 1

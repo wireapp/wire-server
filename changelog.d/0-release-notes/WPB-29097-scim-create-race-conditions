@@ -1,0 +1,22 @@
+Concurrent SCIM user creates are now serialised by three reservations:
+the `externalId` (spar, Cassandra lightweight transaction on
+`spar.scim_external`), the handle (brig, Cassandra lightweight
+transaction), and the invitation email (brig, new PostgreSQL table
+`scim_invitation_claim`).
+
+- **Do not run SCIM provisioning or handle changes while rolling out
+  brig, spar**: old and new pods would mix conditional and
+  unconditional writes.
+- **Action required: back up brig's PostgreSQL database, even if you
+  have not migrated any data from Cassandra.** Also make sure migrations
+  have run. Reason: email reservations are stored only in PostgreSQL.
+- A PostgreSQL outage interrupts invitation-backed SCIM creates (users
+  without SAML). Losing reservations does not delete or corrupt
+  existing accounts or invitations, but later concurrent SCIM creates
+  with the same email can again produce duplicate invitations and
+  pending accounts (not a second activated account). Duplicate
+  invitations can be revoked or left to expire.
+- Brig runs a new background job that removes expired email
+  reservations, as often as the pending-account cleanup:
+  `brig.config.optSettings.setExpiredUserCleanupTimeout` (default: 24
+  hours).
