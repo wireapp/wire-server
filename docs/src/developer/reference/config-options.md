@@ -2519,24 +2519,33 @@ same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM toke
 external ids) are added to it by their respective migration tasks; until then the
 block mirrors the shared defaults and stays on Cassandra. For installations that
 use the SCIM token / external-id stores (i.e. any deployment with SCIM
-provisioning), configure them explicitly:
+provisioning), configure them explicitly. Spar only reads its own keys, but
+every key must be present; `postgresql` additionally requires
+`spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
 
 ```yaml
 spar:
   config:
     postgresMigration:
-      conversation: postgresql
-      conversationCodes: postgresql
-      teamFeatures: postgresql
-      domainRegistration: postgresql
-      user: postgresql
-      blockList: postgresql
-      passwordReset: postgresql
-      customBackend: postgresql
-      budget: postgresql
-      nonce: postgresql
-      connections: postgresql
-      sessions: postgresql
+      conversation: cassandra
+      conversationCodes: cassandra
+      teamFeatures: cassandra
+      domainRegistration: cassandra
+      user: cassandra
+      blockList: cassandra
+      passwordReset: cassandra
+      customBackend: cassandra
+      budget: cassandra
+      nonce: cassandra
+      connections: cassandra
+      sessions: cassandra
+      oauthAuthCode: cassandra
+      properties: cassandra
+      teamStore: cassandra
+      notifications: cassandra
+      clients: cassandra
+      mlsKeyPackages: cassandra
+      federationDomainConfig: cassandra
       scimTokens: postgresql
       scimExternalIds: postgresql
 ```
@@ -2732,6 +2741,7 @@ them with the expected schema.
    spar:
      config:
        postgresMigration:
+         # ... all other keys, as in the spar example above
          scimTokens: postgresql
          scimExternalIds: postgresql
    background-worker:

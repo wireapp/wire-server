@@ -67,7 +67,7 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
+import Wire.PostgresMigrationOpts (StorageLocation (..))
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -136,27 +136,24 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx sem = do
-  scimTokenStoreInterpreter <- case (ctx.sparCtxOpts.postgresMigration).scimTokens of
-    CassandraStorage -> pure scimTokenStoreToCassandra
-    -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
-    -- rather than silently reading an empty postgres store.
-    MigrationToPostgresql ->
-      throwIO . ErrorCall . fromMaybe "unreachable" $
-        migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimTokens" MigrationToPostgresql
-    PostgresqlStorage -> pure interpretScimTokenStoreToPostgres
-  scimExternalIdsStoreInterpreter <- case (ctx.sparCtxOpts.postgresMigration).scimExternalIds of
-    CassandraStorage -> pure scimExternalIdStoreToCassandra
-    -- Unreachable: 'validateScimStores' rejects this at startup. Fail loudly
-    -- rather than silently reading an empty postgres store.
-    MigrationToPostgresql ->
-      throwIO . ErrorCall . fromMaybe "unreachable" $
-        migrationToPostgresqlUnsupported "spar.yaml: postgresMigration.scimExternalIds" MigrationToPostgresql
-    PostgresqlStorage -> pure interpretScimExternalIdStoreToPostgres
+  scimTokenStoreInterpreter <-
+    selectStoreInterpreter
+      ctx.sparCtxOpts
+      ctx.sparCtxHasqlPool
+      (scimTokensLocation ctx.sparCtxOpts)
+      scimTokenStoreToCassandra
+      interpretScimTokenStoreToPostgres
+  scimExternalIdsStoreInterpreter <-
+    selectStoreInterpreter
+      ctx.sparCtxOpts
+      ctx.sparCtxHasqlPool
+      (scimExternalIdsLocation ctx.sparCtxOpts)
+      scimExternalIdStoreToCassandra
+      interpretScimExternalIdStoreToPostgres
   runFinal
     . embedToFinal @IO
     . nowToIO
     . randomToIO
-    . runInputConst (sparCtxHasqlPool ctx)
     . runInputConst (sparCtxLogger ctx)
     . runInputConst (sparCtxOpts ctx)
     . loggerToTinyLog (sparCtxLogger ctx)
@@ -193,6 +190,23 @@ runSparToIO ctx sem = do
     . interpretScimSubsystem
     . interpretIdPSubsystem (enableIdPByEmailDiscovery . sparCtxOpts $ ctx)
     $ sem
+
+-- | Picks a store interpreter from its storage location. The Postgres
+-- interpreter gets spar's hasql pool. 'validateScimStores' rejects the failing
+-- cases at startup already; failing here too avoids silently serving an empty
+-- store.
+selectStoreInterpreter ::
+  Opts ->
+  Maybe HasqlPoolExt.Pool ->
+  (Text, StorageLocation) ->
+  (Sem (e ': r) a -> Sem r a) ->
+  (Sem (e ': Input HasqlPoolExt.Pool ': r) a -> Sem (Input HasqlPoolExt.Pool ': r) a) ->
+  IO (Sem (e ': r) a -> Sem r a)
+selectStoreInterpreter opts mPool (key, location) cassandra postgres = do
+  either (throwIO . ErrorCall) pure $ validateStoreLocation opts key location
+  case (location, mPool) of
+    (PostgresqlStorage, Just pool) -> pure $ runInputConst pool . postgres . raiseUnder
+    _ -> pure cassandra
 
 iParseException :: (Member (Error SparError) r) => InterpreterFor (Error ParseException) r
 iParseException = Polysemy.Error.mapError (httpErrorToSparError . parseExceptionToHttpError)

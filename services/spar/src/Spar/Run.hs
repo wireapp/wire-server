@@ -98,7 +98,7 @@ initPostgresPoolFromOpts opts = case (Opt.postgresql opts, Opt.postgresqlPool op
 
 mkApp :: Opts -> IO (Application, Env)
 mkApp sparCtxOpts = do
-  validateScimStoresOrThrow sparCtxOpts.postgresMigration
+  validateScimStoresOrThrow sparCtxOpts
   let logLevel = saml sparCtxOpts ^. SAML.cfgLogLevel
   sparCtxLogger <- Log.mkLogger logLevel (logNetStrings sparCtxOpts) (logFormat sparCtxOpts)
   sparCtxCas <- initCassandra sparCtxOpts sparCtxLogger
