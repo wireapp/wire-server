@@ -16,7 +16,9 @@ transaction), and the invitation email (brig, new PostgreSQL table
   with the same email can again produce duplicate invitations and
   pending accounts (not a second activated account). Duplicate
   invitations can be revoked or left to expire.
-- Brig runs a new background job that removes expired email
-  reservations, as often as the pending-account cleanup:
-  `brig.config.optSettings.setExpiredUserCleanupTimeout` (default: 24
-  hours).
+- If a SCIM create fails or crashes half-way, its `externalId` stays
+  reserved and later creates with it get 409.  To recover, make sure no
+  create for it is still running, then delete the row:
+  `DELETE FROM spar.scim_external WHERE team = <team> AND external_id = '<externalId>' IF creation_status = 1;`
+  If the brig user named in the row's `user` column exists, delete it
+  as well.

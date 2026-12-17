@@ -31,8 +31,8 @@ import Brig.API.User (createUserInviteViaScim)
 import Brig.API.User qualified as API
 import Brig.API.Util (logEmail, logInvitationCode)
 import Brig.App as App
-import Brig.Options qualified as Opt
 import Brig.Effects.UserPendingActivationStore (UserPendingActivationStore)
+import Brig.Options qualified as Opt
 import Brig.Template
 import Control.Lens (view, (^.))
 import Control.Monad.Trans.Except
