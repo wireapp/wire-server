@@ -35,7 +35,7 @@ import TestSetup
 import Util.Test
 
 newtype ServiceConfigFile = ServiceConfigFile String
-  deriving (Eq, Ord, Typeable)
+  deriving (Eq, Ord)
 
 instance IsOption ServiceConfigFile where
   defaultValue = ServiceConfigFile "/etc/wire/cargohold/conf/cargohold.yaml"

@@ -54,7 +54,7 @@ data ValidationError
   | DomainParseError Text
   | AuthenticationFailure (NonEmpty [X509.FailedReason])
   | FederationDenied Domain
-  deriving (Eq, Show, Typeable)
+  deriving (Eq, Show)
 
 instance Exception ValidationError
 

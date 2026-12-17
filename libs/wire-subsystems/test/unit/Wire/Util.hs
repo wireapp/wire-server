@@ -30,7 +30,7 @@ import Wire.API.User.Client.Prekey
 --
 -- See `Arbitrary EmailUsername`
 newtype EmailUsername = EmailUsername {getEmailUsername :: String}
-  deriving (Eq, Ord, Show, Read, Typeable)
+  deriving (Eq, Ord, Show, Read)
 
 instance Arbitrary EmailUsername where
   arbitrary =

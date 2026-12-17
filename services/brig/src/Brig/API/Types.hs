@@ -1,5 +1,3 @@
-{-# LANGUAGE DeriveDataTypeable #-}
-
 -- This file is part of the Wire Server implementation.
 --
 -- Copyright (C) 2022 Wire Swiss GmbH <opensource@wire.com>
@@ -165,7 +163,6 @@ data VerificationCodeThrottledError
 
 -- | A user name was unexpectedly not found for an existing user ID.
 newtype UserDisplayNameNotFound = UserDisplayNameNotFound UserId
-  deriving (Typeable)
 
 instance Exception UserDisplayNameNotFound
 
@@ -173,7 +170,6 @@ instance Show UserDisplayNameNotFound where
   show (UserDisplayNameNotFound uid) = "User name not found for user: " ++ show uid
 
 newtype UserProfileNotFound = UserProfileNotFound UserId
-  deriving (Typeable)
 
 instance Exception UserProfileNotFound
 
