@@ -666,6 +666,8 @@ spar:
       teamStore: {{ .Values.teamStoreStore }}
       notifications: {{ .Values.notificationsStore }}
       clients: {{ .Values.clients }}
+      mlsKeyPackages: {{ .Values.mlsKeyPackages }}
+      federationDomainConfig: {{ .Values.federationDomainConfigStore }}
     logLevel: Debug
     domain: zinfra.io
     appUri: http://spar:8080/
