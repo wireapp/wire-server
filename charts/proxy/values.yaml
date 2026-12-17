@@ -12,10 +12,10 @@ metrics:
     enabled: false
 resources:
   requests:
-    memory: "25Mi"
+    memory: "50Mi"
     cpu: "50m"
   limits:
-    memory: "50Mi"
+    memory: "100Mi"
 config:
   logLevel: Info
   logFormat: StructuredJSON
