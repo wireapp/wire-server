@@ -136,6 +136,10 @@ nginx_conf:
       key: $rate_limited_by_zuser
       size: 12m
       rate: 3000r/m
+    list_users_per_user:
+      key: $rate_limited_by_zuser
+      size: 12m
+      rate: 2r/s
 
   # The origins from which we allow CORS requests. These are combined with
   # 'external_env_domain' and 'additional_external_env_domains' to form a full
@@ -246,6 +250,13 @@ nginx_conf:
         path: /list-users
         envs:
         - all
+        specific_rate_limits:
+          # Clients load the users of a large team in batches. The web app requests
+          # 200 users at a time and sends all requests at once, so a team of 2000
+          # needs 10 simultaneous requests. A burst that is too small makes clients
+          # back off and load very slowly.
+          list_users_per_user:
+            burst: 20
       api-swagger-json:
         path: /api/swagger.json$
         disable_zauth: true
