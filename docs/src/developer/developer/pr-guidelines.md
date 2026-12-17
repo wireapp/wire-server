@@ -51,7 +51,8 @@ The following needs to be done, as part of a PR adding endpoints or changing end
 For internal endpoints for QA access on staging environments, copy a block with `/i/` containing
 
 ```default
-  - path: /some/path
+  i-some-path:
+    path: /i/some/path
     envs:
     - staging
     disable_zauth: true
@@ -77,9 +78,17 @@ PUT /turtles/<turtleId>/name
 Add to `charts/nginz/values.yaml`, under the `galley` section:
 
 ```default
-- path: /new/endpoint
-- path: ^/turtles(.*)
+new-endpoint:
+  path: /new/endpoint
+  envs:
+  - all
+turtles:
+  path: /turtles
+  envs:
+  - all
 ```
+
+The keys are names for the routes. Operators use them to override routes, so do not rename them later, not even if the path changes. If several routes match a request, the one with the longest `path` wins, unless you set a `priority`. See `charts/nginz/README.md` for details.
 
 ## Adding new configuration flags in wire-server
 

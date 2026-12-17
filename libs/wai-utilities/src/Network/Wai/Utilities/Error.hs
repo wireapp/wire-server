@@ -1,4 +1,3 @@
-{-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- This file is part of the Wire Server implementation.
@@ -41,7 +40,7 @@ data Error = Error
     errorData :: Maybe ErrorData,
     innerError :: Maybe Error
   }
-  deriving (Eq, Show, Typeable)
+  deriving (Eq, Show)
 
 isBadRequest :: Error -> Bool
 isBadRequest e = code e == badRequest400
@@ -63,7 +62,7 @@ data ErrorData = FederationErrorData
     -- | The discovered SRV host and port as text, for example srv.internal.example.com:443
     federrSrvTarget :: !(Maybe Text)
   }
-  deriving (Eq, Show, Typeable)
+  deriving (Eq, Show)
 
 instance ToJSON ErrorData where
   toJSON (FederationErrorData d p federationDomain srvTargetDomain srvTarget) =

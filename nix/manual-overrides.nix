@@ -185,4 +185,17 @@ hself: hsuper: {
         unix
       ];
     });
+
+  # ---------------------------------------
+  # GHC 9.12
+  # ---------------------------------------
+  # The test suite needs singletons-base-code-generator, which is marked broken.
+  singletons-base = hlib.dontCheck hsuper.singletons-base;
+  # Golden test output differs: GHC 9.12 attaches a source location to exceptions.
+  hspec-junit-formatter = hlib.dontCheck hsuper.hspec-junit-formatter;
+  # base < 4.21 upper bounds
+  polysemy-conc = hlib.doJailbreak hsuper.polysemy-conc;
+  polysemy-resume = hlib.doJailbreak hsuper.polysemy-resume;
+  polysemy-test = hlib.doJailbreak hsuper.polysemy-test;
+  polysemy-time = hlib.doJailbreak hsuper.polysemy-time;
 }

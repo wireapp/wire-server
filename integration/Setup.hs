@@ -20,7 +20,7 @@ import Distribution.Simple.LocalBuildInfo
 import Distribution.Types.BuildInfo
 import Distribution.Types.Library
 import Distribution.Types.PackageDescription
-import Distribution.Utils.Path
+import Distribution.Utils.Path hiding ((</>))
 import Language.Haskell.Exts (Comment (..), Decl (TypeSig), Language (..), Module (..), Name (..), ParseMode (..), SrcSpanInfo, associateHaddock, fromParseResult, parseFileWithComments)
 import qualified Language.Haskell.Exts as Exts
 import System.Directory
@@ -181,8 +181,8 @@ testHooks hooks =
             _ -> []
       for_ (Map.lookup cname (componentNameMap l)) $ \compBIs -> do
         for_ compBIs $ \compBI -> do
-          let dest = autogenComponentModulesDir l compBI </> "RunAllTests.hs"
-          tests <- collectTests (dataDir p) roots
+          let dest = getSymbolicPath (autogenComponentModulesDir l compBI) </> "RunAllTests.hs"
+          tests <- collectTests (getSymbolicPath (dataDir p)) roots
           let modules = Set.toList (Set.fromList (map (\(m, _, _, _) -> m) tests))
           createDirectoryIfMissing True (takeDirectory dest)
           writeFile

@@ -1,7 +1,0 @@
-nginz now limits `/list-users` to 2 requests per second with a burst of 20, per user and per nginz pod. If you override `nginx_conf.user_rate_limit_request_zones` in the nginz chart, add this entry to your list before upgrading. Otherwise nginz will not start:
-
-```yaml
-- limit_req_zone $rate_limited_by_zuser zone=list_users_per_user:12m rate=2r/s;
-```
-
-If you override `nginx_conf.upstreams.brig`, the limit only applies once you add `specific_rate_limits` to your `/list-users` entry, as in the chart's `values.yaml`.

@@ -1,1 +1,1 @@
-nginz: Limit how often each user can call `/list-users`. By default 2 requests per second with a burst of 20, per nginz pod.
+nginz: Limit how often each user can call `/list-users`. By default 2 requests per second with a burst of 20, per nginz pod. To change this, override `nginx_conf.user_rate_limit_request_zones.list_users_per_user.rate` and `nginx_conf.upstreams.brig.list-users.specific_rate_limits.list_users_per_user.burst` in the nginz chart.
