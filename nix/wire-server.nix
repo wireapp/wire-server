@@ -43,7 +43,7 @@
 # components and the required dependencies. We then use this package set along
 # with nixpkgs' dockerTools to make derivations for docker images that we need.
 
-{ pkgs, pkgs_24_11, bomDependenciesDrv, inputs, }:
+{ pkgs, bomDependenciesDrv, inputs, }:
 let
   inherit (pkgs) lib;
   hlib = pkgs.haskell.lib;
@@ -569,7 +569,7 @@ let
     pkgs.rabbitmqadmin
     pkgs.postgresql
 
-    pkgs_24_11.cabal-install
+    pkgs.cabal-install
     pkgs.nix-prefetch-git
     pkgs.haskellPackages.cabal-plan
     pkgs.lsof

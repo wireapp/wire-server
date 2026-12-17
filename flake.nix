@@ -4,7 +4,6 @@
   inputs = {
     self.submodules = true;
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
-    nixpkgs_24_11.url = "github:nixos/nixpkgs?ref=nixos-24.11";
     flake-utils.url = "github:numtide/flake-utils";
     tom-bombadil = {
       url = "github:wireapp/tom-bombadil";
@@ -112,7 +111,7 @@
     };
   };
 
-  outputs = inputs@{ nixpkgs, nixpkgs_24_11, flake-utils, tom-bombadil, sbomnix, ... }:
+  outputs = inputs@{ nixpkgs, flake-utils, tom-bombadil, sbomnix, ... }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs {
@@ -122,11 +121,8 @@
             (import ./nix/overlay-docs.nix)
           ];
         };
-        pkgs_24_11 = import nixpkgs_24_11 {
-          inherit system;
-        };
         bomDependenciesDrv = tom-bombadil.lib.${system}.bomDependenciesDrv;
-        wireServerPkgs = import ./nix { inherit pkgs pkgs_24_11 inputs bomDependenciesDrv; };
+        wireServerPkgs = import ./nix { inherit pkgs inputs bomDependenciesDrv; };
       in
       {
         # profileEnv wireServer docs docsEnv mls-test-cli nginz;
