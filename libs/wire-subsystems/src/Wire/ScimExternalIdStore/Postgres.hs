@@ -36,12 +36,12 @@ interpretScimExternalIdStoreToPostgres = interpret $ \case
   Insert tid eid uid -> upsertScimExternalId tid eid uid Nothing
   Lookup tid eid -> lookupScimExternalId tid eid
   Delete tid eid -> deleteScimExternalId tid eid
-  InsertStatus tid veid uid status ->
-    upsertScimExternalId tid (validScimIdExternal veid) uid (Just status)
   LookupStatus tid veid -> lookupScimExternalIdStatus tid (validScimIdExternal veid)
+  ReserveCreation tid veid previous uid -> reserveCreation tid (validScimIdExternal veid) previous uid
+  CancelCreation tid veid uid -> cancelCreation tid (validScimIdExternal veid) uid
+  CompleteCreation tid veid uid -> completeCreation tid (validScimIdExternal veid) uid
 
--- | Upsert a full row; used by the effect interpreter (Insert with @Nothing@,
--- InsertStatus with @Just@). @Nothing@ for the status leaves the stored status
+-- | Upsert a full row. @Nothing@ for the status leaves the stored status
 -- untouched, like the C* insert.
 upsertScimExternalId :: (PGConstraints r) => TeamId -> Text -> UserId -> Maybe ScimUserCreationStatus -> Sem r ()
 upsertScimExternalId tid eid uid status =
@@ -97,3 +97,59 @@ lookupScimExternalIdStatus tid eid = do
                        FROM scim_external
                        WHERE team = ($1 :: uuid) AND external_id = ($2 :: text)
                       |]
+
+-- | Claims an external id for a new user, marking it as being created. With
+-- 'Nothing' only an unused id is claimed; with the previous user id the row is
+-- only taken over while it still points to that user.
+reserveCreation :: (PGConstraints r) => TeamId -> Text -> Maybe UserId -> UserId -> Sem r Bool
+reserveCreation tid eid previous uid =
+  fmap (== 1) $ case previous of
+    Nothing -> runStatement (toUUID tid, eid, toUUID uid, creating) reserveStatement
+    Just old -> runStatement (toUUID tid, eid, toUUID uid, creating, toUUID old) replaceStatement
+  where
+    creating :: Int32
+    creating = postgresMarshall ScimUserCreating
+
+    reserveStatement :: Hasql.Statement (UUID, Text, UUID, Int32) Int64
+    reserveStatement =
+      [rowsAffectedStatement|INSERT INTO scim_external
+                               (team, external_id, user_id, creation_status)
+                             VALUES
+                               ($1 :: uuid, $2 :: text, $3 :: uuid, $4 :: int)
+                             ON CONFLICT (team, external_id) DO NOTHING
+                            |]
+
+    replaceStatement :: Hasql.Statement (UUID, Text, UUID, Int32, UUID) Int64
+    replaceStatement =
+      [rowsAffectedStatement|UPDATE scim_external
+                             SET user_id = ($3 :: uuid), creation_status = ($4 :: int)
+                             WHERE team = ($1 :: uuid) AND external_id = ($2 :: text) AND user_id = ($5 :: uuid)
+                            |]
+
+-- | Releases a reservation that is still in progress for the given user.
+cancelCreation :: (PGConstraints r) => TeamId -> Text -> UserId -> Sem r ()
+cancelCreation tid eid uid =
+  runStatement (toUUID tid, eid, toUUID uid, postgresMarshall ScimUserCreating) cancelStatement
+  where
+    cancelStatement :: Hasql.Statement (UUID, Text, UUID, Int32) ()
+    cancelStatement =
+      [resultlessStatement|DELETE FROM scim_external
+                           WHERE team = ($1 :: uuid) AND external_id = ($2 :: text)
+                             AND user_id = ($3 :: uuid) AND creation_status = ($4 :: int)
+                          |]
+
+-- | Marks a reservation as created, if the given user still owns it.
+completeCreation :: (PGConstraints r) => TeamId -> Text -> UserId -> Sem r Bool
+completeCreation tid eid uid =
+  (== 1)
+    <$> runStatement
+      (toUUID tid, eid, toUUID uid, postgresMarshall ScimUserCreated, postgresMarshall ScimUserCreating)
+      completeStatement
+  where
+    completeStatement :: Hasql.Statement (UUID, Text, UUID, Int32, Int32) Int64
+    completeStatement =
+      [rowsAffectedStatement|UPDATE scim_external
+                             SET creation_status = ($4 :: int)
+                             WHERE team = ($1 :: uuid) AND external_id = ($2 :: text)
+                               AND user_id = ($3 :: uuid) AND creation_status = ($5 :: int)
+                            |]
