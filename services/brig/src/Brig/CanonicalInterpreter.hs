@@ -581,10 +581,8 @@ runBrigToIO e (AppT ma) = do
       userKeyStoreInterpreter =
         case e.postgresMigration.userKey of
           CassandraStorage -> interpretUserKeyStoreCassandra e.casClient
-          -- User keys are not migrated: `migration-to-postgresql` keeps
-          -- using Cassandra.
-          MigrationToPostgresql -> interpretUserKeyStoreCassandra e.casClient
           PostgresqlStorage -> interpretUserKeyStoreToPostgres
+          MigrationToPostgresql -> error "brig.yaml: postgresMigration.userKey: 'migration-to-postgresql' should have been rejected at startup"
 
   ( either throwM pure
       <=< ( runFinal

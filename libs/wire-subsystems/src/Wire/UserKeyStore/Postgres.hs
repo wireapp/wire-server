@@ -46,15 +46,13 @@ interpretUserKeyStoreToPostgres = interpret $ \case
 
 -- | Claim an 'EmailKey' for a user.
 --
--- The key is claimable if it is unclaimed, already owned by the claiming user,
--- or owned by a user that is not activated (see 'keyAvailableImpl'). Whether
--- the owner is activated lives in the 'UserStore', so it cannot be checked in
--- the same SQL statement. Instead, the write is a compare-and-swap on the owner
--- that was observed when checking availability: it only succeeds if the key is
--- still unclaimed, still owned by that same (non-activated) user, or already
--- owned by the claiming user. If a concurrent claim won in between, the
--- statement affects no row and the claim fails, instead of silently taking
--- the key over.
+-- Uses the same rules as 'keyAvailableImpl'. The write is protected against races:
+--
+-- * Whether the owner is activated is stored in 'UserStore', so it is checked
+--   before the write.
+-- * The write only succeeds if the key is unclaimed, still owned by the owner
+--   seen in that check, or already owned by the claiming user. If not, it
+--   returns 'False' and does not take the key over.
 claimKeyImpl :: (PGConstraints r, Member UserStore r) => EmailKey -> UserId -> Sem r Bool
 claimKeyImpl k u = do
   owner <- lookupKeyImpl k
