@@ -2518,7 +2518,8 @@ in Cassandra.
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
 tokens, external ids) are added to it by their respective migration tasks. For
 installations that use the SCIM token / external-id stores (i.e. any deployment
-with SCIM provisioning), configure them explicitly:
+with SCIM provisioning), configure them explicitly; `postgresql` additionally
+requires `spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
 
 ```yaml
 galley:
