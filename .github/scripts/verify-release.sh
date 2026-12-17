@@ -3,7 +3,9 @@
 # before anything is published: the wire-server manifest names the version, the
 # commit the draft targets and a releasable branch; every chart it lists is in
 # ASSET_DIR with the recorded sha256; every image digest has the sha256 form;
-# every follower chart has its own manifest; and the charts that only go to the S3
+# every follower chart has its own manifest (none since the charts moved to
+# helm-charts, #5764: wire-server and wire-server-enterprise are both in
+# wire-server's own manifest); and the charts that only go to the S3
 # Helm repository and wire-builds are all there with the recorded sha256, the
 # deployable ones and those making exactly the lists recorded at preparation. Writes
 # what publication needs to GITHUB_OUTPUT, the channels of a release from develop
@@ -83,7 +85,6 @@ for file in "${ASSET_DIR}"/release-manifest.*.json; do
   manifests+=("$file")
   charts+=("$component")
 done
-((${#components[@]})) || die "no follower manifest (release-manifest.<component>.json) in ${ASSET_DIR}"
 
 legacy_file="${ASSET_DIR}/legacy-charts.sha256"
 lists_file="${ASSET_DIR}/chart-lists.json"
