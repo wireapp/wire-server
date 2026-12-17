@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Declares the published release to the release managers, one record per
 # component: wire-server first, with the release note, the release declaration
-# and its manifest, then every follower chart at the same version, tied to
-# wire-server, with its own manifest. NOTIFY_RM is the notify-rm script of
+# and its manifest, then every follower chart at the same version (if any), tied
+# to wire-server, with its own manifest. NOTIFY_RM is the notify-rm script of
 # wire-rm-actions, which does the POST (OIDC token, staging and prod); RM_* go
 # through to it. A failed declaration only warns, as for every component.
 set -euo pipefail
 
-: "${VERSION:?}" "${KIND:?}" "${COMMIT:?}" "${BRANCH:?}" "${COMPONENTS:?}" "${CHART_DIGESTS_FILE:?}" \
+: "${VERSION:?}" "${KIND:?}" "${COMMIT:?}" "${BRANCH:?}" "${CHART_DIGESTS_FILE:?}" \
   "${OCI_REPOSITORY:?}" "${MANIFEST_DIR:?}" "${RELEASE_URL:?}" "${RELEASED_AT:?}" "${NOTE_FILE:?}" "${NOTIFY_RM:?}"
 DECLARATION_FILE=${DECLARATION_FILE:-}
+# The follower components, space-separated; none since the charts moved to helm-charts (#5764).
+COMPONENTS=${COMPONENTS:-}
 
 die() {
   echo "::error::$*"

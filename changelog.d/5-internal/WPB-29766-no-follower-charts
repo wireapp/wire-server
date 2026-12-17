@@ -1,0 +1,1 @@
+Publish release accepts a release without follower charts, as wire-server ships only `wire-server` and `wire-server-enterprise` since the charts moved to helm-charts.
