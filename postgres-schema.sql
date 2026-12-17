@@ -2152,6 +2152,31 @@ CREATE TABLE public.email_blocklist (
 ALTER TABLE public.email_blocklist OWNER TO "wire-server";
 
 --
+-- Name: federation_remote_teams; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.federation_remote_teams (
+    domain text NOT NULL,
+    team uuid NOT NULL
+);
+
+
+ALTER TABLE public.federation_remote_teams OWNER TO "wire-server";
+
+--
+-- Name: federation_remotes; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.federation_remotes (
+    domain text NOT NULL,
+    search_policy integer NOT NULL,
+    restriction integer
+);
+
+
+ALTER TABLE public.federation_remotes OWNER TO "wire-server";
+
+--
 -- Name: local_conversation_remote_member; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2228,18 +2253,6 @@ CREATE TABLE public.mls_history_client (
 ALTER TABLE public.mls_history_client OWNER TO "wire-server";
 
 --
--- Name: mls_public_keys; Type: TABLE; Schema: public; Owner: wire-server
---
-
-CREATE TABLE public.mls_public_keys (
-    user_id uuid NOT NULL,
-    client_id text NOT NULL,
-    sig_scheme text NOT NULL,
-    key bytea NOT NULL
-);
-
-
-ALTER TABLE public.mls_public_keys OWNER TO "wire-server";
 -- Name: mls_key_packages; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2253,6 +2266,20 @@ CREATE TABLE public.mls_key_packages (
 
 
 ALTER TABLE public.mls_key_packages OWNER TO "wire-server";
+
+--
+-- Name: mls_public_keys; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.mls_public_keys (
+    user_id uuid NOT NULL,
+    client_id text NOT NULL,
+    sig_scheme text NOT NULL,
+    key bytea NOT NULL
+);
+
+
+ALTER TABLE public.mls_public_keys OWNER TO "wire-server";
 
 --
 -- Name: nonce; Type: TABLE; Schema: public; Owner: wire-server
@@ -2315,6 +2342,7 @@ CREATE TABLE public.prekeys (
 
 ALTER TABLE public.prekeys OWNER TO "wire-server";
 
+--
 -- Name: properties; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2367,7 +2395,8 @@ CREATE TABLE public.scim_invitation_claim (
     team uuid NOT NULL,
     email text NOT NULL,
     invitation uuid NOT NULL,
-    claim_status integer NOT NULL
+    claim_status integer NOT NULL,
+    expires_at timestamp with time zone NOT NULL
 );
 
 
@@ -2450,7 +2479,6 @@ CREATE TABLE public.team_member (
 
 ALTER TABLE public.team_member OWNER TO "wire-server";
 
-
 --
 -- Name: user_client_index; Type: TABLE; Schema: public; Owner: wire-server
 --
@@ -2462,7 +2490,6 @@ CREATE TABLE public.user_client_index (
 
 
 ALTER TABLE public.user_client_index OWNER TO "wire-server";
-
 
 --
 -- Name: user_cookies; Type: TABLE; Schema: public; Owner: wire-server
@@ -2954,6 +2981,22 @@ ALTER TABLE ONLY public.email_blocklist
 
 
 --
+-- Name: federation_remote_teams federation_remote_teams_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.federation_remote_teams
+    ADD CONSTRAINT federation_remote_teams_pkey PRIMARY KEY (domain, team);
+
+
+--
+-- Name: federation_remotes federation_remotes_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.federation_remotes
+    ADD CONSTRAINT federation_remotes_pkey PRIMARY KEY (domain);
+
+
+--
 -- Name: local_conversation_remote_member local_conversation_remote_member_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -2986,16 +3029,19 @@ ALTER TABLE ONLY public.mls_history_client
 
 
 --
--- Name: mls_public_keys mls_public_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
---
-
-ALTER TABLE ONLY public.mls_public_keys
-    ADD CONSTRAINT mls_public_keys_pkey PRIMARY KEY (user_id, client_id, sig_scheme);
 -- Name: mls_key_packages mls_key_packages_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
 ALTER TABLE ONLY public.mls_key_packages
     ADD CONSTRAINT mls_key_packages_pkey PRIMARY KEY (user_id, client, cipher_suite, ref);
+
+
+--
+-- Name: mls_public_keys mls_public_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.mls_public_keys
+    ADD CONSTRAINT mls_public_keys_pkey PRIMARY KEY (user_id, client_id, sig_scheme);
 
 
 --
@@ -3029,6 +3075,8 @@ ALTER TABLE ONLY public.password_reset
 ALTER TABLE ONLY public.prekeys
     ADD CONSTRAINT prekeys_pkey PRIMARY KEY (user_id, client_id, key);
 
+
+--
 -- Name: properties properties_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -3777,6 +3825,13 @@ CREATE INDEX idx_meetings_start_time ON public.meetings USING btree (start_time)
 --
 
 CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btree (expires_at);
+
+
+--
+-- Name: scim_invitation_claim_expiry_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX scim_invitation_claim_expiry_idx ON public.scim_invitation_claim USING btree (expires_at, team, email);
 
 
 --

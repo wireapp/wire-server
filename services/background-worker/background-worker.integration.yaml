@@ -112,3 +112,4 @@ postgresMigration:
   properties: postgresql
   notifications: postgresql
   mlsKeyPackages: postgresql
+  federationDomainConfig: postgresql
