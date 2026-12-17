@@ -2474,6 +2474,7 @@ galley:
       notifications: postgresql
       clients: postgresql
       mlsKeyPackages: postgresql
+      providerService: cassandra
 background-worker:
   config:
     migrateConversations: false
@@ -2550,6 +2551,7 @@ The current settings and their background-worker flags are:
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `providerService` -> none (there is no data migration: `migration-to-postgresql` behaves like `cassandra`, and `postgresql` only sees provider services created after the switch)
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2602,6 +2604,7 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+         providerService: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2690,6 +2693,7 @@ them with the expected schema.
          notifications: postgresql
          clients: cassandra
          mlsKeyPackages: cassandra
+         providerService: postgresql
    background-worker:
      config:
        migrateConversations: false

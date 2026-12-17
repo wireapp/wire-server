@@ -113,3 +113,4 @@ postgresMigration:
   notifications: postgresql
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
+  providerService: cassandra
