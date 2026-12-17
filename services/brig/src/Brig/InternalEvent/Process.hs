@@ -17,6 +17,7 @@
 
 module Brig.InternalEvent.Process (onEvent) where
 
+import Bilge.RPC (RPCException)
 import Brig.API.User qualified as API
 import Brig.App
 import Brig.IO.Intra (rmClient)
@@ -55,6 +56,7 @@ import Wire.UserSubsystem
 -- Has a one-minute timeout that should be enough for anything that it does.
 onEvent ::
   ( Member NotificationSubsystem r,
+    Member (Final IO) r,
     Member TinyLog r,
     Member (Embed HttpClientIO) r,
     Member Delay r,
@@ -76,8 +78,12 @@ onEvent ::
   Sem r ()
 onEvent n = handleTimeout $ case n of
   DeleteClient clientId uid mcon -> do
+    -- Let the removed client log out before Galley sends MLS remove proposals.
+    -- A failed push must not prevent MLS cleanup. Rethrow it afterwards so
+    -- the queue can retry the notification.
+    notified <- try @_ @RPCException $ Intra.onClientEvent uid mcon (ClientRemoved clientId)
     rmClient uid clientId
-    Intra.onClientEvent uid mcon (ClientRemoved clientId)
+    either throwM pure notified
   DeleteUser uid -> do
     Log.info $
       msg (val "Processing user delete event")

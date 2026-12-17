@@ -1,0 +1,1 @@
+Send the client removal notification before MLS remove proposals so removed devices can log out promptly.
