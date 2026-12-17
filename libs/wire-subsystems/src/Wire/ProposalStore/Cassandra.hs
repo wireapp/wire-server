@@ -36,8 +36,11 @@ import Wire.Util (embedClient)
 
 type ProposalRow = (ProposalRef, Maybe ProposalOrigin, RawMLS Proposal)
 
-mkStoredProposal :: ProposalRow -> StoredProposal
-mkStoredProposal (ref, origin, proposal) = StoredProposal ref origin proposal
+-- | The @origin@ column is nullable for historical reasons: rows written before
+-- it existed carry no origin. The backend cannot act on those, so they are
+-- skipped.
+mkStoredProposal :: ProposalRow -> Maybe StoredProposal
+mkStoredProposal (ref, origin, proposal) = (\o -> StoredProposal ref o proposal) <$> origin
 
 -- | Proposals in the database expire after this timeout
 defaultTTL :: Timeout
@@ -53,14 +56,14 @@ interpretProposalStoreToCassandra = interpret $ \case
   StoreProposal groupId epoch proposal -> do
     client <- input
     embedClient client . retry x5 $
-      write (storeQuery defaultTTL) (params LocalQuorum (groupId, epoch, proposal.ref, proposal.origin, proposal.proposal))
+      write (storeQuery defaultTTL) (params LocalQuorum (groupId, epoch, proposal.ref, Just proposal.origin, proposal.proposal))
   StoreProposals groupId epoch sps -> do
     client <- input
     embedClient client . for_ sps $ \sp ->
-      retry x5 $ write (storeQuery defaultTTL) (params LocalQuorum (groupId, epoch, sp.ref, sp.origin, sp.proposal))
+      retry x5 $ write (storeQuery defaultTTL) (params LocalQuorum (groupId, epoch, sp.ref, Just sp.origin, sp.proposal))
   GetAllPendingProposals groupId epoch -> do
     client <- input
-    embedClient client $ map mkStoredProposal <$> retry x1 (query getAllPending (params LocalQuorum (groupId, epoch)))
+    embedClient client $ mapMaybe mkStoredProposal <$> retry x1 (query getAllPending (params LocalQuorum (groupId, epoch)))
   DeleteAllProposals groupId -> do
     client <- input
     embedClient client $ retry x5 (write deleteAllProposalsForGroup (params LocalQuorum (Identity groupId)))

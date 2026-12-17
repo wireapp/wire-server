@@ -59,14 +59,14 @@ insertProposal groupId epoch sp =
   runStatement (groupId, epoch, sp.ref, sp.origin, sp.proposal) insert
   where
     insert ::
-      Hasql.Statement (GroupId, Epoch, ProposalRef, Maybe ProposalOrigin, RawMLS Proposal) ()
+      Hasql.Statement (GroupId, Epoch, ProposalRef, ProposalOrigin, RawMLS Proposal) ()
     insert =
       lmapPG
         [resultlessStatement|
           INSERT INTO mls_proposal_refs (group_id, epoch, ref, origin, proposal, expires_at)
-          VALUES ($1 :: bytea, $2 :: int8, $3 :: bytea, $4 :: int4?, $5 :: bytea, now () + interval '28 days')
+          VALUES ($1 :: bytea, $2 :: int8, $3 :: bytea, $4 :: int4, $5 :: bytea, now () + interval '28 days')
           ON CONFLICT (group_id, epoch, ref) DO UPDATE
-          SET origin = ($4 :: int4?),
+          SET origin = ($4 :: int4),
               proposal = ($5 :: bytea),
               expires_at = now () + interval '28 days'
         |]
@@ -88,13 +88,13 @@ insertProposals groupId epoch sps =
     deduped = Map.elems (Map.fromList [(sp.ref, sp) | sp <- sps])
 
     insert ::
-      Hasql.Statement (GroupId, Epoch, [ProposalRef], [Maybe ProposalOrigin], [RawMLS Proposal]) ()
+      Hasql.Statement (GroupId, Epoch, [ProposalRef], [ProposalOrigin], [RawMLS Proposal]) ()
     insert =
       lmapPG @(_, _, V.Vector _, V.Vector _, V.Vector _) @_
         [resultlessStatement|
           INSERT INTO mls_proposal_refs (group_id, epoch, ref, origin, proposal, expires_at)
           SELECT ($1 :: bytea), ($2 :: int8), u.ref, u.origin, u.proposal, now () + interval '28 days'
-          FROM unnest (($3 :: bytea[]), ($4 :: int4?[]), ($5 :: bytea[])) AS u (ref, origin, proposal)
+          FROM unnest (($3 :: bytea[]), ($4 :: int4[]), ($5 :: bytea[])) AS u (ref, origin, proposal)
           ON CONFLICT (group_id, epoch, ref) DO UPDATE
           SET origin = EXCLUDED.origin,
               proposal = EXCLUDED.proposal,
@@ -111,11 +111,11 @@ selectAllPendingProposals groupId epoch =
   where
     mkStoredProposal (ref, origin, proposal) = StoredProposal ref origin proposal
     select ::
-      Hasql.Statement (GroupId, Epoch) [(ProposalRef, Maybe ProposalOrigin, RawMLS Proposal)]
+      Hasql.Statement (GroupId, Epoch) [(ProposalRef, ProposalOrigin, RawMLS Proposal)]
     select =
       dimapPG
         [vectorStatement|
-          SELECT (ref :: bytea), (origin :: int4?), (proposal :: bytea)
+          SELECT (ref :: bytea), (origin :: int4), (proposal :: bytea)
           FROM mls_proposal_refs
           WHERE group_id = ($1 :: bytea)
             AND epoch = ($2 :: int8)

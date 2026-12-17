@@ -97,17 +97,13 @@ getPendingBackendRemoveProposals ::
   Sem r (Set LeafIndex)
 getPendingBackendRemoveProposals gid epoch = do
   proposals <- getAllPendingProposals gid epoch
-  indexList <-
-    catMaybes
-      <$> for
-        proposals
-        ( \prop -> case (prop.origin, prop.proposal.value) of
-            (Just ProposalOriginBackend, RemoveProposal i) -> pure (Just i)
-            (Nothing, _) -> do
-              TinyLog.warn $ Log.msg ("found pending proposal without origin, ignoring" :: ByteString)
-              pure Nothing
-            _ -> pure Nothing
-        )
+  let indexList =
+        mapMaybe
+          ( \prop -> case (prop.origin, prop.proposal.value) of
+              (ProposalOriginBackend, RemoveProposal i) -> Just i
+              _ -> Nothing
+          )
+          proposals
 
   let indexSet = Set.fromList indexList
   when (length indexList /= length indexSet) $ do

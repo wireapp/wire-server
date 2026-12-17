@@ -269,7 +269,7 @@ processProposal qusr lConvOrSub groupId epoch pub prop = do
         epoch
         StoredProposal
           { ref = propRef,
-            origin = Just ProposalOriginClient,
+            origin = ProposalOriginClient,
             proposal = prop
           }
 
