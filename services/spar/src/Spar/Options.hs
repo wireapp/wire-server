@@ -24,7 +24,10 @@ module Spar.Options
     getOpts,
     readOptsFile,
     maxttlAuthreqDiffTime,
+    scimTokensLocation,
+    scimExternalIdsLocation,
     validateScimStores,
+    validateStoreLocation,
     validateScimStoresOrThrow,
   )
 where
@@ -34,6 +37,7 @@ import Data.Aeson hiding (fieldLabelModifier)
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.Types as Aeson
 import qualified Data.Set as Set
+import qualified Data.Text as Text
 import Data.Time
 import Data.X509.Extended (Fingerprint, parseFingerprintHex)
 import qualified Data.Yaml as Yaml
@@ -48,7 +52,7 @@ import Util.Options
 import Wire.API.Routes.Version
 import Wire.API.User.Orphans ()
 import Wire.API.User.Saml
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), migrationToPostgresqlUnsupported)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
 
 data Opts = Opts
   { saml :: !SAML.Config,
@@ -110,18 +114,37 @@ instance FromJSON CertFingerprintAllowlist where
 maxttlAuthreqDiffTime :: Opts -> NominalDiffTime
 maxttlAuthreqDiffTime = ttlToNominalDiffTime . maxttlAuthreq
 
--- | Rejects @migration-to-postgresql@ for @scimTokens@ / @scimExternalIds@: these
--- stores have no Cassandra -> Postgres data migration, so that setting is a
--- misconfiguration.
-validateScimStores :: PostgresMigrationOpts -> Either String ()
-validateScimStores PostgresMigrationOpts {scimTokens, scimExternalIds} =
-  traverse_
-    (maybe (Right ()) Left . uncurry migrationToPostgresqlUnsupported)
-    [ ("spar.yaml: postgresMigration.scimTokens", scimTokens),
-      ("spar.yaml: postgresMigration.scimExternalIds", scimExternalIds)
-    ]
+-- | A store's config path and storage location. Cassandra when
+-- 'postgresMigration' is not set.
+storeLocation :: Text -> (PostgresMigrationOpts -> StorageLocation) -> Opts -> (Text, StorageLocation)
+storeLocation key field opts =
+  ("spar.yaml: postgresMigration." <> key, maybe CassandraStorage field opts.postgresMigration)
 
-validateScimStoresOrThrow :: PostgresMigrationOpts -> IO ()
+scimTokensLocation :: Opts -> (Text, StorageLocation)
+scimTokensLocation = storeLocation "scimTokens" (.scimTokens)
+
+scimExternalIdsLocation :: Opts -> (Text, StorageLocation)
+scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
+
+-- | Rejects SCIM store settings spar cannot serve: @migration-to-postgresql@
+-- (these stores have no Cassandra -> Postgres data migration) and
+-- @postgresql@ without a configured @postgresql@ connection.
+validateScimStores :: Opts -> Either String ()
+validateScimStores opts =
+  traverse_
+    (uncurry (validateStoreLocation opts) . ($ opts))
+    [scimTokensLocation, scimExternalIdsLocation]
+
+-- | Rejects @migration-to-postgresql@ (no data migration exists) and
+-- @postgresql@ when spar has no PostgreSQL connection configured.
+validateStoreLocation :: Opts -> Text -> StorageLocation -> Either String ()
+validateStoreLocation opts key = \case
+  PostgresqlStorage
+    | isNothing opts.postgresql ->
+        Left . Text.unpack $ key <> ": postgresql requires spar.yaml: postgresql to be set"
+  location -> migrationToPostgresqlUnsupported key location
+
+validateScimStoresOrThrow :: Opts -> IO ()
 validateScimStoresOrThrow = either (throwIO . ErrorCall) pure . validateScimStores
 
 -- | Throws an exception if no config file is found.
