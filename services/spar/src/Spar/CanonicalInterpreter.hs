@@ -27,13 +27,17 @@ where
 import qualified Cassandra as Cas
 import Control.Exception (ErrorCall (ErrorCall), throwIO)
 import Control.Monad.Except hiding (mapError)
+import qualified Data.Text as Text
 import qualified Hasql.Pool as Hasql
 import qualified Hasql.Pool.Extended as HasqlPoolExt
 import Imports
 import Polysemy
+import Polysemy.Async (Async, asyncToIOFinal)
+import Polysemy.Conc (Race, interpretRace)
 import Polysemy.Error
 import Polysemy.Input (Input, runInputConst)
 import Polysemy.Internal.Kind
+import Polysemy.Resource (Resource, resourceToIOFinal)
 import Polysemy.TinyLog hiding (err)
 import Servant
 import Spar.App hiding (sparToServerErrorWithLogging)
@@ -66,6 +70,7 @@ import Wire.IdPRawMetadataStore (IdPRawMetadataStore)
 import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
+import Wire.MigrationLock (MigrationLockError, migrationLockErrorToHttpError)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
 import Wire.PostgresMigrationOpts (StorageLocation (..))
 import Wire.Reporter (Reporter)
@@ -76,6 +81,7 @@ import Wire.SamlProtocolSettings (SamlProtocolSettings)
 import Wire.SamlProtocolSettings.Servant (sparRouteToServant)
 import Wire.ScimExternalIdStore (ScimExternalIdStore)
 import Wire.ScimExternalIdStore.Cassandra (scimExternalIdStoreToCassandra)
+import Wire.ScimExternalIdStore.DualWrite (interpretScimExternalIdStoreToCassandraAndPostgres)
 import Wire.ScimExternalIdStore.Postgres (interpretScimExternalIdStoreToPostgres)
 import Wire.ScimSubsystem
 import Wire.ScimSubsystem.Interpreter
@@ -118,6 +124,7 @@ type LowerLevelCanonicalEffs =
      IdPRawMetadataStore,
      SAMLUserStore,
      Embed Cas.Client,
+     Error MigrationLockError,
      Error Hasql.UsageError,
      Error IdpDbError,
      Error TTLError,
@@ -131,6 +138,9 @@ type LowerLevelCanonicalEffs =
      Random,
      Now,
      Embed IO,
+     Race,
+     Async,
+     Resource,
      Final IO
    ]
 
@@ -142,6 +152,7 @@ runSparToIO ctx sem = do
       ctx.sparCtxHasqlPool
       (scimExternalIdsLocation ctx.sparCtxOpts)
       scimExternalIdStoreToCassandra
+      (Just interpretScimExternalIdStoreToCassandraAndPostgres)
       interpretScimExternalIdStoreToPostgres
   scimUserMetaStoreInterpreter <-
     selectStoreInterpreter
@@ -149,8 +160,12 @@ runSparToIO ctx sem = do
       ctx.sparCtxHasqlPool
       (scimUserMetaLocation ctx.sparCtxOpts)
       scimUserMetaStoreToCassandra
+      Nothing
       interpretScimUserMetaStoreToPostgres
   runFinal
+    . resourceToIOFinal
+    . asyncToIOFinal
+    . interpretRace
     . embedToFinal @IO
     . nowToIO
     . randomToIO
@@ -164,6 +179,7 @@ runSparToIO ctx sem = do
     . ttlErrorToSparError
     . idpDbErrorToSparError
     . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
+    . Polysemy.Error.mapError (httpErrorToSparError . migrationLockErrorToHttpError)
     . interpretClientToIO (sparCtxCas ctx)
     . samlUserStoreToCassandra
     . idpRawMetadataStoreToCassandra
@@ -191,22 +207,33 @@ runSparToIO ctx sem = do
     . interpretIdPSubsystem (enableIdPByEmailDiscovery . sparCtxOpts $ ctx)
     $ sem
 
--- | Picks a store interpreter from its storage location. The Postgres
--- interpreter gets spar's hasql pool. 'validateScimStores' rejects the failing
--- cases at startup already; failing here too avoids silently serving an empty
--- store.
+-- | Picks a store interpreter from its storage location:
+-- @migration-to-postgresql@ selects the dual-write backend (Cassandra stays the
+-- source of truth, every write and delete is mirrored to Postgres while
+-- background-worker backfills Postgres); stores without a data migration pass
+-- 'Nothing' and reject it. The Postgres-backed interpreters get spar's hasql
+-- pool. 'validateScimStores' rejects a missing pool at startup
+-- already; failing here too avoids silently serving the wrong store.
 selectStoreInterpreter ::
   Opts ->
   Maybe HasqlPoolExt.Pool ->
   (Text, StorageLocation) ->
   (Sem (e ': r) a -> Sem r a) ->
+  Maybe (Sem (e ': Input HasqlPoolExt.Pool ': r) a -> Sem (Input HasqlPoolExt.Pool ': r) a) ->
   (Sem (e ': Input HasqlPoolExt.Pool ': r) a -> Sem (Input HasqlPoolExt.Pool ': r) a) ->
   IO (Sem (e ': r) a -> Sem r a)
-selectStoreInterpreter opts mPool (key, location) cassandra postgres = do
+selectStoreInterpreter opts mPool (key, location) cassandra mDualWrite postgres = do
   either (throwIO . ErrorCall) pure $ validateStoreLocation opts key location
-  case (location, mPool) of
-    (PostgresqlStorage, Just pool) -> pure $ runInputConst pool . postgres . raiseUnder
-    _ -> pure cassandra
+  let withPool interpreter = case mPool of
+        Just pool -> pure $ runInputConst pool . interpreter . raiseUnder
+        Nothing -> throwIO . ErrorCall $ Text.unpack key <> ": no PostgreSQL pool"
+  case (location, mDualWrite) of
+    (CassandraStorage, _) -> pure cassandra
+    (MigrationToPostgresql, Just dualWrite) -> withPool dualWrite
+    (MigrationToPostgresql, Nothing) ->
+      throwIO . ErrorCall $
+        Text.unpack key <> ": migration-to-postgresql is not supported (no data migration exists)"
+    (PostgresqlStorage, _) -> withPool postgres
 
 iParseException :: (Member (Error SparError) r) => InterpreterFor (Error ParseException) r
 iParseException = Polysemy.Error.mapError (httpErrorToSparError . parseExceptionToHttpError)

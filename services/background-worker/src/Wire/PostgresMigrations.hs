@@ -32,6 +32,7 @@ import Wire.DomainRegistrationStore.Migration
 import Wire.Migration (MigrationOptions)
 import Wire.NonceStore.Migration
 import Wire.PasswordResetCodeStore.Migration
+import Wire.ScimExternalIdStore.Migration qualified as ScimExternalIdStore
 import Wire.TeamFeatureStore.Migration
 import Wire.UserStore.Migration qualified as UserStore
 
@@ -202,6 +203,24 @@ customBackend migOpts = do
   Log.info logger $ Log.msg (Log.val "started custom backend migration")
   pure $ do
     Log.info logger $ Log.msg (Log.val "cancelling custom backend migration")
+    cancel migrationLoop
+
+scimExternalIds :: MigrationOptions -> AppT IO CleanupAction
+scimExternalIds migOpts = do
+  cassClient <- asks (.cassandraSpar)
+  pgPool <- asks (.hasqlPool)
+  logger <- asks (.logger)
+  Log.info logger $ Log.msg (Log.val "starting scim external ids migration")
+  count <- register $ counter $ Prometheus.Info "wire_scim_external_ids_migrated_to_pg" "Number of scim external ids migrated to Postgresql"
+  finished <- register $ counter $ Prometheus.Info "wire_scim_external_ids_migration_finished" "Whether the scim external ids migration to Postgresql is finished successfully"
+  failed <- register $ counter $ Prometheus.Info "wire_scim_external_ids_migration_failed" "Whether the scim external ids migration to Postgresql has failed"
+  duration <- register $ vector "outcome" $ histogram (Prometheus.Info "wire_scim_external_ids_migration_duration_seconds" "Duration of scim external ids migration attempts") defaultBuckets
+
+  migrationLoop <- async . lift $ ScimExternalIdStore.migrateScimExternalIdsLoop migOpts cassClient pgPool logger count finished failed duration
+
+  Log.info logger $ Log.msg (Log.val "started scim external ids migration")
+  pure $ do
+    Log.info logger $ Log.msg (Log.val "cancelling scim external ids migration")
     cancel migrationLoop
 
 connections :: MigrationOptions -> AppT IO CleanupAction
