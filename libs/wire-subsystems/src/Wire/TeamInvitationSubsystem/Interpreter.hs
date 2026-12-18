@@ -277,7 +277,15 @@ createInvitation' tid scimAccount inviteeRole mbInviterUid inviterEmail invReque
     for_ scimAccount $ \(_, createAccount) -> do
       reserved <- Store.reserveScimInvitation tid email iid claimExpiresAt
       unless reserved $ throw ScimInvitationEmailTaken
-      created <- createAccount expiresAt
+      -- Spread the cleanup of SCIM users provisioned in bulk over up
+      -- to a day, so `pendingActivationCleanup` does not delete them
+      -- in one burst (WPB-30768).  This only delays the cleanup; the
+      -- invitation itself still expires at `expiresAt`.  If TTL is
+      -- less than 20 (eg. in integration tests), the upper bound of
+      -- for the jitter is less than 24h proportionally.
+      jitterFraction <- (/ 1_000_000) . fromInteger <$> Random.nDigitNumber 6
+      let cleanupJitter = jitterFraction * min (24 * 60 * 60) (0.05 * realToFrac timeout)
+      created <- createAccount (addUTCTime cleanupJitter expiresAt)
       unless created $ do
         Store.cancelScimInvitation tid email iid
         throw ScimInvitationHandleTaken
