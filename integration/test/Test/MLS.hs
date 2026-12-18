@@ -657,6 +657,23 @@ testRemoteAddUser = do
     resp.status `shouldMatchInt` 422
     resp.json %. "label" `shouldMatch` "federation-not-implemented"
 
+testClientRemovedBeforeMLSProposal :: (HasCallStack) => App ()
+testClientRemovedBeforeMLSProposal = do
+  alice <- randomUser OwnDomain def
+  [alice1, alice2] <- traverse (createMLSClient def) [alice, alice]
+  void $ uploadNewKeyPackage def alice2
+  conv <- createNewGroup def alice1
+  void $ createAddCommit alice1 conv [alice] >>= sendAndConsumeCommitBundle
+
+  withWebSocket alice2 $ \ws -> do
+    void $ deleteClient alice1 alice2.client >>= getBody 200
+    let relevant n = isUserClientRemoveNotif n ||~ isNewMLSMessageNotif n
+    [removed, proposal] <- awaitNMatches 2 relevant ws
+    nPayload removed %. "type" `shouldMatch` "user.client-remove"
+    nPayload removed %. "client.id" `shouldMatch` alice2.client
+    nPayload proposal %. "type" `shouldMatch` "conversation.mls-message-add"
+    nPayload proposal %. "qualified_conversation" `shouldMatch` convIdToQidObject conv
+
 testRemoteRemoveClient :: (HasCallStack) => Ciphersuite -> App ()
 testRemoteRemoveClient suite = do
   [alice, bob] <- createAndConnectUsers [OwnDomain, OtherDomain]
