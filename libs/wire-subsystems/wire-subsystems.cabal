@@ -383,6 +383,7 @@ library
     Wire.GalleyAPIAccess
     Wire.GalleyAPIAccess.Rpc
     Wire.GundeckAPIAccess
+    Wire.HandleVisibility
     Wire.HashPassword
     Wire.HashPassword.Argon2id
     Wire.HashPassword.Interpreter
@@ -696,6 +697,7 @@ test-suite wire-subsystems-tests
     Wire.FederationAPIAccess.GalleySpec
     Wire.FederationConfigSubsystem.InterpreterSpec
     Wire.FederationSubsystem.InternalsSpec
+    Wire.HandleVisibilitySpec
     Wire.HashPassword.InterpreterSpec
     Wire.IdPSubsystem.InterpreterSpec
     Wire.MeetingNotifierSpec

@@ -435,8 +435,16 @@ instance SetFeatureConfig SearchVisibilityInboundConfig where
   -- the search index gets the effective status also when the lock changes
   -- (internal PATCH). Runs on every change, not only when the status differs:
   -- in the PATCH, the old feature is not lock-resolved.
+  --
+  -- A change of config.visibility alone can flip the team between
+  -- searchable-by-own-team and -all-teams (e.g. handle-and-name -> none), so
+  -- the RPC's 'status' (meaning "searchable by all teams") is derived from the
+  -- effective visibility, not from the feature status.
   afterFeatureSet _originUser tid _oldFeature newFeature =
-    updateSearchVisibilityInbound $ Multi.TeamStatus tid newFeature.status
+    updateSearchVisibilityInbound . Multi.TeamStatus tid $
+      if inboundSearchableByAllTeams newFeature
+        then FeatureStatusEnabled
+        else FeatureStatusDisabled
 
 instance SetFeatureConfig MLSConfig where
   type

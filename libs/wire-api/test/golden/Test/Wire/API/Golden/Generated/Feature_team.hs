@@ -72,4 +72,4 @@ testObject_Feature_team_16 :: Feature SndFactorPasswordChallengeConfig
 testObject_Feature_team_16 = Feature FeatureStatusDisabled SndFactorPasswordChallengeConfig
 
 testObject_Feature_team_17 :: Feature SearchVisibilityInboundConfig
-testObject_Feature_team_17 = Feature FeatureStatusEnabled SearchVisibilityInboundConfig
+testObject_Feature_team_17 = Feature FeatureStatusEnabled (SearchVisibilityInboundConfig InboundVisibilityHandleAndName)
