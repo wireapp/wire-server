@@ -72,7 +72,7 @@ import Wire.CodeStore.Cassandra (interpretCodeStoreToCassandra)
 import Wire.CodeStore.DualWrite (interpretCodeStoreToCassandraAndPostgres)
 import Wire.CodeStore.Postgres (interpretCodeStoreToPostgres)
 import Wire.ConversationStore (ConversationStore, MLSCommitLockStore)
-import Wire.ConversationStore.Cassandra (MigrationError (..), interpretConversationStoreByMigration, interpretMLSCommitLockStoreToCassandra)
+import Wire.ConversationStore.Cassandra (MigrationError (..), interpretConversationStoreByMigration)
 import Wire.ConversationSubsystem (ConversationSubsystem)
 import Wire.ConversationSubsystem.Interpreter (ConversationSubsystemError, GroupInfoCheckEnabled (..), IntraListing (..), interpretConversationSubsystem)
 import Wire.ExternalAccess (ExternalAccess)
@@ -99,6 +99,7 @@ import Wire.LegalHoldStore.Postgres (interpretLegalHoldStoreWithPostgresTeamMemb
 import Wire.Licensing.Effect (Licensing)
 import Wire.Licensing.Interpreter (runLicense)
 import Wire.Licensing.License qualified as Licensing
+import Wire.MLSCommitLockStore.CassandraAndPostgres (interpretMLSCommitLockStoreToCassandraAndPostgres)
 import Wire.MeetingNotifier (MeetingNotifier)
 import Wire.MeetingNotifier.NoOpInterpreter (discardMeetingNotifier)
 import Wire.MigrationLock (MigrationLockError)
@@ -332,7 +333,7 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . runInputConst @(Maybe GroupInfoCheckEnabled) (GroupInfoCheckEnabled <$> env.checkGroupInfo)
     . runInputConst @(Maybe GuestLinkTTLSeconds) env.guestLinkTTLSeconds
     . runInputConst @FanoutLimit (currentFanoutLimit env.maxTeamSize env.maxFanoutSize)
-    . interpretMLSCommitLockStoreToCassandra env.cassandraGalley
+    . interpretMLSCommitLockStoreToCassandraAndPostgres env.cassandraGalley env.hasqlPool env.mlsCommitLockGuard
     . interpretProposalStoreToCassandra
     . interpretServiceStoreToCassandra env.cassandraBrig
     . interpretUserGroupStoreToPostgres
