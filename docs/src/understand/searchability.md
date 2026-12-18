@@ -124,7 +124,7 @@ The effective visibility has these results:
 
 - `handle-and-name`: members of other teams find the members of this team with full-text search, if the outbound settings of the searcher allow it, and with the exact-handle search.
 - `handle-only`: only members of the same team find the members of this team with full-text search. Users outside the team still find them with the exact-handle search and the handle lookup endpoints. This is the historic behavior of `disabled`.
-- `none`: only members of the same team find the members of this team, with full-text search, with the exact-handle search and with the handle lookup endpoints (refer to [Handle lookup](#handle-lookup)). For users outside the team, a handle of a member of this team looks like a handle that does not exist.
+- `none`: only members of the same team find the members of this team, with full-text search, with the exact-handle search and with the handle lookup endpoints (refer to [Handle lookup](#handle-lookup)). Users outside the team cannot resolve a handle of a member of this team to a user. The handle availability checks still report the handle as in use, because handles are unique across all teams (refer to [Handle lookup](#handle-lookup)).
 
 `handle-and-name` and `handle-only` only change the full-text search. `none` also changes the exact-handle search and the handle lookup endpoints. Members of the same team always find each other.
 
@@ -138,6 +138,9 @@ PUT /teams/{tid}/features/searchVisibilityInbound
 {"status": "enabled"}
 {"status": "enabled", "config": {"visibility": "none"}}
 ```
+
+#### WARNING
+A `PUT` without `config` does not keep the stored visibility: it sets the visibility to `handle-and-name`. For example, if a team has `none` and a client that does not know `config` sends `{"status": "enabled"}`, the members of the team become visible to other teams again. Always send `config` with `PUT`. The internal `PATCH /i/teams/{tid}/features/searchVisibilityInbound` keeps the stored `config` if the request has no `config`.
 
 `GET /teams/{tid}/features/searchVisibilityInbound` always returns `config`, also for teams that never set it:
 
@@ -325,16 +328,13 @@ These endpoints resolve a handle outside of `GET /search/contacts`.
 `POST /list-users` with `qualified_handles` returns the profiles of up to four users by their handles. The profile contains the user ID. The deprecated endpoints `GET /users?handles=...`, `GET /users/by-handle/{domain}/{handle}` and `GET /users/handles/{handle}` (API versions before 2) work the same way. These endpoints do not check the team role of the searcher or the team search visibility. Two settings restrict them:
 
 - `setSearchSameTeamOnly`: if the setting is `true` and the searcher is a member of a team, the endpoints return only members of the searcher's team.
-- `searchVisibilityInbound` with the effective visibility `none`: the endpoints do not return a user of another team if the target's team has the effective visibility `none`. A user who is not a member of a team is not protected. The visibilities `handle-and-name` and `handle-only` do not restrict these endpoints.
+- `searchVisibilityInbound` with the effective visibility `none`: the endpoints do not return a user of another team if the target's team has the effective visibility `none`. A user who is not a member of a team is not protected. The visibilities `handle-and-name` and `handle-only` do not restrict these endpoints. If galley does not know the target's team (for example, because the team was just deleted), the backend handles the team as if it had the effective visibility `none`. This applies to every path that honours `none`: these endpoints, the exact-handle search of `GET /search/contacts` and the federated handle lookups.
 
-`HEAD /handles/{handle}` only tells whether a handle is in use (HTTP 200) or free (HTTP 404). `POST /handles` returns the handles of a list that are free. Before API version 7, the paths are `HEAD /users/handles/{handle}` and `POST /users/handles`. These endpoints return no user data. Only `searchVisibilityInbound` with the effective visibility `none` applies to them, with the same rule as above: if the handle belongs to a user of another team and that team has the effective visibility `none`, the endpoints report the handle as free. Thus a hidden handle looks exactly like a handle that does not exist.
-
-#### NOTE
-A handle that is reported as free can still belong to a hidden user. If the searcher tries to take such a handle with `PUT /self/handle`, the request fails with HTTP 409 `handle-exists`, the same as for any handle that is in use.
+`HEAD /handles/{handle}` only tells whether a handle is in use (HTTP 200) or free (HTTP 404). `POST /handles` returns the handles of a list that are free. Before API version 7, the paths are `HEAD /users/handles/{handle}` and `POST /users/handles`. These endpoints return no user data, and no search setting applies to them: they always report a handle that is in use as in use, also if the owner's team has the effective visibility `none`. Handles are unique across all teams, so a user could not take a hidden handle anyway (`PUT /self/handle` fails with HTTP 409 `handle-exists`). These endpoints show only that a handle exists, not who owns it.
 
 ## Test a change
 
-The backend uses a changed setting for the next search request. A change to the `searchVisibilityInbound` team feature (the status or `config.visibility`) updates the search index entries of all members of the team. The search index can need some seconds before the new value is visible in full-text search results. The handle checks for the visibility `none` do not use the search index and apply immediately.
+The backend uses a changed setting for the next search request. A change to the `searchVisibilityInbound` team feature (the status or `config.visibility`) updates the search index entries of all members of the team. The search index can need some seconds before the new value is visible in full-text search results. The handle lookups for the visibility `none` do not use the search index and apply immediately.
 
 Clients keep a local cache of users that they already know, for example from earlier searches, connections and conversations. A client can show these users in the search UI, also when the backend does not return them. Thus a test in a client can show results that do not agree with the settings. To test a change, use one of these methods:
 

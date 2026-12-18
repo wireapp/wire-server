@@ -95,7 +95,7 @@ interpretGalleyAPIAccessToRpc disabledVersions galleyEndpoint =
           GetTeamLegalHoldStatus id' -> getTeamLegalHoldStatus id'
           GetTeamSearchVisibility id' -> getTeamSearchVisibility id'
           GetFeatureConfigForTeam tid -> getFeatureConfigForTeam tid
-          GetFeatureConfigForTeamOrDefault tid -> getFeatureConfigForTeamOrDefault tid
+          LookupFeatureConfigForTeam tid -> lookupFeatureConfigForTeam tid
           GetUserLegalholdStatus id' tid -> getUserLegalholdStatus id' tid
           ChangeTeamStatus id' ts m_al -> changeTeamStatus id' ts m_al
           FinalizeDeleteTeam lusr mconn tid -> finalizeDeleteTeam lusr mconn tid
@@ -518,11 +518,11 @@ getFeatureConfigForTeam tid = do
         . paths ["i", "teams", toByteString' tid, "features", featureNameBS @feature]
         . expect2xx
 
--- | Like 'getFeatureConfigForTeam', but fails safe during rolling deploys:
--- if galley does not know the feature yet (404), return it as /disabled/
--- rather than failing the request.  Any other non-2xx status still throws.
--- (Pattern: 'getUserLegalholdStatus'.)
-getFeatureConfigForTeamOrDefault ::
+-- | Like 'getFeatureConfigForTeam', but returns 'Nothing' if galley does not
+-- know the team (404, see @assertTeamExists@), e.g. a team that was just
+-- deleted, instead of failing the request.  The caller decides what a missing
+-- team means.  Any other non-2xx status still throws.
+lookupFeatureConfigForTeam ::
   forall feature r.
   ( IsFeatureConfig feature,
     Typeable feature,
@@ -531,19 +531,17 @@ getFeatureConfigForTeamOrDefault ::
     Member TinyLog r
   ) =>
   TeamId ->
-  Sem (Input Endpoint : r) (LockableFeature feature)
-getFeatureConfigForTeamOrDefault tid = do
+  Sem (Input Endpoint : r) (Maybe (LockableFeature feature))
+lookupFeatureConfigForTeam tid = do
   rs <- galleyRequest req
   case Bilge.statusCode rs of
     404 -> do
       warn $
-        msg (val "galley returned 404 for feature; treating as disabled")
+        msg (val "galley returned 404 for team feature (team not found)")
           . field "feature" (featureNameBS @feature)
           . field "team" (toByteString' tid)
-      -- galley does not know the feature -> fail safe: disabled, regardless
-      -- of what the instance default would be.
-      pure $ setLockableFeatureStatus defUnlockedFeature FeatureStatusDisabled
-    _ -> decodeBodyOrThrow "galley" rs
+      pure Nothing
+    _ -> Just <$> decodeBodyOrThrow "galley" rs
   where
     req =
       method GET

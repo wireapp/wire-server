@@ -178,10 +178,10 @@ runUserSubsystem authInterpreter appInterpreter clientInterpreter =
         getUserProfilesWithErrorsImpl self others
       UpdateUserProfile self mconn mb update ->
         updateUserProfileImpl self mconn mb update
-      CheckHandle msearcher uhandle ->
-        checkHandleImpl msearcher uhandle
-      CheckHandles msearcher hdls cnt ->
-        checkHandlesImpl msearcher hdls cnt
+      CheckHandle uhandle ->
+        checkHandleImpl uhandle
+      CheckHandles hdls cnt ->
+        checkHandlesImpl hdls cnt
       UpdateHandle uid mconn mb uhandle ->
         updateHandleImpl uid mconn mb uhandle
       LookupLocaleWithDefault luid ->
@@ -1005,45 +1005,17 @@ updateHandleImpl (tUnqualified -> uid) mconn updateOrigin uhandle = do
   syncUserIndex uid
   generateUserEvent uid mconn (mkProfileUpdateHandleEvent uid newHandle)
 
-checkHandleImpl ::
-  ( Member (Error UserSubsystemError) r,
-    Member UserStore r,
-    Member GalleyAPIAccess r
-  ) =>
-  Maybe (Local UserId) ->
-  Text ->
-  Sem r CheckHandleResp
-checkHandleImpl msearcher uhandle = do
+checkHandleImpl :: (Member (Error UserSubsystemError) r, Member UserStore r) => Text -> Sem r CheckHandleResp
+checkHandleImpl uhandle = do
   xhandle :: Handle <- Handle.parseHandle uhandle & maybe (throw UserSubsystemInvalidHandle) pure
   when (isBlacklistedHandle xhandle) $
     throw UserSubsystemInvalidHandle
   owner <- lookupHandle xhandle
-  case owner of
-    Nothing -> pure CheckHandleNotFound
-    Just ownerId -> do
-      -- searchVisibilityInbound (visibility = none): if the handle belongs to
-      -- a user of another team and the owner's team blocks handles, respond
-      -- as if the handle were free -- the only answer that does not leak its
-      -- existence.
-      mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
-      hidden <- handleHiddenFromCaller mSearcherTeam ownerId
-      pure $ if hidden then CheckHandleNotFound else CheckHandleFound
-
--- | For the handle availability checks: is the handle of @ownerId@ hidden from
--- the caller (see 'handleHiddenFrom')?  Trusted internal callers pass 'Nothing'
--- as the searcher team and always get the real answer.
-handleHiddenFromCaller ::
-  ( Member UserStore r,
-    Member GalleyAPIAccess r
-  ) =>
-  -- | team of the searcher, 'Nothing' for trusted internal callers
-  Maybe (Maybe TeamId) ->
-  UserId ->
-  Sem r Bool
-handleHiddenFromCaller Nothing _ = pure False
-handleHiddenFromCaller (Just searcherTeam) ownerId = do
-  ownerTeam <- (>>= (.teamId)) <$> getUser ownerId
-  handleHiddenFrom searcherTeam ownerTeam
+  if isJust owner
+    then -- Handle is taken (=> getHandleInfo will return 200)
+      pure CheckHandleFound
+    else -- Handle is free and can be taken
+      pure CheckHandleNotFound
 
 hasE2EId :: (Member GalleyAPIAccess r) => StoredUser -> Sem r Bool
 hasE2EId user =
@@ -1058,32 +1030,19 @@ hasE2EId user =
 
 -- | checks for handles @check@ to be available and returns
 --   at maximum @num@ of them
-checkHandlesImpl ::
-  ( Member UserStore r,
-    Member GalleyAPIAccess r
-  ) =>
-  Maybe (Local UserId) ->
-  [Handle] ->
-  Word ->
-  Sem r [Handle]
-checkHandlesImpl msearcher check num = do
-  mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
-  let collectFree free _ 0 = pure free
-      collectFree free [] _ = pure free
-      collectFree free (h : hs) n =
-        if isBlacklistedHandle h
-          then collectFree free hs n
-          else do
-            owner <- glimpseHandle h
-            -- searchVisibilityInbound: if the handle belongs to a user of
-            -- another team and the owner's team blocks handles, report the
-            -- handle as free -- the only answer that does not leak its
-            -- existence.
-            available <- maybe (pure True) (handleHiddenFromCaller mSearcherTeam) owner
-            if available
-              then collectFree (h : free) hs (n - 1)
-              else collectFree free hs n
-  reverse <$> collectFree [] check num
+checkHandlesImpl :: (Member UserStore r) => [Handle] -> Word -> Sem r [Handle]
+checkHandlesImpl check num = reverse <$> collectFree [] check num
+  where
+    collectFree free _ 0 = pure free
+    collectFree free [] _ = pure free
+    collectFree free (h : hs) n =
+      if isBlacklistedHandle h
+        then collectFree free hs n
+        else do
+          owner <- glimpseHandle h
+          case owner of
+            Nothing -> collectFree (h : free) hs (n - 1)
+            Just _ -> collectFree free hs n
 
 -------------------------------------------------------------------------------
 -- Search

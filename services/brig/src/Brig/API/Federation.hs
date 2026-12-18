@@ -191,16 +191,20 @@ getUserByHandle domain handle = do
           mProfile <- liftSem $ UserSubsystem.getLocalUserProfile localOwnerId
           case mProfile of
             Nothing -> pure Nothing
-            Just profile -> do
-              -- searchVisibilityInbound (federated, inbound-only): only the
-              -- effective visibility of the target's team applies.  If it is
-              -- none, the handle does not resolve, not even by exact handle.
-              -- (A teamless target is never protected.)
-              targetBlocks <- liftSem $ teamBlocksHandles (profileTeam profile)
-              pure . fmap (V.Versioned @V.V18) $
-                if profileSearchable profile && not targetBlocks
-                  then Just profile
-                  else Nothing
+            Just profile
+              -- Cheap local check first, so galley is only asked when the
+              -- profile would otherwise be returned.
+              | not (profileSearchable profile) -> pure Nothing
+              | otherwise -> do
+                  -- searchVisibilityInbound (federated, inbound-only): only the
+                  -- effective visibility of the target's team applies.  If it is
+                  -- none, the handle does not resolve, not even by exact handle.
+                  -- (A teamless target is never protected.)
+                  targetBlocks <- liftSem $ teamBlocksHandles (profileTeam profile)
+                  pure $
+                    if targetBlocks
+                      then Nothing
+                      else Just (V.Versioned @V.V18 profile)
 
 getUsersByIds ::
   (Member UserSubsystem r) =>
@@ -310,10 +314,14 @@ searchUsers domain (SearchRequest searchTerm mTeam mOnlyInTeams mbUserTypeFilter
                 then do
                   mFoundUser <- lift . liftSem $ UserSubsystem.getLocalUserProfile localFoundUser
                   filtered <- fmap contactFromProfile <$> filterHandleResults localFoundUser (maybeToList mFoundUser)
-                  -- searchVisibilityInbound (federated, inbound-only): only
-                  -- the effective visibility of the target's team applies.
-                  targetBlocks <- lift . liftSem $ teamBlocksHandles mFoundUserTeamId
-                  pure $ if targetBlocks then [] else filtered
+                  case filtered of
+                    -- Nothing left after the local checks: no need to ask galley.
+                    [] -> pure []
+                    _ -> do
+                      -- searchVisibilityInbound (federated, inbound-only): only
+                      -- the effective visibility of the target's team applies.
+                      targetBlocks <- lift . liftSem $ teamBlocksHandles mFoundUserTeamId
+                      pure $ if targetBlocks then [] else filtered
                 else pure []
           let filterTypes = case mbUserTypeFilter of
                 Just [] -> id

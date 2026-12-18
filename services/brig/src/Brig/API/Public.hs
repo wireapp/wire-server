@@ -1240,24 +1240,20 @@ changeSupportedProtocols u conn (Public.SupportedProtocolUpdate prots) =
   where
     upd = def {supportedProtocols = Just prots}
 
--- | (checking handles is allowed as long as you have *any* account; the
--- zusr is used to enforce the searchVisibilityInbound handle blocking,
--- not for authorization.)
+-- | (zusr is ignored by this handler, ie. checking handles is allowed as long as you have
+-- *any* account.)
 checkHandle :: (Member UserSubsystem r) => UserId -> Text -> Handler r ()
-checkHandle uid hndl = do
-  luid <- qualifyLocal uid
-  lift (liftSem $ User.checkHandle (Just luid) hndl) >>= \case
+checkHandle _uid hndl =
+  lift (liftSem $ User.checkHandle hndl) >>= \case
     API.CheckHandleFound -> pure ()
     API.CheckHandleNotFound -> throwStd (errorToWai @'E.HandleNotFound)
 
--- | (checking handles is allowed as long as you have *any* account; the
--- zusr is used to enforce the searchVisibilityInbound handle blocking,
--- not for authorization.)
+-- | (zusr is ignored by this handler, ie. checking handles is allowed as long as you have
+-- *any* account.)
 checkHandles :: (Member UserSubsystem r) => UserId -> Public.CheckHandles -> Handler r [Handle]
-checkHandles uid (Public.CheckHandles hs num) = do
-  luid <- qualifyLocal uid
+checkHandles _ (Public.CheckHandles hs num) = do
   let handles = mapMaybe Handle.parseHandle (fromRange hs)
-  lift $ liftSem $ API.checkHandles (Just luid) handles (fromRange num)
+  lift $ liftSem $ API.checkHandles handles (fromRange num)
 
 -- | This endpoint returns UserHandleInfo instead of UserProfile for backwards
 -- compatibility, whereas the corresponding qualified endpoint (implemented by

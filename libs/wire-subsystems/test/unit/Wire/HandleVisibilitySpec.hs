@@ -87,6 +87,8 @@ spec = do
       runFakeGalley [] (handleHiddenFrom (Just tidA) (Just tidB)) `shouldBe` ([tidB], False)
     it "only the owner's team counts (inbound only)" $
       runFakeGalley [tidA] (handleHiddenFrom (Just tidA) (Just tidB)) `shouldBe` ([tidB], False)
+    it "owner team unknown to galley (404): hidden (fails closed)" $
+      runFakeGalley [] (handleHiddenFrom (Just tidA) (Just tidGone)) `shouldBe` ([tidGone], True)
     it "teamless owner: not hidden, without asking galley" $
       runFakeGalley [tidA] (handleHiddenFrom (Just tidA) Nothing) `shouldBe` ([], False)
 
@@ -110,8 +112,8 @@ spec = do
       map fst kept `shouldBe` ["a", "c", "none"]
 
 -- | Galley stub: the teams in the list have searchVisibilityInbound enabled
--- with visibility none, all others have it disabled.  Records which teams were
--- queried.
+-- with visibility none, 'tidGone' is unknown (404), all others have it
+-- disabled.  Records which teams were queried.
 runFakeGalley :: [TeamId] -> Sem '[GalleyAPIAccess] a -> ([TeamId], a)
 runFakeGalley blocking =
   first reverse
@@ -119,9 +121,10 @@ runFakeGalley blocking =
     . runState []
     . reinterpret
       ( \case
-          GetFeatureConfigForTeamOrDefault tid -> do
+          LookupFeatureConfigForTeam tid -> do
             modify (tid :)
-            pure (fakeFeature tid)
+            -- tidGone: galley does not know the team (404)
+            pure $ if tid == tidGone then Nothing else Just (fakeFeature tid)
           _ -> error "runFakeGalley: unexpected galley call"
       )
   where
@@ -140,6 +143,10 @@ tidA = either error id . Id.parseIdFromText $ "17c59b18-57d6-11ea-9220-8bbf5eee9
 
 tidB :: TeamId
 tidB = either error id . Id.parseIdFromText $ "27c59b18-57d6-11ea-9220-8bbf5eee961a"
+
+-- | A team galley does not know (404), e.g. one that was just deleted.
+tidGone :: TeamId
+tidGone = either error id . Id.parseIdFromText $ "47c59b18-57d6-11ea-9220-8bbf5eee961a"
 
 tidC :: TeamId
 tidC = either error id . Id.parseIdFromText $ "37c59b18-57d6-11ea-9220-8bbf5eee961a"

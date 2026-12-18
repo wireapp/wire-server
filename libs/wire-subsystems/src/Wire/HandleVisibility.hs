@@ -38,17 +38,18 @@ import Data.Map qualified as Map
 import Imports
 import Polysemy
 import Wire.API.Team.Feature (SearchVisibilityInboundConfig, inboundBlocksHandles)
-import Wire.GalleyAPIAccess (GalleyAPIAccess, getFeatureConfigForTeamOrDefault)
+import Wire.GalleyAPIAccess (GalleyAPIAccess, lookupFeatureConfigForTeam)
 
 -- | Does this team block cross-team handle resolution (searchVisibilityInbound
 -- enabled with visibility = none)?  Users without a team have no feature and
--- never block.  A galley 404 for the feature is treated as disabled (fail-safe
--- open, see 'getFeatureConfigForTeamOrDefault').
+-- never block.  If galley does not know the team (404: e.g. it was just
+-- deleted), this fails closed: the team blocks.  A missing team has nothing to
+-- show, and failing open would expose a team that may be set to none.
 teamBlocksHandles :: (Member GalleyAPIAccess r) => Maybe TeamId -> Sem r Bool
 teamBlocksHandles =
   maybe
     (pure False)
-    (fmap inboundBlocksHandles . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityInboundConfig)
+    (fmap (maybe True inboundBlocksHandles) . lookupFeatureConfigForTeam @_ @SearchVisibilityInboundConfig)
 
 -- | Pure decision.  Intra-team (including teamless <-> teamless) is never
 -- blocked.  Cross-team, only the owner's team decides (inbound only): the

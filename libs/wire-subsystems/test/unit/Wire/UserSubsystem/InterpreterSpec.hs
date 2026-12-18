@@ -929,7 +929,7 @@ spec = describe "UserSubsystem.Interpreter" do
         not (isBlacklistedHandle handle) ==>
           let localBackend = def {users = [alice {managedBy = Just ManagedByWire, handle = Just handle} :: StoredUser]}
               checkHandleResp =
-                runNoFederationStack localBackend mempty config $ checkHandle Nothing (fromHandle handle)
+                runNoFederationStack localBackend mempty config $ checkHandle (fromHandle handle)
            in checkHandleResp === CheckHandleFound
 
     prop
@@ -938,7 +938,7 @@ spec = describe "UserSubsystem.Interpreter" do
         not (isBlacklistedHandle handle) ==>
           let localBackend = def {users = []}
               checkHandleResp =
-                runNoFederationStack localBackend mempty config $ checkHandle Nothing (fromHandle handle)
+                runNoFederationStack localBackend mempty config $ checkHandle (fromHandle handle)
            in checkHandleResp === CheckHandleNotFound
 
     prop
@@ -950,7 +950,7 @@ spec = describe "UserSubsystem.Interpreter" do
 
               runCheckHandles :: [Handle] -> [Handle]
               runCheckHandles handles = runNoFederationStack localBackend mempty config do
-                checkHandles Nothing handles maxCount
+                checkHandles handles maxCount
 
               takenHandles = snd <$> storedUsersAndHandles
               freeHandles = runCheckHandles (S.toList randomHandles)
@@ -961,105 +961,29 @@ spec = describe "UserSubsystem.Interpreter" do
 
     describe "searchVisibilityInbound handle blocking" do
       prop
-        "checkHandle is blocked iff the effective inbound visibility of the owner's team is none"
-        \( (ActiveStoredUser aliceNoTeam),
-           (ActiveStoredUser bobNoHandle),
+        "availability checks ignore searchVisibilityInbound: a handle of a none team is still taken"
+        \( (ActiveStoredUser bobNoHandle),
            (bobHandle :: Handle),
-           teamA,
            teamB,
-           domain,
            (config :: UserSubsystemConfig)
            ) ->
+            -- Handles are unique across all teams, so reporting a hidden handle
+            -- as free would not hide it (PUT /self/handle fails with
+            -- handle-exists) and would mislead the user picking a handle.
             not (isBlacklistedHandle bobHandle) ==>
-              let runCheckHandle galleyConfigs searcherTeam ownerTeam =
+              let bob = bobNoHandle {teamId = Just teamB, handle = Just bobHandle, managedBy = Just ManagedByWire} :: StoredUser
+                  checkResp =
                     run
                       . userSubsystemErrorEitherUnsafe
-                      . interpretNoFederationStack
-                        (def {users = [alice searcherTeam, bob ownerTeam]})
-                        mempty
-                        galleyConfigs
-                        config
-                      $ checkHandle (Just (toLocalUnsafe domain aliceNoTeam.id)) (fromHandle bobHandle)
-
-                  alice t = aliceNoTeam {teamId = t} :: StoredUser
-                  bob t = bobNoHandle {teamId = t, handle = Just bobHandle, managedBy = Just ManagedByWire} :: StoredUser
-               in conjoin
-                    [ -- disabled: historic behaviour, handles always resolve
-                      runCheckHandle featDisabled (Just teamA) (Just teamA) === Right CheckHandleFound,
-                      runCheckHandle featDisabled (Just teamA) (Just teamB) === Right CheckHandleFound,
-                      runCheckHandle featDisabled Nothing (Just teamB) === Right CheckHandleFound,
-                      runCheckHandle featDisabled (Just teamA) Nothing === Right CheckHandleFound,
-                      runCheckHandle featDisabled Nothing Nothing === Right CheckHandleFound,
-                      -- enabled + handle-only: handles resolve
-                      runCheckHandle featHandleOnly (Just teamA) (Just teamB) === Right CheckHandleFound,
-                      runCheckHandle featHandleOnly Nothing (Just teamB) === Right CheckHandleFound,
-                      -- enabled + none: intra-team and teamless <-> teamless still
-                      -- resolve; a cross-team owner in a blocking team is hidden
-                      runCheckHandle featNone (Just teamA) (Just teamA) === Right CheckHandleFound,
-                      runCheckHandle featNone Nothing Nothing === Right CheckHandleFound,
-                      runCheckHandle featNone (Just teamA) (Just teamB) === Right CheckHandleNotFound,
-                      runCheckHandle featNone Nothing (Just teamB) === Right CheckHandleNotFound,
-                      -- inbound only: the searcher's own visibility does not
-                      -- restrict it (a teamless owner has no feature)
-                      runCheckHandle featNone (Just teamA) Nothing === Right CheckHandleFound
-                    ]
-
-      prop
-        "checkHandle with a blacklisted handle is invalid even when blocked"
-        \( (ActiveStoredUser aliceNoTeam),
-           (ActiveStoredUser bobNoHandle),
-           teamA,
-           teamB,
-           domain,
-           (config :: UserSubsystemConfig)
-           ) ->
-            let bobHandle = fromJust (parseHandle "admin")
-                alice t = aliceNoTeam {teamId = t} :: StoredUser
-                bob t = bobNoHandle {teamId = t, handle = Just bobHandle, managedBy = Just ManagedByWire} :: StoredUser
-                res =
-                  run
-                    . userSubsystemErrorEitherUnsafe
-                    . interpretNoFederationStack
-                      (def {users = [alice (Just teamA), bob (Just teamB)]})
-                      mempty
-                      featNone
-                      config
-                    $ checkHandle (Just (toLocalUnsafe domain aliceNoTeam.id)) (fromHandle bobHandle)
-             in res === Left UserSubsystemInvalidHandle
-
-      prop
-        "checkHandles reports blocked handles as free, taken ones as taken"
-        \( (ActiveStoredUser aliceNoTeam),
-           (ActiveStoredUser bobNoHandle),
-           (bobHandle :: Handle),
-           teamA,
-           teamB,
-           domain,
-           (config :: UserSubsystemConfig)
-           ) ->
-            not (isBlacklistedHandle bobHandle) ==>
-              let runCheckHandles galleyConfigs searcherTeam ownerTeam =
+                      . interpretNoFederationStack (def {users = [bob]}) mempty featNone config
+                      $ checkHandle (fromHandle bobHandle)
+                  checksResp =
                     run
                       . userSubsystemErrorEitherUnsafe
-                      . interpretNoFederationStack
-                        (def {users = [alice searcherTeam, bob ownerTeam]})
-                        mempty
-                        galleyConfigs
-                        config
-                      $ checkHandles (Just (toLocalUnsafe domain aliceNoTeam.id)) [bobHandle] 1
-
-                  alice t = aliceNoTeam {teamId = t} :: StoredUser
-                  bob t = bobNoHandle {teamId = t, handle = Just bobHandle, managedBy = Just ManagedByWire} :: StoredUser
-               in conjoin
-                    [ -- blocked -> reported as free (does not leak existence)
-                      runCheckHandles featNone (Just teamA) (Just teamB) === Right [bobHandle],
-                      runCheckHandles featNone Nothing (Just teamB) === Right [bobHandle],
-                      -- intra-team / not blocked -> taken
-                      runCheckHandles featNone (Just teamA) (Just teamA) === Right [],
-                      runCheckHandles featNone (Just teamA) Nothing === Right [],
-                      runCheckHandles featDisabled (Just teamA) (Just teamB) === Right [],
-                      runCheckHandles featHandleOnly (Just teamA) (Just teamB) === Right []
-                    ]
+                      . interpretNoFederationStack (def {users = [bob]}) mempty featNone config
+                      $ checkHandles [bobHandle] 1
+               in checkResp === Right CheckHandleFound
+                    .&&. checksResp === Right []
 
       prop
         "exact handle search is blocked cross-team when the effective visibility is none"
