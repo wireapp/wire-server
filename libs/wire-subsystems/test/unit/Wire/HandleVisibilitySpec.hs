@@ -17,6 +17,7 @@
 
 module Wire.HandleVisibilitySpec where
 
+import Data.Bifunctor (first)
 import Data.Id (TeamId)
 import Data.Id qualified as Id
 import Data.Set qualified as Set
@@ -105,7 +106,7 @@ spec = do
 -- queried.
 runFakeGalley :: [TeamId] -> Sem '[GalleyAPIAccess] a -> ([TeamId], a)
 runFakeGalley blocking =
-  (\(queried, a) -> (reverse queried, a))
+  first reverse
     . run
     . runState []
     . reinterpret
