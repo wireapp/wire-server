@@ -19,22 +19,9 @@ module Test.TOTP.Routes where
 
 import qualified API.Brig as Brig
 import SetupHelpers
-import Test.TOTP.Helpers (isRecoveryCodeShaped, someCredentialId)
+import Test.TOTP.Helpers (someCredentialId)
 import Test.TOTP.MockBodies
 import Testlib.Prelude
-
-testTotpActivate :: (HasCallStack) => App ()
-testTotpActivate = do
-  alice <- randomUser OwnDomain def
-  cid <- someCredentialId alice
-  bindResponse (Brig.activateTotp alice cid mockActivateBody) $ \resp -> do
-    resp.status `shouldMatchInt` 200
-    codes <- resp.json %. "codes" & asList
-    for_ codes $ \c -> do
-      code <- asString c
-      assertBool
-        ("recovery code has the wrong shape: " <> code)
-        (isRecoveryCodeShaped code)
 
 testTotpList :: (HasCallStack) => App ()
 testTotpList = do

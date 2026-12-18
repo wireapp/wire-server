@@ -19,11 +19,13 @@ module Test.TOTP.Enrol where
 
 import qualified API.Brig as Brig
 import qualified Data.ByteString.Char8 as BSChar8
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import qualified Network.HTTP.Types.URI as HttpUri
 import qualified Network.URI as NetUri
 import SetupHelpers
 import Test.TOTP.Helpers (responseHeader)
 import Test.TOTP.MockBodies
+import Test.TOTP.Util
 import Testlib.Prelude
 
 testTotpEnrol :: (HasCallStack) => App ()
@@ -57,7 +59,7 @@ testTotpEnrol = do
 testTotpEnrolUriMatchesSecret :: (HasCallStack) => App ()
 testTotpEnrolUriMatchesSecret = do
   alice <- randomUser OwnDomain def
-  bindResponse (Brig.enrolTotp alice mockEnrolBody) $ \resp -> do
+  Brig.enrolTotp alice mockEnrolBody `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 201
     secret <- asString (resp.json %. "secret")
     uriText <- asString (resp.json %. "uri")
@@ -78,7 +80,76 @@ testTotpEnrolUriMatchesSecret = do
             (join (lookup (BSChar8.pack k) params))
     -- this is the assertion the whole test exists for
     param "secret" `shouldMatch` secret
-    param "issuer" `shouldMatch` "Wire"
+    param "issuer" `shouldMatch` make OwnDomain
     param "algorithm" `shouldMatch` "SHA1"
     param "digits" `shouldMatch` "6"
     param "period" `shouldMatch` "30"
+
+-- | Enrol, scan the QR code, type in the code from the app, see it activated.
+testTotpEnrolActivateHappyPath :: (HasCallStack) => App ()
+testTotpEnrolActivateHappyPath = do
+  alice <- randomUser OwnDomain def
+  (cid, app) <- enrolAndScan alice
+
+  -- what the authenticator app displays
+  app.issuer `shouldMatch` make OwnDomain
+  app.label `shouldMatch` (alice %. "email")
+
+  assertActivated alice cid False
+  code <- codeNow app
+  bindResponse (Brig.activateTotp alice cid (activateBody code)) $ \resp -> do
+    resp.status `shouldMatchInt` 200
+    -- recovery codes are not implemented yet; the field is there, but empty
+    resp.json %. "codes" `shouldMatch` ([] :: [Value])
+  assertActivated alice cid True
+
+testTotpActivateWrongCode :: (HasCallStack) => App ()
+testTotpActivateWrongCode = do
+  alice <- randomUser OwnDomain def
+  (cid, app) <- enrolAndScan alice
+
+  -- a code the server must not accept: not the app's code for any step in
+  -- the acceptance window (or the one beyond, in case a step boundary is
+  -- crossed between here and the server)
+  now <- floor <$> liftIO getPOSIXTime
+  let acceptable = [codeAt app t | t <- [now - 2 * app.period, now - app.period .. now + 2 * app.period]]
+      wrong = fromJust (find (`notElem` acceptable) [replicate 6 c | c <- ['0' .. '9']])
+
+  bindResponse (Brig.activateTotp alice cid (activateBody wrong)) $ \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "totp-invalid-code"
+  -- still pending, so the user can retry
+  assertActivated alice cid False
+
+-- | @POST /self/totp@, then do what an authenticator app does with the result.
+enrolAndScan :: (HasCallStack, MakesValue user) => user -> App (String, AuthenticatorApp)
+enrolAndScan user = do
+  enrolment <- Brig.enrolTotp user mockEnrolBody >>= getJSON 201
+  cid <- enrolment %. "credential_id" & asString
+  uri <- enrolment %. "uri" & asString
+  app <- either assertFailure pure (parseOtpauthUri uri)
+  -- the secret field and the uri carry the same secret
+  secretField <- enrolment %. "secret" & asString
+  assertBool "secret field and uri disagree" (base32Decode secretField == Right app.secret)
+  pure (cid, app)
+
+activateBody :: String -> Value
+activateBody code =
+  object
+    [ "code" .= code,
+      -- ignored by the server for now
+      "client_time" .= ("2026-02-03T11:18:44.903Z" :: String)
+    ]
+
+-- | The credential is listed exactly once, and activated or pending as expected.
+assertActivated :: (HasCallStack, MakesValue user) => user -> String -> Bool -> App ()
+assertActivated user cid expected = bindResponse (Brig.listTotp user) $ \resp -> do
+  resp.status `shouldMatchInt` 200
+  creds <- asList resp.json
+  matching <- filterM (\c -> (== cid) <$> (c %. "id" & asString)) creds
+  length matching `shouldMatchInt` 1
+  for_ matching $ \c -> do
+    c %. "name" `shouldMatch` "work phone"
+    activatedAt <- lookupField c "activated_at"
+    let activated = maybe False (/= Null) activatedAt
+    assertBool ("activated: expected " <> show expected) (activated == expected)
