@@ -70,7 +70,7 @@ import Wire.API.User.Client.Prekey
 import Wire.API.User.RichInfo
 import Wire.API.UserGroup (NewUserGroup, UserGroup)
 import Wire.API.UserGroup.Pagination
-import Wire.BrigAPIAccess (BrigAPIAccess (..), DeleteGroupManagedError (..), OpaqueAuthToken (..), ScimInvitationConflict (..))
+import Wire.BrigAPIAccess (BrigAPIAccess (..), CreateSamlHandleError (..), DeleteGroupManagedError (..), OpaqueAuthToken (..), ScimInvitationConflict (..))
 import Wire.ParseException
 import Wire.Rpc
 import Wire.RpcException
@@ -811,7 +811,7 @@ createSAML ::
   Maybe RichInfo ->
   Maybe Locale ->
   Role ->
-  Sem r UserId
+  Sem r (Either CreateSamlHandleError UserId)
 createSAML uref (Id buid) teamid name managedBy handle richInfo mLocale role = do
   let newUser =
         NewUserSpar
@@ -826,9 +826,12 @@ createSAML uref (Id buid) teamid name managedBy handle richInfo mLocale role = d
             newUserSparRole = role
           }
   resp <- brigRequest $ method POST . path "/i/users/spar" . json newUser
-  if statusCode resp `elem` [200, 201]
-    then userId . selfUser <$> decodeBodyOrThrow @SelfProfile "brig" resp
-    else rethrow "brig" resp
+  case (statusCode resp, Wai.label <$> responseJsonMaybe resp) of
+    (200, _) -> Right . userId . selfUser <$> decodeBodyOrThrow @SelfProfile "brig" resp
+    (201, _) -> Right . userId . selfUser <$> decodeBodyOrThrow @SelfProfile "brig" resp
+    (409, Just "handle-exists") -> pure (Left SamlHandleTaken)
+    (400, Just "invalid-handle") -> pure (Left SamlHandleInvalid)
+    _ -> rethrow "brig" resp
 
 createNoSAML ::
   (Member Rpc r, Member (Input Endpoint) r, Member (Error ParseException) r, Member (Error RpcException) r) =>
@@ -1137,7 +1140,8 @@ checkHandleAvailable hnd = do
         . paths ["/i/users/handles", toByteString' hnd]
   case statusCode resp of
     200 -> pure False -- handle exists
-    404 -> pure True -- 404: handle not found
+    400 -> pure False -- this HEAD endpoint returns invalid-handle for a disallowed handle
+    404 -> pure True -- handle not found
     _ -> rethrow "brig" resp
 
 ssoLogin ::

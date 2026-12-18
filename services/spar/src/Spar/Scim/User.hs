@@ -42,6 +42,7 @@ module Spar.Scim.User
     scimFindUserByExternalId,
     deleteScimUser,
     deleteScimUserData,
+    createValidScimUser,
     scimPaginationOffset,
   )
 where
@@ -620,21 +621,26 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
       reserved <- lift $ ScimExternalIdStore.reserveCreation stiTeam externalId previousOwner buid
       unless reserved $ throwError externalIdTakenError
 
-      let doUref uref = lift $ do
-            -- FUTUREWORK: outsource this and some other fragments from
-            -- `createValidScimUser` into a function `createValidScimUserBrig` similar
-            -- to `createValidScimUserSpar`?
-            void $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
-          doEmail email = do
-            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
+      let rejectCreate err = do
+            -- Only a confirmed rejection before creation makes it safe to release the external ID.
+            lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
+            throwError err
+          rejectClaim conflict = rejectCreate Scim.conflict {Scim.detail = Just (conflictDetail conflict)}
+          doUref uref = do
+            created <- lift $ BrigAPIAccess.createSAML uref buid stiTeam name ManagedByScim (Just handle) (Just richInfo) locale (fromMaybe defaultRole role)
             case created of
-              -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
+              -- During upgrade, old brigs do not claim the handle in 'createSAML', so set it here too.
+              -- Idempotent with new brig.
               -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
               Right _ -> lift $ BrigAPIAccess.setHandle buid handle
-              Left conflict -> do
-                -- Only a confirmed claim rejection guarantees Brig did not create an account or invitation.
-                lift $ ScimExternalIdStore.cancelCreation stiTeam externalId buid
-                throwError $ Scim.conflict {Scim.detail = Just (conflictDetail conflict)}
+              Left BrigAPIAccess.SamlHandleTaken -> rejectClaim BrigAPIAccess.ScimInviteHandleTaken
+              Left BrigAPIAccess.SamlHandleInvalid ->
+                rejectCreate Scim.conflict {Scim.detail = Just "The given handle is unavailable."}
+          doEmail email = do
+            created <- lift $ BrigAPIAccess.createNoSAML externalId.validScimIdExternal email buid stiTeam name locale (fromMaybe defaultRole role) handle
+            -- Old brig ignores the handle in 'createNoSAML'; set it here too.  Idempotent with new brig.
+            -- FUTUREWORK(WPB-30737): remove once all brigs claim the handle.
+            either rejectClaim (const (lift $ BrigAPIAccess.setHandle buid handle)) created
           conflictDetail = \case
             BrigAPIAccess.ScimInviteEmailTaken -> "The given e-mail address is in use."
             BrigAPIAccess.ScimInviteHandleTaken -> "The given handle is already taken."

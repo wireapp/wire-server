@@ -158,8 +158,12 @@ runAllEffectsWithUserKeys initialUsers args =
 runInviteScenarioObserved ::
   InviteScenarioInput ->
   Either LocalErrors InviteScenarioObservation
-runInviteScenarioObserved input =
+runInviteScenarioObserved = runInviteScenarioWithSetup (pure ())
+
+runInviteScenarioWithSetup :: Sem AllEffects () -> InviteScenarioInput -> Either LocalErrors InviteScenarioObservation
+runInviteScenarioWithSetup setup input =
   runAllEffectsWithUserKeys [input.inviter] args . runTeamInvitationSubsystem config (\_ _ createAccount -> createAccount) $ do
+    raise setup
     for_ input.liveInvitations $ \inv -> void $ insertInvitation inv 3_000_000
     for_ input.pendingScimUsers $ \(indexTeam, email, uid) ->
       deleteKey (mkEmailKey email) >> insertPendingScimUser indexTeam email uid
@@ -220,38 +224,64 @@ runLocalErrors = fmap toLocalErrors . runError . runError . runError
 
 spec :: Spec
 spec = do
-  prop "does not replace an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+  prop "does not replace an unfinished invitation email claim" $ \tid email owner contender expiresAt ->
     owner /= contender ==>
       let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
-            reserved <- reserveScimInvitation tid email owner expiresAt
-            completeScimInvitation tid email contender
-            blocked <- reserveScimInvitation tid email contender expiresAt
-            completeScimInvitation tid email owner
+            reserved <- reserveInvitationEmail tid email owner expiresAt
+            completeInvitationEmailClaim tid email contender
+            blocked <- reserveInvitationEmail tid email contender expiresAt
+            completeInvitationEmailClaim tid email owner
             -- The completed claim's invitation is no longer present.
-            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            reclaimed <- reserveInvitationEmail tid email contender expiresAt
             pure (reserved, blocked, reclaimed)
        in actual === Right (True, False, True)
-  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+  prop "only the owner can cancel an unfinished invitation email claim" $ \tid email owner contender expiresAt ->
     owner /= contender ==>
       let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
-            reserved <- reserveScimInvitation tid email owner expiresAt
-            cancelScimInvitation tid email contender
-            blocked <- reserveScimInvitation tid email contender expiresAt
-            cancelScimInvitation tid email owner
-            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            reserved <- reserveInvitationEmail tid email owner expiresAt
+            cancelInvitationEmailClaim tid email contender
+            blocked <- reserveInvitationEmail tid email contender expiresAt
+            cancelInvitationEmailClaim tid email owner
+            reclaimed <- reserveInvitationEmail tid email contender expiresAt
             pure (reserved, blocked, reclaimed)
        in actual === Right (True, False, True)
-  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+  prop "only the owner can cancel an unfinished invitation email claim" $ \tid email owner contender expiresAt ->
     owner /= contender ==>
       let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
-            reserved <- reserveScimInvitation tid email owner expiresAt
-            cancelScimInvitation tid email contender
-            blocked <- reserveScimInvitation tid email contender expiresAt
-            cancelScimInvitation tid email owner
-            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            reserved <- reserveInvitationEmail tid email owner expiresAt
+            cancelInvitationEmailClaim tid email contender
+            blocked <- reserveInvitationEmail tid email contender expiresAt
+            cancelInvitationEmailClaim tid email owner
+            reclaimed <- reserveInvitationEmail tid email contender expiresAt
             pure (reserved, blocked, reclaimed)
        in actual === Right (True, False, True)
   describe "InviteUser" $ do
+    prop "rejects a manual invitation before the SCIM creator has written an account or invitation" $
+      \tid inviter0 inviterEmail inviteeEmail iid ->
+        let inviter :: StoredUser
+            inviter =
+              inviter0
+                { email = Just inviterEmail,
+                  activated = True,
+                  status = Just Active,
+                  teamId = Just tid,
+                  managedBy = Just ManagedByWire,
+                  userType = Just UserTypeRegular
+                }
+            setup = void $ reserveInvitationEmail tid inviteeEmail iid defaultTime
+            outcome =
+              runInviteScenarioWithSetup setup $
+                InviteScenarioInput
+                  { invitationTeam = tid,
+                    inviter,
+                    otherUsers = [],
+                    pendingScimUsers = [],
+                    liveInvitations = [],
+                    inviteeEmail,
+                    observedUid = invitationIdToUserId iid
+                  }
+         in fmap (.invitationResult) outcome === Right (Just TeamInvitationEmailTaken)
+
     prop "rejects a manual invitation when a matching SCIM invitation is pending" $
       \(tid :: TeamId)
        (inviter0 :: StoredUser)

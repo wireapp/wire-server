@@ -22,6 +22,7 @@ module Test.Spar where
 import API.Brig as Brig
 import API.BrigInternal as BrigInternal
 import API.Common (defPassword, randomDomain, randomEmail, randomExternalId, randomHandle)
+import API.Galley (getTeamMembers)
 import API.GalleyInternal (setTeamFeatureStatus)
 import qualified API.Nginz as Nginz
 import API.Spar
@@ -110,8 +111,8 @@ testTeamInvitationWhenScimInvitationExpired = do
     shouldBeEmpty $ getUsersId domain [scid] >>= getJSON 200 >>= asList
 
 -- | Brig reclaims stale SCIM email claims without a SCIM request, including after restore.
-testScimInvitationClaimCleanup :: (HasCallStack) => App ()
-testScimInvitationClaimCleanup = do
+testInvitationEmailClaimCleanup :: (HasCallStack) => App ()
+testInvitationEmailClaimCleanup = do
   pool <- asks (.resourcePool)
   runCodensity (acquireResources 1 pool) $ \[backend] -> do
     let overrides cleanupInterval =
@@ -209,6 +210,27 @@ testConcurrentScimCreatesWithSameHandleLeaveOneInvitation =
       user <- randomScimUserWithEmail externalId email >>= setField "userName" handle
       pure (email, user)
 
+-- | A handle conflict must not create an IdP-backed account or team membership.
+testConcurrentIdpBackedScimCreatesWithSameHandle :: (HasCallStack) => App ()
+testConcurrentIdpBackedScimCreatesWithSameHandle = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  void $ setTeamFeatureStatus owner tid "sso" "enabled"
+  (idp, _) <- registerTestIdPWithMetaWithPrivateCreds owner
+  idpId <- asString $ idp.json %. "id"
+  token <- createScimToken owner (def {idp = Just idpId}) >>= getJSON 200 >>= (%. "token") >>= asString
+  handle <- randomHandle
+  requests <- replicateM 8 $ randomScimUser >>= setField "userName" handle
+  before <- getTeamMembers owner tid >>= getJSON 200 >>= (%. "members") >>= asList
+  results <- forConcurrently requests $ \request -> (request,) <$> createScimUser OwnDomain token request
+  sort (map (\(_, resp) -> resp.status) results) `shouldMatch` (201 : replicate 7 (409 :: Int))
+  after <- getTeamMembers owner tid >>= getJSON 200 >>= (%. "members") >>= asList
+  length after `shouldMatchInt` (length before + 1)
+
+  -- A confirmed rejection must not strand the loser's external ID.
+  for_ results $ \(request, resp) -> when (resp.status == 409) $ do
+    retryRequest <- randomHandle >>= \freshHandle -> setField "userName" freshHandle request
+    createScimUser OwnDomain token retryRequest >>= assertStatus 201
+
 assertConcurrentScimCreatesLeaveOneInvitation :: (HasCallStack) => (Int -> App [(String, Value)]) -> App ()
 assertConcurrentScimCreatesLeaveOneInvitation mkUsers = do
   (owner, tid, _) <- createTeam OwnDomain 1
@@ -232,6 +254,55 @@ assertConcurrentScimCreatesLeaveOneInvitation mkUsers = do
   registerInvitedUser OwnDomain tid email
   registered <- getUsersId OwnDomain [uid] >>= getJSON 200 >>= asList >>= assertOne
   registered %. "handle" `shouldMatch` (request %. "userName")
+
+testSecondManualInvitationKeepsOriginal :: (HasCallStack) => App ()
+testSecondManualInvitationKeepsOriginal = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  email <- randomEmail
+  let request = (def :: PostInvitation) {email = Just email}
+  original <- postInvitation owner request >>= getJSON 201
+  postInvitation owner request >>= assertStatus 409
+  surviving <- Brig.listInvitations owner tid >>= getJSON 200 >>= (%. "invitations") >>= asList >>= assertOne
+  surviving %. "id" `shouldMatch` (original %. "id")
+
+-- | The manual path must publish its claim before SCIM attempts to create an account.
+testScimCreateWhenManualInvitationPending :: (HasCallStack) => App ()
+testScimCreateWhenManualInvitationPending = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+  email <- randomEmail
+  request <- randomScimUserWithEmail email email >>= removeField "emails"
+  invitation <- postInvitation owner (def {email = Just (map toUpper email)}) >>= getJSON 201
+  createScimUser OwnDomain token request >>= assertStatus 409
+  surviving <- Brig.listInvitations owner tid >>= getJSON 200 >>= (%. "invitations") >>= asList >>= assertOne
+  surviving %. "id" `shouldMatch` (invitation %. "id")
+
+testConcurrentManualAndScimInvitations :: (HasCallStack) => App ()
+testConcurrentManualAndScimInvitations = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+  email <- randomEmail
+  externalId <- randomExternalId
+  request <-
+    randomScimUserWithEmail externalId email
+      >>= setField "emails" [object ["value" .= email, "primary" .= True]]
+  results <- forConcurrently [postInvitation owner (def {email = Just email}), createScimUser OwnDomain token request] id
+  sort (map (.status) results) `shouldMatch` [201 :: Int, 409]
+  winner <- assertOne $ filter ((== 201) . (.status)) results
+  surviving <- Brig.listInvitations owner tid >>= getJSON 200 >>= (%. "invitations") >>= asList >>= assertOne
+  surviving %. "id" `shouldMatch` (winner.json %. "id")
+
+-- | Implicit and explicit invite addresses use the same normalized claim key.
+testConcurrentImplicitAndExplicitScimInvitations :: (HasCallStack) => App ()
+testConcurrentImplicitAndExplicitScimInvitations =
+  assertConcurrentScimCreatesLeaveOneInvitation $ \count -> do
+    email <- randomEmail
+    implicit <- randomScimUserWithEmail email email >>= removeField "emails"
+    explicit <- replicateM (count - 1) $ do
+      externalId <- randomExternalId
+      randomScimUserWithEmail externalId email
+        >>= setField "emails" [object ["value" .= email, "primary" .= True]]
+    pure $ map (email,) (implicit : explicit)
 
 testTeamInvitationWhenScimInvitationPending :: (HasCallStack) => App ()
 testTeamInvitationWhenScimInvitationPending = do

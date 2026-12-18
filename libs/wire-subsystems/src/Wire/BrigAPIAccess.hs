@@ -125,7 +125,7 @@ data BrigAPIAccess m a where
   DeleteApp :: TeamId -> UserId -> BrigAPIAccess m ()
   GetAppIdsForTeam :: TeamId -> BrigAPIAccess m [UserId]
   SetAccountStatus :: UserId -> AccountStatus -> BrigAPIAccess m ()
-  -- SAML / SCIM user management (migrated from Spar.Sem.BrigAccess)
+  -- | Returns 'Left' only for a handle rejection before Brig created the account.
   CreateSAML ::
     SAML.UserRef ->
     UserId ->
@@ -136,7 +136,7 @@ data BrigAPIAccess m a where
     Maybe RichInfo ->
     Maybe Locale ->
     Role ->
-    BrigAPIAccess m UserId
+    BrigAPIAccess m (Either CreateSamlHandleError UserId)
   -- | Returns a conflict only when Brig rejected a claim before creating the invitation.
   CreateNoSAML ::
     Text ->
@@ -176,6 +176,8 @@ data BrigAPIAccess m a where
   -- replyTo) and the SMTP/SES transport — the same delegation pattern as team
   -- emails.  Fire-and-forget from the meeting-operation perspective.
   SendMeetingEmails :: SendMeetingEmails -> BrigAPIAccess m ()
+
+data CreateSamlHandleError = SamlHandleTaken | SamlHandleInvalid
 
 data ScimInvitationConflict = ScimInviteEmailTaken | ScimInviteHandleTaken
 

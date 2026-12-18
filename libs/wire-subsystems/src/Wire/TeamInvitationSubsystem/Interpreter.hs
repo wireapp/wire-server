@@ -270,16 +270,25 @@ createInvitation' tid scimAccount inviteeRole mbInviterUid inviterEmail invReque
     timeout <- teamInvitationTimeout <$> input
     code <- mkInvitationCode
     let expiresAt = addUTCTime (realToFrac timeout) now
-        -- A paused SCIM request may hold the claim without having written the
+        -- A paused request may hold the claim without having written the
         -- invitation yet. Give it 72 extra hours to resume before cleanup can
         -- free the email for another request.
         claimExpiresAt = addUTCTime (72 * 60 * 60) expiresAt
+    let emailTaken = maybe TeamInvitationEmailTaken (const ScimInvitationEmailTaken) scimAccount
+    reserved <- Store.reserveInvitationEmail tid email iid claimExpiresAt
+    unless reserved $ throw emailTaken
+
+    -- Older invitations have no claim row. Check the legacy email index while
+    -- holding the claim; all new invitations contend on the normalized key.
+    legacyInvitations <- Store.lookupInvitationsByEmail email
+    when (any ((== tid) . (.teamId)) legacyInvitations) $ do
+      Store.cancelInvitationEmailClaim tid email iid
+      throw emailTaken
+
     for_ scimAccount $ \(_, createAccount) -> do
-      reserved <- Store.reserveScimInvitation tid email iid claimExpiresAt
-      unless reserved $ throw ScimInvitationEmailTaken
       created <- createAccount expiresAt
       unless created $ do
-        Store.cancelScimInvitation tid email iid
+        Store.cancelInvitationEmailClaim tid email iid
         throw ScimInvitationHandleTaken
     newInv <-
       let insertInv =
@@ -304,6 +313,8 @@ createInvitation' tid scimAccount inviteeRole mbInviterUid inviterEmail invReque
 
     invitationUrl <- sendOp email tid inviterEmail code invRequest.locale
     inv <- toInvitation invitationUrl showInvitationUrl newInv
+    -- Brig completes the SCIM claim after writing the pending-user index.
+    when (isNothing scimAccount) $ Store.completeInvitationEmailClaim tid email iid
     pure (inv, code)
   where
     guardBlockedDomainEmail ::

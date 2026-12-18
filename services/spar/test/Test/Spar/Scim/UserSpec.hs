@@ -22,19 +22,24 @@ import Control.Monad.Except (runExceptT)
 import Data.Handle (parseHandle)
 import Data.HavePendingInvitations
 import Data.Id
+import Data.These (These (That))
 import Imports
 import Polysemy
+import Polysemy.Input (Input)
 import Polysemy.TinyLog
-import Spar.Scim.User (deleteScimUser, scimPaginationOffset)
+import Spar.Options (Opts)
+import Spar.Scim.User (createValidScimUser, deleteScimUser, scimPaginationOffset)
 import Spar.Sem.SAMLUserStore
 import Spar.Sem.SAMLUserStore.Mem (samlUserStoreToMem)
 import System.Logger (Msg)
 import Test.Hspec
 import Test.QuickCheck
-import Web.Scim.Schema.Error
+import Web.Scim.Schema.Error (ScimError)
+import qualified Web.Scim.Schema.Error as Scim
 import Wire.API.User
 import Wire.API.User.Scim
 import Wire.BrigAPIAccess
+import Wire.GalleyAPIAccess (GalleyAPIAccess)
 import Wire.IdPConfigStore
 import Wire.IdPConfigStore.Mem (idPToMem)
 import Wire.IdPConfigStore.Orphans ()
@@ -42,7 +47,10 @@ import qualified Wire.ScimExternalIdStore as ScimExternalIdStore
 import Wire.ScimExternalIdStore.Mem (scimExternalIdStoreToMem)
 import Wire.ScimUserMetaStore
 import Wire.ScimUserMetaStore.Mem (scimUserMetaStoreToMem)
+import Wire.Sem.Logger (discardLogs)
 import Wire.Sem.Logger.TinyLog (discardTinyLogs)
+import Wire.Sem.Now (Now)
+import Wire.Sem.Random.Null (randomToNull)
 
 spec :: Spec
 spec = do
@@ -53,7 +61,60 @@ spec = do
       scimPaginationOffset 2147483648 `shouldBe` Just maxBound
     it "identifies offsets beyond the backend range" $
       map scimPaginationOffset [2147483649, maxBound] `shouldBe` [Nothing, Nothing]
+  creationSpec
   deletionSpec
+
+creationSpec :: Spec
+creationSpec = describe "createValidScimUser" $ do
+  it "returns 409 and releases the reserved external ID when Brig rejects a disallowed handle" $ do
+    tokenInfo <- generate arbitrary
+    uref <- generate arbitrary
+    let tid = tokenInfo.stiTeam
+        scimId = ValidScimId "external-id" (That uref)
+        request =
+          ValidScimUser
+            { externalId = scimId,
+              handle = fromJust (parseHandle "admin"),
+              name = Name "Test User",
+              emails = Nothing,
+              emailType = Nothing,
+              emailPrimary = Nothing,
+              richInfo = mempty,
+              active = True,
+              locale = Nothing,
+              role = Nothing
+            }
+    (result, reservation) <-
+      interpretWithBrigAPIAccessMock (rejectDisallowedHandle tid scimId)
+        . unexpectedEffect @GalleyAPIAccess "Galley"
+        . unexpectedEffect @(Input Opts) "Opts"
+        . unexpectedEffect @Now "Now"
+        . discardLogs @String
+        . randomToNull
+        $ do
+          result <- runExceptT $ createValidScimUser tokenInfo request
+          reservation <- ScimExternalIdStore.lookupStatus tid scimId
+          pure (result, reservation)
+    case result of
+      Left scimErr -> Scim.status scimErr `shouldBe` Scim.Status 409
+      Right _ -> expectationFailure "Brig rejected the handle, but Spar created the user"
+    reservation `shouldBe` Nothing
+
+rejectDisallowedHandle ::
+  (Member ScimExternalIdStore.ScimExternalIdStore r, Member (Embed IO) r) =>
+  TeamId ->
+  ValidScimId ->
+  InterpreterFor BrigAPIAccess r
+rejectDisallowedHandle tid scimId = interpret $ \case
+  CheckHandleAvailable _ -> pure True -- Exercise a rejection after the preflight check.
+  CreateSAML _ uid _ _ _ _ _ _ _ -> do
+    reservation <- ScimExternalIdStore.lookupStatus tid scimId
+    liftIO $ reservation `shouldBe` Just (uid, ScimUserCreating)
+    pure (Left SamlHandleInvalid)
+  _ -> error "Unexpected Brig effect"
+
+unexpectedEffect :: forall eff r. String -> InterpreterFor eff r
+unexpectedEffect effectName = interpretH $ \_ -> error ("Unexpected effect: " <> effectName)
 
 deletionSpec :: Spec
 deletionSpec = describe "deleteScimUser" $ do
