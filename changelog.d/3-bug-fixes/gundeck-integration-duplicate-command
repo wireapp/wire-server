@@ -1,0 +1,1 @@
+Remove a duplicate `command` key in the gundeck-integration test pod of the wire-server chart. Since Helm 4, hooks are passed to post-renderers, and strict YAML parsers there (such as the one in Flux's helm-controller) reject the duplicate key. Plain `helm install` silently kept the last value, so behaviour is unchanged.
