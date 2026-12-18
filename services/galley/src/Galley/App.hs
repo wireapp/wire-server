@@ -158,6 +158,7 @@ import Wire.ParseException
 import Wire.PostgresMigrationOpts (migrationToPostgresqlUnsupported)
 import Wire.ProposalStore (ProposalStore)
 import Wire.ProposalStore.Cassandra
+import Wire.ProposalStore.Postgres
 import Wire.RateLimit
 import Wire.RateLimit.Interpreter
 import Wire.Rpc
@@ -520,6 +521,13 @@ evalGalley e =
           PostgresqlStorage -> interpretUserClientIndexStoreToPostgres
           MigrationToPostgresql ->
             error "galley.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Galley.App.validateOptions)"
+      proposalStoreInterpreter =
+        case (e ^. options . postgresMigration).proposals of
+          CassandraStorage -> interpretProposalStoreToCassandra
+          -- The copy loop is gone; the legacy migration setting degrades to
+          -- Cassandra-only reads/writes.
+          MigrationToPostgresql -> interpretProposalStoreToCassandra
+          PostgresqlStorage -> interpretProposalStoreToPostgres
       localUnit = toLocalUnsafe (e ^. options . settings . federationDomain) ()
       teamSubsystemConfig =
         TeamSubsystemConfig
@@ -639,7 +647,7 @@ evalGalley e =
         . randomToIO
         . runHashPassword e._options._settings._passwordHashingOptions
         . interpretRateLimit e._passwordHashingRateLimitEnv
-        . interpretProposalStoreToCassandra
+        . proposalStoreInterpreter
         . convCodesStoreInterpreter
         . userClientIndexStoreInterpreter
         . interpretMeetingsStoreToPostgres
