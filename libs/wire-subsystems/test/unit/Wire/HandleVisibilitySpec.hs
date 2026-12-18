@@ -37,28 +37,23 @@ spec = do
     -- the full blocking matrix; see docs/src/understand/searchability.md
     forM_
       [ -- intra-team is never blocked
-        (Just tidA, Just tidA, False, False, False),
-        (Just tidA, Just tidA, True, True, False),
-        -- cross-team: neither blocks
-        (Just tidA, Just tidB, False, False, False),
-        -- cross-team: searcher blocks (outbound)
-        (Just tidA, Just tidB, True, False, True),
-        -- cross-team: owner blocks (inbound)
-        (Just tidA, Just tidB, False, True, True),
-        -- cross-team: both block
-        (Just tidA, Just tidB, True, True, True),
-        -- a teamless searcher never blocks, but is restricted by the owner
-        (Nothing, Just tidB, False, True, True),
-        (Nothing, Just tidB, False, False, False),
-        -- a teamless owner is blocked by the searcher's side
-        (Just tidA, Nothing, True, False, True),
-        (Just tidA, Nothing, False, False, False),
+        (Just tidA, Just tidA, False, False),
+        (Just tidA, Just tidA, True, False),
+        -- cross-team: the owner's team does not block
+        (Just tidA, Just tidB, False, False),
+        -- cross-team: the owner's team blocks (inbound)
+        (Just tidA, Just tidB, True, True),
+        -- a teamless searcher is restricted by the owner's team
+        (Nothing, Just tidB, True, True),
+        (Nothing, Just tidB, False, False),
+        -- a teamless owner has no feature, so it never blocks
+        (Just tidA, Nothing, False, False),
         -- teamless <-> teamless is never blocked
-        (Nothing, Nothing, True, True, False)
+        (Nothing, Nothing, True, False)
       ]
-    $ \(searcher, owner, searcherBlocks, ownerBlocks, blocked) ->
-      it (show searcher <> " -> " <> show owner) $
-        crossTeamHandleBlocked searcher owner searcherBlocks ownerBlocks
+    $ \(searcher, owner, ownerBlocks, blocked) ->
+      it (show searcher <> " -> " <> show owner <> " (owner blocks: " <> show ownerBlocks <> ")") $
+        crossTeamHandleBlocked searcher owner ownerBlocks
           `shouldBe` blocked
 
   describe "inboundBlocksHandles / effectiveInboundVisibility"
@@ -90,13 +85,14 @@ spec = do
       let (queried, kept) = runFakeGalley [tidA] $ filterHandleResolvable (Just tidA) snd ([("a1", Just tidA), ("a2", Just tidA)] :: [(String, Maybe TeamId)])
       map fst kept `shouldBe` ["a1", "a2"]
       queried `shouldBe` []
-    it "drops results whose team blocks, fetching each team at most once" $ do
+    it "drops results whose team blocks, fetching each owner team at most once" $ do
       let (queried, kept) = runFakeGalley [tidB] $ filterHandleResolvable (Just tidA) snd results
       map fst kept `shouldBe` ["a", "c", "none"]
-      sort queried `shouldBe` sort [tidA, tidB, tidC]
-    it "keeps only same-team results if the searcher's team blocks" $ do
-      let (_, kept) = runFakeGalley [tidA] $ filterHandleResolvable (Just tidA) snd results
-      map fst kept `shouldBe` ["a"]
+      sort queried `shouldBe` sort [tidB, tidC]
+    it "does not restrict the searcher if the searcher's own team blocks (inbound only)" $ do
+      let (queried, kept) = runFakeGalley [tidA] $ filterHandleResolvable (Just tidA) snd results
+      map fst kept `shouldBe` ["a", "b1", "c", "b2", "none"]
+      tidA `shouldNotSatisfy` (`elem` queried)
     it "a teamless searcher is blocked only by the owner's team" $ do
       let (_, kept) = runFakeGalley [tidB] $ filterHandleResolvable Nothing snd results
       map fst kept `shouldBe` ["a", "c", "none"]

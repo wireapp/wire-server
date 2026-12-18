@@ -104,8 +104,8 @@ getLocalHandleInfo self handle = do
           !>> fedError
       owner <- filterHandleResults self (maybeToList ownerProfile)
       -- searchVisibilityInbound (visibility = none): block cross-team handle
-      -- resolution.  The handle resolves only within the same team, or if
-      -- neither team blocks handles.
+      -- resolution.  The handle resolves within the same team, or if the
+      -- owner's team does not block handles (inbound only).
       owner' <- case owner of
         [] -> pure []
         _ -> do

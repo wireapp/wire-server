@@ -1022,8 +1022,8 @@ checkHandleImpl msearcher uhandle = do
     Nothing -> pure CheckHandleNotFound
     Just ownerId -> do
       -- searchVisibilityInbound (visibility = none): if the handle belongs to
-      -- a user of another team and either team blocks handles, respond as if
-      -- the handle were free -- the only answer that does not leak its
+      -- a user of another team and the owner's team blocks handles, respond
+      -- as if the handle were free -- the only answer that does not leak its
       -- existence.  (Trusted internal callers pass 'Nothing' and always get
       -- the real answer.)
       mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
@@ -1034,8 +1034,7 @@ checkHandleImpl msearcher uhandle = do
           | searcherTeam == ownerTeam -> pure False
           | otherwise ->
               crossTeamHandleBlocked searcherTeam ownerTeam
-                <$> teamBlocksHandles searcherTeam
-                <*> teamBlocksHandles ownerTeam
+                <$> teamBlocksHandles ownerTeam
       pure $ if blocked then CheckHandleNotFound else CheckHandleFound
 
 hasE2EId :: (Member GalleyAPIAccess r) => StoredUser -> Sem r Bool
@@ -1061,28 +1060,25 @@ checkHandlesImpl ::
   Sem r [Handle]
 checkHandlesImpl msearcher check num = do
   mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
-  -- searchVisibilityInbound (outbound side): if the searcher's team blocks
-  -- handles, no handle outside that team is reported as taken.
-  searcherBlocks <- maybe (pure False) teamBlocksHandles mSearcherTeam
-  reverse <$> collectFree mSearcherTeam searcherBlocks mempty [] check num
+  reverse <$> collectFree mSearcherTeam mempty [] check num
   where
-    collectFree _ _ _ free _ 0 = pure free
-    collectFree _ _ _ free [] _ = pure free
-    collectFree mSearcherTeam searcherBlocks blockCache free (h : hs) n =
+    collectFree _ _ free _ 0 = pure free
+    collectFree _ _ free [] _ = pure free
+    collectFree mSearcherTeam blockCache free (h : hs) n =
       if isBlacklistedHandle h
-        then collectFree mSearcherTeam searcherBlocks blockCache free hs n
+        then collectFree mSearcherTeam blockCache free hs n
         else do
           owner <- glimpseHandle h
           case owner of
-            Nothing -> collectFree mSearcherTeam searcherBlocks blockCache (h : free) hs (n - 1)
+            Nothing -> collectFree mSearcherTeam blockCache (h : free) hs (n - 1)
             Just ownerId -> do
               ownerTeam <- (>>= (.teamId)) <$> getUser ownerId
-              -- searchVisibilityInbound: if resolution between the searcher
-              -- and the owner is blocked, report the handle as free -- the
-              -- only answer that does not leak its existence.  Team lookups
-              -- are cached per distinct target team.  (Trusted internal
-              -- callers pass 'Nothing' as the searcher and always get the
-              -- real answer.)
+              -- searchVisibilityInbound: if the handle belongs to a user of
+              -- another team and the owner's team blocks handles, report the
+              -- handle as free -- the only answer that does not leak its
+              -- existence.  Team lookups are cached per distinct owner team.
+              -- (Trusted internal callers pass 'Nothing' as the searcher and
+              -- always get the real answer.)
               (blocked, blockCache') <- case (mSearcherTeam, ownerTeam) of
                 (Nothing, _) -> pure (False, blockCache)
                 (Just searcherTeam, _)
@@ -1092,12 +1088,12 @@ checkHandlesImpl msearcher check num = do
                         Just cached -> pure cached
                         Nothing -> teamBlocksHandles ownerTeam
                       pure
-                        ( crossTeamHandleBlocked searcherTeam ownerTeam searcherBlocks ownerBlocks,
+                        ( crossTeamHandleBlocked searcherTeam ownerTeam ownerBlocks,
                           Map.insert ownerTeam ownerBlocks blockCache
                         )
               if blocked
-                then collectFree mSearcherTeam searcherBlocks blockCache' (h : free) hs (n - 1)
-                else collectFree mSearcherTeam searcherBlocks blockCache' free hs n
+                then collectFree mSearcherTeam blockCache' (h : free) hs (n - 1)
+                else collectFree mSearcherTeam blockCache' free hs n
 
 -------------------------------------------------------------------------------
 -- Search
@@ -1270,8 +1266,8 @@ searchLocally searcher searchTerm maybeMaxResults mTypes = do
             (config.searchSameTeamOnly && (snd . tUnqualified $ searcher) == storedUser.teamId)
               || (not config.searchSameTeamOnly)
       -- searchVisibilityInbound (visibility = none): block cross-team handle
-      -- resolution.  The setting applies on both sides (searcher's team and
-      -- owner's team); intra-team resolution is never blocked.
+      -- resolution.  Inbound only: only the owner's team decides; intra-team
+      -- resolution is never blocked.
       let searcherTeamId = snd . tUnqualified $ searcher
           ownerTeamId = storedUser.teamId
       handleBlocks <-
@@ -1279,8 +1275,7 @@ searchLocally searcher searchTerm maybeMaxResults mTypes = do
           then pure False
           else
             crossTeamHandleBlocked searcherTeamId ownerTeamId
-              <$> lift (teamBlocksHandles searcherTeamId)
-              <*> lift (teamBlocksHandles ownerTeamId)
+              <$> lift (teamBlocksHandles ownerTeamId)
       if isContactVisible && not handleBlocks && fromMaybe True storedUser.searchable
         then do
           pure $

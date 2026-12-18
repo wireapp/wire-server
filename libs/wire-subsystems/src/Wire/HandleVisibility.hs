@@ -19,6 +19,11 @@
 -- effective inbound visibility ('searchVisibilityInbound'; see
 -- 'effectiveInboundVisibility').  A team blocks handle resolution iff its
 -- effective visibility is 'InboundVisibilityNone'.
+--
+-- The setting is inbound only: it protects the members of a team from being
+-- found by users outside the team.  It does not restrict what the members of
+-- the team can find; that is the job of the outbound settings (team search
+-- visibility, @setSearchSameTeamOnly@).
 module Wire.HandleVisibility
   ( teamBlocksHandles,
     crossTeamHandleBlocked,
@@ -45,24 +50,23 @@ teamBlocksHandles =
     (fmap inboundBlocksHandles . getFeatureConfigForTeamOrDefault @_ @SearchVisibilityInboundConfig)
 
 -- | Pure decision.  Intra-team (including teamless <-> teamless) is never
--- blocked.  A teamless searcher does not block, but IS blocked by the owner's
--- team.
+-- blocked.  Cross-team, only the owner's team decides (inbound only): the
+-- searcher's own visibility is irrelevant.
 crossTeamHandleBlocked ::
   -- | searcher team
   Maybe TeamId ->
   -- | owner team
   Maybe TeamId ->
-  -- | searcher team blocks
-  Bool ->
   -- | owner team blocks
   Bool ->
   Bool
-crossTeamHandleBlocked searcherTeam ownerTeam searcherBlocks ownerBlocks =
-  searcherTeam /= ownerTeam && (searcherBlocks || ownerBlocks)
+crossTeamHandleBlocked searcherTeam ownerTeam ownerBlocks =
+  searcherTeam /= ownerTeam && ownerBlocks
 
 -- | Drop the handle lookup results that the searcher may not resolve (see
 -- 'crossTeamHandleBlocked').  The feature is fetched at most once per distinct
--- team, and not at all if every result is in the searcher's own team.
+-- owner team outside the searcher's team, and not at all if every result is in
+-- the searcher's own team.
 filterHandleResolvable ::
   (Member GalleyAPIAccess r) =>
   -- | searcher team
@@ -74,11 +78,10 @@ filterHandleResolvable ::
 filterHandleResolvable searcherTeam teamOf results
   | all ((== searcherTeam) . teamOf) results = pure results
   | otherwise = do
-      searcherBlocks <- teamBlocksHandles searcherTeam
       let ownerTeams = nubOrd [t | Just t <- teamOf <$> results, Just t /= searcherTeam]
       ownerBlocks <- Map.fromList <$> for ownerTeams (\t -> (t,) <$> teamBlocksHandles (Just t))
       let blocked x =
             let ownerTeam = teamOf x
                 ownerTeamBlocks = maybe False (\t -> Map.findWithDefault False t ownerBlocks) ownerTeam
-             in crossTeamHandleBlocked searcherTeam ownerTeam searcherBlocks ownerTeamBlocks
+             in crossTeamHandleBlocked searcherTeam ownerTeam ownerTeamBlocks
       pure $ filter (not . blocked) results

@@ -961,7 +961,7 @@ spec = describe "UserSubsystem.Interpreter" do
 
     describe "searchVisibilityInbound handle blocking" do
       prop
-        "checkHandle is blocked iff the effective inbound visibility of either side is none"
+        "checkHandle is blocked iff the effective inbound visibility of the owner's team is none"
         \( (ActiveStoredUser aliceNoTeam),
            (ActiveStoredUser bobNoHandle),
            (bobHandle :: Handle),
@@ -994,12 +994,14 @@ spec = describe "UserSubsystem.Interpreter" do
                       runCheckHandle featHandleOnly (Just teamA) (Just teamB) === Right CheckHandleFound,
                       runCheckHandle featHandleOnly Nothing (Just teamB) === Right CheckHandleFound,
                       -- enabled + none: intra-team and teamless <-> teamless still
-                      -- resolve; everything cross-team is blocked
+                      -- resolve; a cross-team owner in a blocking team is hidden
                       runCheckHandle featNone (Just teamA) (Just teamA) === Right CheckHandleFound,
                       runCheckHandle featNone Nothing Nothing === Right CheckHandleFound,
                       runCheckHandle featNone (Just teamA) (Just teamB) === Right CheckHandleNotFound,
                       runCheckHandle featNone Nothing (Just teamB) === Right CheckHandleNotFound,
-                      runCheckHandle featNone (Just teamA) Nothing === Right CheckHandleNotFound
+                      -- inbound only: the searcher's own visibility does not
+                      -- restrict it (a teamless owner has no feature)
+                      runCheckHandle featNone (Just teamA) Nothing === Right CheckHandleFound
                     ]
 
       prop
@@ -1054,6 +1056,7 @@ spec = describe "UserSubsystem.Interpreter" do
                       runCheckHandles featNone Nothing (Just teamB) === Right [bobHandle],
                       -- intra-team / not blocked -> taken
                       runCheckHandles featNone (Just teamA) (Just teamA) === Right [],
+                      runCheckHandles featNone (Just teamA) Nothing === Right [],
                       runCheckHandles featDisabled (Just teamA) (Just teamB) === Right [],
                       runCheckHandles featHandleOnly (Just teamA) (Just teamB) === Right []
                     ]
@@ -1097,6 +1100,11 @@ spec = describe "UserSubsystem.Interpreter" do
                       expectRight
                         (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
                         (runSearch featNone (Just teamA) (Just teamA)),
+                      -- inbound only: the searcher's own visibility does not
+                      -- restrict it (a teamless owner has no feature)
+                      expectRight
+                        (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
+                        (runSearch featNone (Just teamA) Nothing),
                       expectRight
                         (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
                         (runSearch featDisabled (Just teamA) (Just teamB)),
