@@ -74,6 +74,7 @@ postgresMigration:
   clients: postgresql
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
+  userPendingActivation: postgresql
 
 settings:
   httpPoolSize: 1024
