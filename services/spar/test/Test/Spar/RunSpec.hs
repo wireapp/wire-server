@@ -25,37 +25,43 @@ import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (
 
 spec :: Spec
 spec = describe "validateScimStores" $ do
-  it "accepts cassandra and postgresql for the SCIM stores" $ do
-    validateScimStores (opts CassandraStorage CassandraStorage) `shouldBe` Right ()
-    validateScimStores (opts PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
-    validateScimStores (opts CassandraStorage PostgresqlStorage) `shouldBe` Right ()
+  it "accepts cassandra and postgresql for the SCIM and SAML user stores" $ do
+    validateScimStores (opts CassandraStorage CassandraStorage CassandraStorage) `shouldBe` Right ()
+    validateScimStores (opts PostgresqlStorage PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
+    validateScimStores (opts CassandraStorage PostgresqlStorage CassandraStorage) `shouldBe` Right ()
 
   it "defaults to cassandra when postgresMigration is not set" $
     validateScimStores defaultTestOpts {postgresql = Nothing, postgresMigration = Nothing}
       `shouldBe` Right ()
 
   it "rejects migration-to-postgresql for scimTokens" $
-    validateScimStores (opts MigrationToPostgresql PostgresqlStorage)
-      `shouldSatisfy` isScimError "scimTokens"
+    validateScimStores (opts MigrationToPostgresql PostgresqlStorage PostgresqlStorage)
+      `shouldSatisfy` isStoreError "scimTokens"
 
   it "rejects migration-to-postgresql for scimExternalIds" $
-    validateScimStores (opts CassandraStorage MigrationToPostgresql)
-      `shouldSatisfy` isScimError "scimExternalIds"
+    validateScimStores (opts CassandraStorage MigrationToPostgresql PostgresqlStorage)
+      `shouldSatisfy` isStoreError "scimExternalIds"
 
-  it "rejects postgresql for a SCIM store when spar has no postgresql connection" $
-    validateScimStores (opts CassandraStorage PostgresqlStorage) {postgresql = Nothing}
-      `shouldSatisfy` isScimError "scimExternalIds"
+  it "rejects migration-to-postgresql for samlUsers" $
+    validateScimStores (opts PostgresqlStorage PostgresqlStorage MigrationToPostgresql)
+      `shouldSatisfy` isStoreError "samlUsers"
+
+  it "rejects postgresql for a store when spar has no postgresql connection" $ do
+    validateScimStores (opts CassandraStorage PostgresqlStorage CassandraStorage) {postgresql = Nothing}
+      `shouldSatisfy` isStoreError "scimExternalIds"
+    validateScimStores (opts CassandraStorage CassandraStorage PostgresqlStorage) {postgresql = Nothing}
+      `shouldSatisfy` isStoreError "samlUsers"
 
   it "ignores migration-to-postgresql on other stores" $
     validateScimStores
-      (withMigration (migrationOpts PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql})
+      (withMigration (migrationOpts PostgresqlStorage PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql})
       `shouldBe` Right ()
   where
-    isScimError :: String -> Either String () -> Bool
-    isScimError key = either (("postgresMigration." <> key <> ":") `isInfixOf`) (const False)
+    isStoreError :: String -> Either String () -> Bool
+    isStoreError key = either (("postgresMigration." <> key <> ":") `isInfixOf`) (const False)
 
-    opts :: StorageLocation -> StorageLocation -> Opts
-    opts tokens externalIds = withMigration (migrationOpts tokens externalIds)
+    opts :: StorageLocation -> StorageLocation -> StorageLocation -> Opts
+    opts tokens externalIds samlUsers = withMigration (migrationOpts tokens externalIds samlUsers)
 
     withMigration :: PostgresMigrationOpts -> Opts
     withMigration migration =
@@ -64,8 +70,8 @@ spec = describe "validateScimStores" $ do
           postgresMigration = Just migration
         }
 
-    migrationOpts :: StorageLocation -> StorageLocation -> PostgresMigrationOpts
-    migrationOpts tokens externalIds =
+    migrationOpts :: StorageLocation -> StorageLocation -> StorageLocation -> PostgresMigrationOpts
+    migrationOpts tokens externalIds samlUsers =
       PostgresMigrationOpts
         { conversation = CassandraStorage,
           conversationCodes = CassandraStorage,
@@ -87,5 +93,6 @@ spec = describe "validateScimStores" $ do
           mlsKeyPackages = CassandraStorage,
           federationDomainConfig = CassandraStorage,
           scimTokens = tokens,
-          scimExternalIds = externalIds
+          scimExternalIds = externalIds,
+          samlUsers
         }

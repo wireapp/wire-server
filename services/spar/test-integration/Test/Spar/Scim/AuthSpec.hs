@@ -56,7 +56,7 @@ import Wire.API.Team.Role
 import Wire.API.User (userEmail)
 import qualified Wire.API.User as Public
 import Wire.API.User.Identity
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..))
+import Wire.PostgresMigrationOpts (StorageLocation (..))
 
 -- | Tests for authentication and operations with provisioning tokens ('ScimToken's).
 spec :: SpecWith TestEnv

@@ -26,6 +26,7 @@ module Spar.Options
     maxttlAuthreqDiffTime,
     scimTokensLocation,
     scimExternalIdsLocation,
+    samlUsersLocation,
     validateScimStores,
     validateStoreLocation,
     validateScimStoresOrThrow,
@@ -126,14 +127,18 @@ scimTokensLocation = storeLocation "scimTokens" (.scimTokens)
 scimExternalIdsLocation :: Opts -> (Text, StorageLocation)
 scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
 
--- | Rejects SCIM store settings spar cannot serve: @migration-to-postgresql@
--- (these stores have no Cassandra -> Postgres data migration) and
+samlUsersLocation :: Opts -> (Text, StorageLocation)
+samlUsersLocation = storeLocation "samlUsers" (.samlUsers)
+
+-- | Rejects SCIM and SAML user store settings spar cannot serve:
+-- @migration-to-postgresql@ (these stores have no Cassandra -> Postgres data
+-- migration) and
 -- @postgresql@ without a configured @postgresql@ connection.
 validateScimStores :: Opts -> Either String ()
 validateScimStores opts =
   traverse_
     (uncurry (validateStoreLocation opts) . ($ opts))
-    [scimTokensLocation, scimExternalIdsLocation]
+    [scimTokensLocation, scimExternalIdsLocation, samlUsersLocation]
 
 -- | Rejects @migration-to-postgresql@ (no data migration exists) and
 -- @postgresql@ when spar has no PostgreSQL connection configured.
