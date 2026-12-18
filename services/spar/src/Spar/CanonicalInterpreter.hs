@@ -25,7 +25,10 @@ module Spar.CanonicalInterpreter
 where
 
 import qualified Cassandra as Cas
+import Control.Exception (ErrorCall (ErrorCall), throwIO)
 import Control.Monad.Except hiding (mapError)
+import qualified Hasql.Pool as Hasql
+import qualified Hasql.Pool.Extended as HasqlPoolExt
 import Imports
 import Polysemy
 import Polysemy.Error
@@ -45,8 +48,6 @@ import Spar.Sem.SAML2 (SAML2)
 import Spar.Sem.SAML2.Library (saml2ToSaml2WebSso)
 import Spar.Sem.SAMLUserStore (SAMLUserStore)
 import Spar.Sem.SAMLUserStore.Cassandra (samlUserStoreToCassandra)
-import Spar.Sem.ScimTokenStore (ScimTokenStore)
-import Spar.Sem.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
 import Spar.Sem.Utils
 import qualified System.Logger as TinyLog
 import Wire.API.Routes.Version (expandVersionExp)
@@ -56,6 +57,7 @@ import Wire.BrigAPIAccess.Rpc
 import Wire.ClientSubsystem.Error (ClientError, clientErrorToHttpError)
 import Wire.DefaultSsoStore (DefaultSsoCode)
 import Wire.DefaultSsoStore.Cassandra (defaultSsoCodeToCassandra)
+import Wire.Error (postgresUsageErrorToHttpError)
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess.Rpc
 import Wire.IdPConfigStore (IdPConfigStore)
@@ -65,6 +67,7 @@ import Wire.IdPRawMetadataStore.Cassandra (idpRawMetadataStoreToCassandra)
 import Wire.IdPSubsystem (IdPSubsystem)
 import Wire.IdPSubsystem.Interpreter (IdPSubsystemError, interpretIdPSubsystem)
 import Wire.ParseException (ParseException, parseExceptionToHttpError)
+import Wire.PostgresMigrationOpts (StorageLocation (..))
 import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
@@ -73,8 +76,11 @@ import Wire.SamlProtocolSettings (SamlProtocolSettings)
 import Wire.SamlProtocolSettings.Servant (sparRouteToServant)
 import Wire.ScimExternalIdStore (ScimExternalIdStore)
 import Wire.ScimExternalIdStore.Cassandra (scimExternalIdStoreToCassandra)
+import Wire.ScimExternalIdStore.Postgres (interpretScimExternalIdStoreToPostgres)
 import Wire.ScimSubsystem
 import Wire.ScimSubsystem.Interpreter
+import Wire.ScimTokenStore (ScimTokenStore)
+import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog, stringLoggerToTinyLog)
@@ -111,6 +117,7 @@ type LowerLevelCanonicalEffs =
      IdPRawMetadataStore,
      SAMLUserStore,
      Embed Cas.Client,
+     Error Hasql.UsageError,
      Error IdpDbError,
      Error TTLError,
      Error RpcException,
@@ -127,7 +134,14 @@ type LowerLevelCanonicalEffs =
    ]
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
-runSparToIO ctx =
+runSparToIO ctx sem = do
+  scimExternalIdsStoreInterpreter <-
+    selectStoreInterpreter
+      ctx.sparCtxOpts
+      ctx.sparCtxHasqlPool
+      (scimExternalIdsLocation ctx.sparCtxOpts)
+      scimExternalIdStoreToCassandra
+      interpretScimExternalIdStoreToPostgres
   runFinal
     . embedToFinal @IO
     . nowToIO
@@ -141,6 +155,7 @@ runSparToIO ctx =
     . rpcExceptionToSparError
     . ttlErrorToSparError
     . idpDbErrorToSparError
+    . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
     . interpretClientToIO (sparCtxCas ctx)
     . samlUserStoreToCassandra
     . idpRawMetadataStoreToCassandra
@@ -148,7 +163,7 @@ runSparToIO ctx =
     . defaultSsoCodeToCassandra
     . scimTokenStoreToCassandra
     . scimUserMetaStoreToCassandra
-    . scimExternalIdStoreToCassandra
+    . scimExternalIdsStoreInterpreter
     . mapScimSubsystemErrors
     . mapIdPSubsystemErrors
     . runInputConst (ctx.sparCtxScimSubsystemConfig)
@@ -166,6 +181,24 @@ runSparToIO ctx =
       (galley . sparCtxOpts $ ctx)
     . interpretScimSubsystem
     . interpretIdPSubsystem (enableIdPByEmailDiscovery . sparCtxOpts $ ctx)
+    $ sem
+
+-- | Picks a store interpreter from its storage location. The Postgres
+-- interpreter gets spar's hasql pool. 'validateScimStores' rejects the failing
+-- cases at startup already; failing here too avoids silently serving an empty
+-- store.
+selectStoreInterpreter ::
+  Opts ->
+  Maybe HasqlPoolExt.Pool ->
+  (Text, StorageLocation) ->
+  (Sem (e ': r) a -> Sem r a) ->
+  (Sem (e ': Input HasqlPoolExt.Pool ': r) a -> Sem (Input HasqlPoolExt.Pool ': r) a) ->
+  IO (Sem (e ': r) a -> Sem r a)
+selectStoreInterpreter opts mPool (key, location) cassandra postgres = do
+  either (throwIO . ErrorCall) pure $ validateStoreLocation opts key location
+  case (location, mPool) of
+    (PostgresqlStorage, Just pool) -> pure $ runInputConst pool . postgres . raiseUnder
+    _ -> pure cassandra
 
 iParseException :: (Member (Error SparError) r) => InterpreterFor (Error ParseException) r
 iParseException = Polysemy.Error.mapError (httpErrorToSparError . parseExceptionToHttpError)

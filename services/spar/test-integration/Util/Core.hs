@@ -266,6 +266,7 @@ mkEnv tstOpts opts = do
   sparCtxLogger <- Log.mkLogger (saml opts ^. SAML.cfgLogLevel) (logNetStrings opts) (logFormat opts)
   cql :: ClientState <- initCassandra opts sparCtxLogger
   sparCtxHasqlPool <- initPostgresPoolFromOpts opts
+  validateScimStoresOrThrow opts
   let brig = mkVersionedRequest tstOpts.brig
       galley = mkVersionedRequest tstOpts.galley
       spar = mkVersionedRequest tstOpts.spar

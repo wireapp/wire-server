@@ -1,11 +1,12 @@
 {-# LANGUAGE RecordWildCards #-}
+{-# OPTIONS_GHC -Wno-orphans #-}
 -- Disabling to stop warnings on HasCallStack
 {-# OPTIONS_GHC -Wno-redundant-constraints #-}
 {-# OPTIONS_GHC -fplugin=Polysemy.Plugin #-}
 
 -- This file is part of the Wire Server implementation.
 --
--- Copyright (C) 2022 Wire Swiss GmbH <opensource@wire.com>
+-- Copyright (C) 2026 Wire Swiss GmbH <opensource@wire.com>
 --
 -- This program is free software: you can redistribute it and/or modify it under
 -- the terms of the GNU Affero General Public License as published by the Free
@@ -20,22 +21,51 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Spar.Sem.ScimTokenStore.Cassandra (scimTokenStoreToCassandra) where
+module Wire.ScimTokenStore.Cassandra
+  ( scimTokenStoreToCassandra,
+  )
+where
 
 import Cassandra as Cas
 import Control.Arrow (Arrow ((&&&)))
 import Control.Lens
+import Data.ByteString (toStrict)
+import Data.ByteString.Conversion
 import Data.Id
+import Data.Text.Encoding qualified as T
+import Data.Text.Encoding.Error
 import Data.Time
 import Imports
 import Polysemy
-import qualified SAML2.WebSSO as SAML
-import Spar.Data.Instances ()
-import Spar.Sem.ScimTokenStore
+import SAML2.WebSSO qualified as SAML
 import Text.RawString.QQ
 import Wire.API.User.Scim
 import {- instance Cql SAML.IdPId -} Wire.DomainRegistrationStore.Cassandra ()
-import qualified Prelude
+import Wire.ScimTokenStore
+import Prelude qualified
+
+deriving instance Cql ScimToken
+
+instance Cql ScimTokenHash where
+  ctype = Tagged TextColumn
+  toCql = CqlText . T.decodeUtf8With lenientDecode . toStrict . toByteString
+  fromCql (CqlText t) =
+    maybe
+      (Left "ScimTokenHash: parse error")
+      Right
+      (fromByteString . T.encodeUtf8 $ t)
+  fromCql _ = Left "ScimTokenHash: expected CqlText"
+
+instance Cql ScimTokenLookupKey where
+  ctype = Tagged TextColumn
+  toCql = \case
+    ScimTokenLookupKeyHashed h -> toCql h
+    ScimTokenLookupKeyPlaintext t -> toCql t
+  fromCql s@(CqlText _) =
+    case fromCql s of
+      Right h -> pure (ScimTokenLookupKeyHashed h)
+      Left _ -> ScimTokenLookupKeyPlaintext <$> fromCql s
+  fromCql _ = Left "ScimTokenLookupKey: expected CqlText"
 
 scimTokenStoreToCassandra ::
   forall m r a.

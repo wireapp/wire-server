@@ -296,3 +296,4 @@ postgresMigration:
   clients: postgresql
   federationDomainConfig: postgresql
   userKey: cassandra
+  scimExternalIds: cassandra

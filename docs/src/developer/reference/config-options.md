@@ -2475,6 +2475,7 @@ galley:
       clients: postgresql
       mlsKeyPackages: postgresql
       userKey: postgresql
+      scimExternalIds: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2515,7 +2516,38 @@ in Cassandra.
 `spar` additionally exposes its own `spar.config.postgresMigration` block, using the
 same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
 external ids) are added to it by their respective migration tasks; until then the
-block mirrors the shared defaults and stays on Cassandra.
+block mirrors the shared defaults and stays on Cassandra. For installations that
+use the SCIM external-id store (i.e. any deployment with SCIM provisioning),
+configure it explicitly. Spar only reads its own keys, but
+every key must be present; `postgresql` additionally requires
+`spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
+
+```yaml
+spar:
+  config:
+    postgresMigration:
+      conversation: cassandra
+      conversationCodes: cassandra
+      teamFeatures: cassandra
+      domainRegistration: cassandra
+      user: cassandra
+      blockList: cassandra
+      passwordReset: cassandra
+      customBackend: cassandra
+      budget: cassandra
+      nonce: cassandra
+      connections: cassandra
+      sessions: cassandra
+      oauthAuthCode: cassandra
+      properties: cassandra
+      teamStore: cassandra
+      notifications: cassandra
+      clients: cassandra
+      mlsKeyPackages: cassandra
+      federationDomainConfig: cassandra
+      userKey: cassandra
+      scimExternalIds: postgresql
+```
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
 `spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
@@ -2703,6 +2735,12 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          userKey: postgresql
+         scimExternalIds: postgresql
+   spar:
+     config:
+       postgresMigration:
+         # ... all other keys, as in the spar example above
+         scimExternalIds: postgresql
    background-worker:
      config:
        migrateConversations: false
