@@ -25,6 +25,7 @@ import qualified API.BrigInternal as BrigI
 import API.Common
 import API.GalleyInternal (setTeamFeatureStatus)
 import API.Spar
+import qualified API.SQS as SQS
 import Control.Monad.Reader (asks)
 import Control.Retry
 import Data.Aeson.Types hiding ((.=))
@@ -47,6 +48,36 @@ import Testlib.Prelude
 import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (finally)
 import UnliftIO.Temporary
+
+testMalformedInternalEvent :: (HasCallStack) => App ()
+testMalformedInternalEvent = SQS.withQueue $ \queue -> do
+  let budgetSeconds = 5 :: Int
+      body = "{\"type\":\"user.delete\"}"
+      overrides =
+        def
+          { brigCfg =
+              setField "internalEvents.queueName" queue.queueName
+                >=> setField "internalEvents.retryBudgetSeconds" budgetSeconds
+          }
+  sentId <- withModifiedBackend overrides $ \_ -> do
+    messageId <- SQS.sendMessage queue body
+    threadDelay ((budgetSeconds + 3) * 1_000_000)
+    pure messageId
+
+  -- Only inspect after Brig stops and the last visibility lease expires:
+  -- receiving alongside Brig would steal deliveries and inflate the count.
+  threadDelay 1_000_000
+  messages <- SQS.receiveMessages queue
+  for_ messages $ \msg -> do
+    receivedId <- asString (msg %. "MessageId")
+    receivedId `shouldMatch` sentId
+    msg %. "Body" `shouldMatch` body
+    count <- asString (msg %. "Attributes.ApproximateReceiveCount")
+    assertFailure $
+      "Malformed internal event " <> receivedId <> " still queued; ApproximateReceiveCount="
+        <> count
+        <> " (includes this inspection; >=3 means Brig received it repeatedly)"
+  SQS.assertEmpty queue
 
 testCrudFederationRemotes :: (HasCallStack) => App ()
 testCrudFederationRemotes = do

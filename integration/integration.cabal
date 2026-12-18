@@ -103,6 +103,7 @@ library
     API.Proxy
     API.Spar
     API.SparInternal
+    API.SQS
     MLS.Util
     Notifications
     RunAllTests
