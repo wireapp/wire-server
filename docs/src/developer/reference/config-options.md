@@ -2474,6 +2474,7 @@ galley:
       notifications: postgresql
       clients: postgresql
       mlsKeyPackages: postgresql
+      verificationCodes: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2602,6 +2603,7 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+         verificationCodes: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2690,6 +2692,7 @@ them with the expected schema.
          notifications: postgresql
          clients: cassandra
          mlsKeyPackages: cassandra
+         verificationCodes: postgresql
    background-worker:
      config:
        migrateConversations: false
@@ -2896,4 +2899,4 @@ Notes
 - `jobs.workerThreads` controls the number of worker threads in each job queue. The default is `1`; increasing it allows jobs in that queue to run in parallel when their group keys permit it.
 - All job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
 - The job runner is poll-only and does not require an additional PostgreSQL listener connection.
-- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`) and `expire-oauth-auth-code` (table `oauth_auth_code`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. They replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
+- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`), `expire-oauth-auth-code` (table `oauth_auth_code`), `expire-vcodes` (table `vcodes`) and `expire-vcodes-throttle` (table `vcodes_throttle`), each every 5 minutes. The last two only find rows when `postgresMigration.verificationCodes` is `postgresql`. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. They replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
