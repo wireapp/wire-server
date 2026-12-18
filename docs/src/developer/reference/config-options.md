@@ -2476,6 +2476,7 @@ galley:
       mlsKeyPackages: postgresql
       scimTokens: postgresql
       scimExternalIds: postgresql
+      scimUserMeta: postgresql
       samlUsers: postgresql
 background-worker:
   config:
@@ -2548,6 +2549,7 @@ spar:
       federationDomainConfig: cassandra
       scimTokens: postgresql
       scimExternalIds: postgresql
+      scimUserMeta: postgresql
       samlUsers: postgresql
 ```
 
@@ -2738,6 +2740,7 @@ them with the expected schema.
          mlsKeyPackages: cassandra
          scimTokens: postgresql
          scimExternalIds: postgresql
+         scimUserMeta: postgresql
          samlUsers: postgresql
    spar:
      config:
@@ -2745,6 +2748,7 @@ them with the expected schema.
          # ... all other keys, as in the spar example above
          scimTokens: postgresql
          scimExternalIds: postgresql
+         scimUserMeta: postgresql
          samlUsers: postgresql
    background-worker:
      config:

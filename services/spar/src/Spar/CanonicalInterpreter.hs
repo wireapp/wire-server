@@ -85,6 +85,7 @@ import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
 import Wire.ScimTokenStore.Postgres (interpretScimTokenStoreToPostgres)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
+import Wire.ScimUserMetaStore.Postgres (interpretScimUserMetaStoreToPostgres)
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog, stringLoggerToTinyLog)
 import Wire.Sem.Now (Now)
 import Wire.Sem.Now.IO (nowToIO)
@@ -151,6 +152,13 @@ runSparToIO ctx sem = do
       (samlUsersLocation ctx.sparCtxOpts)
       samlUserStoreToCassandra
       interpretSAMLUserStoreToPostgres
+  scimUserMetaStoreInterpreter <-
+    selectStoreInterpreter
+      ctx.sparCtxOpts
+      ctx.sparCtxHasqlPool
+      (scimUserMetaLocation ctx.sparCtxOpts)
+      scimUserMetaStoreToCassandra
+      interpretScimUserMetaStoreToPostgres
   scimExternalIdsStoreInterpreter <-
     selectStoreInterpreter
       ctx.sparCtxOpts
@@ -178,7 +186,7 @@ runSparToIO ctx sem = do
     . idPToCassandra
     . defaultSsoCodeToCassandra
     . scimTokenStoreInterpreter
-    . scimUserMetaStoreToCassandra
+    . scimUserMetaStoreInterpreter
     . scimExternalIdsStoreInterpreter
     . mapScimSubsystemErrors
     . mapIdPSubsystemErrors
