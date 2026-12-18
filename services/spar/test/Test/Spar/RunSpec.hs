@@ -25,25 +25,32 @@ import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (
 
 spec :: Spec
 spec = describe "validateScimStores" $ do
-  it "accepts cassandra and postgresql for scimExternalIds" $ do
+  it "accepts every storage location for scimExternalIds when postgresql is set" $ do
     validateScimStores (opts CassandraStorage) `shouldBe` Right ()
     validateScimStores (opts PostgresqlStorage) `shouldBe` Right ()
+    validateScimStores (opts MigrationToPostgresql) `shouldBe` Right ()
 
   it "defaults to cassandra when postgresMigration is not set" $
     validateScimStores defaultTestOpts {postgresql = Nothing, postgresMigration = Nothing}
       `shouldBe` Right ()
 
-  it "rejects migration-to-postgresql for scimExternalIds" $
-    validateScimStores (opts MigrationToPostgresql)
-      `shouldSatisfy` isScimError "scimExternalIds"
-
   it "rejects postgresql for scimExternalIds when spar has no postgresql connection" $
     validateScimStores (opts PostgresqlStorage) {postgresql = Nothing}
       `shouldSatisfy` isScimError "scimExternalIds"
 
-  it "ignores migration-to-postgresql on other stores" $
+  it "rejects migration-to-postgresql for scimExternalIds when spar has no postgresql connection" $
+    validateScimStores (opts MigrationToPostgresql) {postgresql = Nothing}
+      `shouldSatisfy` isScimError "scimExternalIds"
+
+  it "accepts cassandra for scimExternalIds without a postgresql connection" $
+    validateScimStores (opts CassandraStorage) {postgresql = Nothing}
+      `shouldBe` Right ()
+
+  it "ignores other stores" $
     validateScimStores
-      (withMigration (migrationOpts PostgresqlStorage) {conversation = MigrationToPostgresql})
+      (withMigration (migrationOpts CassandraStorage) {conversation = PostgresqlStorage})
+        { postgresql = Nothing
+        }
       `shouldBe` Right ()
   where
     isScimError :: String -> Either String () -> Bool

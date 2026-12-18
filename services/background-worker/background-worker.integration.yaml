@@ -70,6 +70,7 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
+migrateScimExternalIds: false
 
 # Background jobs consumer configuration for integration
 backgroundJobs:
