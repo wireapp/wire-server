@@ -20,15 +20,17 @@ module Wire.ExpirationsCleanupWorker
     expirationsJobName,
     expirationsJobForGroupKey,
     expirationsCronJob,
+    runCleanupWith,
     runExpirationsCleanup,
   )
 where
 
 import Arbiter.Core qualified as ArbiterCore
+import Arbiter.Core.Exceptions (throwRetryable)
 import Arbiter.Worker.Cron qualified as ArbiterWorkerCron
 import Control.Exception (throwIO)
 import Data.Text qualified as T
-import Hasql.Pool (UsageError)
+import Hasql.Pool qualified as Pool
 import Imports
 import Polysemy
 import Polysemy.Error (runError)
@@ -38,6 +40,7 @@ import System.Logger qualified as Log
 import Wire.BackgroundWorker.Env (AppT, Env (..))
 import Wire.OAuthAuthCodeStore.Postgres (deleteExpiredOAuthAuthCodes)
 import Wire.SessionStore.Postgres (deleteExpiredCookies)
+import Wire.UsageErrorRedaction (classifyUsageError, cleanupFailedMessage, renderCleanupFailure)
 
 -- | The recurring cleanups of the expirations queue, one cron job each. The
 -- queue's payload is unit, so a job is told apart by its group key, which is
@@ -103,21 +106,27 @@ runExpirationsCleanup groupKey = case expirationsJobForGroupKey groupKey of
     liftIO . throwIO . userError $ "Unknown expirations job: " <> T.unpack groupKey
   Just job -> do
     env <- ask
-    result <-
-      liftIO . runM . runError @UsageError . runInputConst env.hasqlPool $
+    liftIO . runCleanupWith env.logger job $
+      runM . runError @Pool.UsageError . runInputConst env.hasqlPool $
         case job of
           ExpireUserCookies -> deleteExpiredCookies expirationsCleanupBatchSize
           ExpireOAuthAuthCode -> deleteExpiredOAuthAuthCodes expirationsCleanupBatchSize
-    case result of
-      Left err -> do
-        Log.err env.logger $
-          Log.msg (Log.val "Failed to delete expired rows")
-            . Log.field "job" (expirationsJobName job)
-            . Log.field "error" (show err)
-        -- Rethrow so that Arbiter records the failure and retries the job.
-        liftIO . throwIO . userError $ "Failed to delete expired rows: " <> show err
-      Right deleted ->
-        Log.info env.logger $
-          Log.msg (Log.val "Deleted expired rows")
-            . Log.field "job" (expirationsJobName job)
-            . Log.field "deleted" deleted
+
+-- | Run the delete action of a cleanup and log its outcome. A database error
+-- is logged and rethrown as a retryable job failure carrying only its
+-- detail-free category, so that Arbiter records the failure and retries it.
+runCleanupWith :: Log.Logger -> ExpirationsJob -> IO (Either Pool.UsageError Int64) -> IO ()
+runCleanupWith logger job deleteExpired =
+  deleteExpired >>= \case
+    Left err -> do
+      let failure = classifyUsageError err
+      Log.err logger $
+        Log.msg (Log.val "Failed to delete expired rows")
+          . Log.field "job" (expirationsJobName job)
+          . Log.field "error" (renderCleanupFailure failure)
+      throwRetryable $ cleanupFailedMessage failure
+    Right deleted ->
+      Log.info logger $
+        Log.msg (Log.val "Deleted expired rows")
+          . Log.field "job" (expirationsJobName job)
+          . Log.field "deleted" deleted
