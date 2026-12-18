@@ -1,1 +1,0 @@
-A workflow prepares the next development cycle after a GA: a pull request with the changelog of the release, the release files reset for the next version, and the anchor tag of the next minor after an X.Y.0.

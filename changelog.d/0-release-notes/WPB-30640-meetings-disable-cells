@@ -1,1 +1,0 @@
-A Postgres data migration disables Cells on existing meeting conversations. Files already stored in Cells for these conversations are not removed.
