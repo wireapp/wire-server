@@ -76,11 +76,14 @@ import Wire.API.Team.Collaborator
 import Wire.API.Team.Feature
   ( AllTeamFeatures,
     FeatureStatus (..),
+    InboundVisibility (..),
     LockStatus (..),
     LockableFeature (..),
     MLSConfig,
     MLSConfigB (..),
     MlsE2EIdConfig,
+    SearchVisibilityInboundConfig,
+    SearchVisibilityInboundConfigB (..),
     npUpdate,
   )
 import Wire.API.Team.Invitation (ResendVerificationEmailResult (..))
@@ -105,6 +108,7 @@ import Wire.DomainRegistrationStore qualified as DRS
 import Wire.FederationAPIAccess (FederationAPIAccess (..))
 import Wire.GalleyAPIAccess (GalleyAPIAccess)
 import Wire.IndexedUserStore qualified as IU
+import Wire.IndexedUserStore.Bulk.ElasticSearch (teamSearchVisibilityInbound)
 import Wire.InvitationStore (InsertInvitation, StoredInvitation)
 import Wire.InvitationStore qualified as InvitationStore
 import Wire.MiniBackend
@@ -128,6 +132,33 @@ import Wire.UserSubsystem.Interpreter
   )
 import Wire.Util
 import Wire.VerificationCodeSubsystem
+
+-- | 'AllTeamFeatures' with 'searchVisibilityInbound' set to the given status
+-- and visibility; everything else is left at its default.
+mkInboundFeature :: FeatureStatus -> InboundVisibility -> AllTeamFeatures
+mkInboundFeature status vis =
+  npUpdate
+    ( LockableFeature
+        { status = status,
+          lockStatus = LockStatusUnlocked,
+          config = SearchVisibilityInboundConfig vis
+        } ::
+        LockableFeature SearchVisibilityInboundConfig
+    )
+    def
+
+featDisabled :: AllTeamFeatures
+featDisabled = mkInboundFeature FeatureStatusDisabled InboundVisibilityHandleAndName
+
+featHandleOnly :: AllTeamFeatures
+featHandleOnly = mkInboundFeature FeatureStatusEnabled InboundVisibilityHandleOnly
+
+featNone :: AllTeamFeatures
+featNone = mkInboundFeature FeatureStatusEnabled InboundVisibilityNone
+
+expectRight :: (Show e) => (a -> Property) -> Either e a -> Property
+expectRight _ (Left e) = counterexample ("unexpected Left: " <> show e) False
+expectRight f (Right a) = f a
 
 spec :: Spec
 spec = describe "UserSubsystem.Interpreter" do
@@ -947,6 +978,99 @@ spec = describe "UserSubsystem.Interpreter" do
                 .&&. freeHandles `intersect` takenHandles === mempty
                 .&&. counterexample (show (freeHandles, maxCount)) (length freeHandles <= fromIntegral maxCount)
                 .&&. counterexample (show (freeHandles, randomHandles)) ((S.fromList freeHandles) `S.isSubsetOf` randomHandles)
+
+    describe "searchVisibilityInbound handle blocking" do
+      prop
+        "availability checks ignore searchVisibilityInbound: a handle of a none team is still taken"
+        \( (ActiveStoredUser bobNoHandle),
+           (bobHandle :: Handle),
+           teamB,
+           (config :: UserSubsystemConfig)
+           ) ->
+            -- Handles are unique across all teams, so reporting a hidden handle
+            -- as free would not hide it (PUT /self/handle fails with
+            -- handle-exists) and would mislead the user picking a handle.
+            not (isBlacklistedHandle bobHandle) ==>
+              let bob = bobNoHandle {teamId = Just teamB, handle = Just bobHandle, managedBy = Just ManagedByWire} :: StoredUser
+                  checkResp =
+                    run
+                      . userSubsystemErrorEitherUnsafe
+                      . interpretNoFederationStack (def {users = [bob]}) mempty featNone config
+                      $ checkHandle (fromHandle bobHandle)
+                  checksResp =
+                    run
+                      . userSubsystemErrorEitherUnsafe
+                      . interpretNoFederationStack (def {users = [bob]}) mempty featNone config
+                      $ checkHandles [bobHandle] 1
+               in checkResp === Right CheckHandleFound
+                    .&&. checksResp === Right []
+
+      prop
+        "exact handle search is blocked cross-team when the effective visibility is none"
+        \( (ActiveStoredUser aliceNoTeam),
+           (ActiveStoredUser bobNoHandle),
+           (bobHandle :: Handle),
+           teamA,
+           teamB,
+           domain,
+           (configBase :: UserSubsystemConfig)
+           ) ->
+            not (isBlacklistedHandle bobHandle) ==>
+              let config = configBase {searchSameTeamOnly = False}
+                  alice t = aliceNoTeam {teamId = t} :: StoredUser
+                  bob t = bobNoHandle {teamId = t, handle = Just bobHandle, managedBy = Just ManagedByWire, searchable = Just True} :: StoredUser
+                  runSearch galleyConfigs searcherTeam ownerTeam =
+                    run
+                      . userSubsystemErrorEitherUnsafe
+                      . interpretNoFederationStack
+                        (def {users = [alice searcherTeam, bob ownerTeam]})
+                        ( foldMap
+                            (\tid -> Map.singleton tid [mkTeamMember aliceNoTeam.id fullPermissions Nothing defUserLegalHoldStatus])
+                            searcherTeam
+                        )
+                        galleyConfigs
+                        config
+                      $ searchUsers
+                        (toLocalUnsafe domain aliceNoTeam.id)
+                        (fromHandle bobHandle)
+                        Nothing
+                        (Just $ toRange (Proxy @2))
+                        Nothing
+               in conjoin
+                    [ -- blocked cross-team -> no results
+                      expectRight (property . null . searchResults) (runSearch featNone (Just teamA) (Just teamB)),
+                      expectRight (property . null . searchResults) (runSearch featNone Nothing (Just teamB)),
+                      -- intra-team / not blocked -> the handle resolves
+                      expectRight
+                        (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
+                        (runSearch featNone (Just teamA) (Just teamA)),
+                      -- inbound only: the searcher's own visibility does not
+                      -- restrict it (a teamless owner has no feature)
+                      expectRight
+                        (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
+                        (runSearch featNone (Just teamA) Nothing),
+                      expectRight
+                        (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
+                        (runSearch featDisabled (Just teamA) (Just teamB)),
+                      expectRight
+                        (\r -> [bobNoHandle.id] === (qUnqualified . (.contactQualifiedId) <$> searchResults r))
+                        (runSearch featHandleOnly (Just teamA) (Just teamB))
+                    ]
+
+      it "teamSearchVisibilityInbound uses the effective visibility, not just the status" $ do
+        tid <- generate arbitrary
+        let vis galleyConfigs =
+              runAllErrorsUnsafe
+                . interpretNoFederationStack (def {users = mempty}) mempty galleyConfigs def
+                $ teamSearchVisibilityInbound tid
+        -- enabled + none must not make the team searchable by name (this is
+        -- the value used on every syncUserIndex and bulk re-indexing)
+        vis featNone `shouldBe` SearchableByOwnTeam
+        vis featHandleOnly `shouldBe` SearchableByOwnTeam
+        vis featDisabled `shouldBe` SearchableByOwnTeam
+        -- enabled + handle-and-name keeps the historic behaviour
+        vis (mkInboundFeature FeatureStatusEnabled InboundVisibilityHandleAndName)
+          `shouldBe` SearchableByAllTeams
 
     describe "Scim+UpdateProfileUpdate" do
       prop

@@ -98,6 +98,7 @@ import Wire.FederationAPIAccess
 import Wire.FederationConfigSubsystem
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess qualified as GalleyAPIAccess
+import Wire.HandleVisibility (handleHiddenFrom)
 import Wire.IndexedUserStore (IndexedUserStore)
 import Wire.IndexedUserStore qualified as IndexedUserStore
 import Wire.IndexedUserStore.Bulk.ElasticSearch (teamSearchVisibilityInbound)
@@ -1213,18 +1214,23 @@ searchLocally searcher searchTerm maybeMaxResults mTypes = do
       let isContactVisible =
             (config.searchSameTeamOnly && (snd . tUnqualified $ searcher) == storedUser.teamId)
               || (not config.searchSameTeamOnly)
-      if isContactVisible && fromMaybe True storedUser.searchable
-        then do
-          pure $
-            Contact
-              { contactQualifiedId = Qualified storedUser.id (tDomain searcher),
-                contactName = fromName storedUser.name,
-                contactHandle = Handle.fromHandle <$> storedUser.handle,
-                contactColorId = Just . fromIntegral . fromColourId $ storedUser.accentId,
-                contactTeam = storedUser.teamId,
-                contactType = inferUserType storedUser.serviceId storedUser.userType
-              }
-        else hoistMaybe Nothing
+      -- Cheap local checks first, so galley is only asked when the contact
+      -- would otherwise be returned.
+      guard $ isContactVisible && fromMaybe True storedUser.searchable
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  Inbound only: only the owner's team decides; intra-team
+      -- resolution is never blocked.
+      hidden <- lift $ handleHiddenFrom (snd . tUnqualified $ searcher) storedUser.teamId
+      guard $ not hidden
+      pure $
+        Contact
+          { contactQualifiedId = Qualified storedUser.id (tDomain searcher),
+            contactName = fromName storedUser.name,
+            contactHandle = Handle.fromHandle <$> storedUser.handle,
+            contactColorId = Just . fromIntegral . fromColourId $ storedUser.accentId,
+            contactTeam = storedUser.teamId,
+            contactType = inferUserType storedUser.serviceId storedUser.userType
+          }
 
 searchRemotely ::
   ( Member FederationConfigSubsystem r,

@@ -160,7 +160,13 @@ defAllFeatures =
                   "groupInfoDiagnostics" .= False
                 ]
           ],
-      "searchVisibilityInbound" .= disabled,
+      "searchVisibilityInbound"
+        .= object
+          [ "lockStatus" .= "unlocked",
+            "status" .= "disabled",
+            "ttl" .= "unlimited",
+            "config" .= object ["visibility" .= "handle-and-name"]
+          ],
       "exposeInvitationURLsToTeamAdmin" .= disabledLocked,
       "outlookCalIntegration" .= disabledLocked,
       "mlsE2EId"

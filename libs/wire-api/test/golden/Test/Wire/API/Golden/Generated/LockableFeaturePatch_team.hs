@@ -72,7 +72,7 @@ testObject_LockableFeaturePatch_team_16 :: LockableFeaturePatch SndFactorPasswor
 testObject_LockableFeaturePatch_team_16 = LockableFeaturePatch (Just FeatureStatusDisabled) (Just LockStatusUnlocked) (Just SndFactorPasswordChallengeConfig)
 
 testObject_LockableFeaturePatch_team_17 :: LockableFeaturePatch SearchVisibilityInboundConfig
-testObject_LockableFeaturePatch_team_17 = LockableFeaturePatch (Just FeatureStatusEnabled) Nothing (Just SearchVisibilityInboundConfig)
+testObject_LockableFeaturePatch_team_17 = LockableFeaturePatch (Just FeatureStatusEnabled) Nothing (Just (SearchVisibilityInboundConfig InboundVisibilityHandleAndName))
 
 testObject_LockableFeaturePatch_team_18 :: LockableFeaturePatch GuestLinksConfig
 testObject_LockableFeaturePatch_team_18 = LockableFeaturePatch (Just FeatureStatusEnabled) Nothing Nothing

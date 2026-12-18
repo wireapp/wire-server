@@ -140,6 +140,14 @@ data GalleyAPIAccess m a where
     ) =>
     TeamId ->
     GalleyAPIAccess m (LockableFeature feature)
+  -- | Like 'GetFeatureConfigForTeam', but 'Nothing' if galley does not know
+  -- the team (404) instead of failing.
+  LookupFeatureConfigForTeam ::
+    ( IsFeatureConfig feature,
+      Typeable feature
+    ) =>
+    TeamId ->
+    GalleyAPIAccess m (Maybe (LockableFeature feature))
   GetVerificationCodeEnabled ::
     TeamId ->
     GalleyAPIAccess m Bool
