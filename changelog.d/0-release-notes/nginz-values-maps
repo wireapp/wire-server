@@ -1,0 +1,19 @@
+**Breaking change in the nginz chart:** routes and rate limit zones are now maps instead of lists, so you can override single settings without copying the whole list.
+
+Before upgrading, check if your values contain any of these settings (under `nginz.nginx_conf` if you use the `wire-server` chart):
+
+* `upstreams`
+* `extra_upstreams`
+* `user_rate_limit_request_zones`
+
+If not, there is nothing to do. `ignored_upstreams`, `enabled_extra_upstreams`, `rate_limit_exemptions`, `allowlisted_origins` and the settings under `cannon.nginx_conf` have not changed.
+
+If yes, convert them to maps. Otherwise Helm stops with an error like this, before it changes anything in your cluster:
+
+```
+nginz: 'nginx_conf.upstreams.brig' must be a map, but is a list.
+```
+
+`hack/bin/nginz-migrate-values.py` in the wire-server repository does most of the work. See "Migrating from lists" in `charts/nginz/README.md` for instructions and a description of all settings.
+
+If you do not override these settings, requests are routed as before.

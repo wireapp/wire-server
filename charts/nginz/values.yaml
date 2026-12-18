@@ -108,17 +108,34 @@ nginx_conf:
   # 420 is the legacy status code and should be changed to 429 once all client support this
   rate_limit_status: 420
 
-  # This value must be a list of strings. Each string is copied verbatim into
-  # the nginx.conf after the default 'limit_req_zone' directives. This should be
-  # used to create request zones which can then be specified in
-  # 'upstreams.<upstream>.<n>.specific_user_rate_limit'.
+  # Rate limit zones by name, in addition to the built-in 'reqs_per_user' and
+  # 'reqs_per_addr'. Routes refer to them in 'specific_user_rate_limit' and
+  # 'specific_rate_limits'. See README.md.
   user_rate_limit_request_zones:
-    - limit_req_zone $rate_limited_by_addr zone=reqs_per_addr_sso:12m rate=50r/s;
-    - limit_req_zone $rate_limited_by_addr zone=reqs_per_addr_sso_get_by_email:12m rate=5r/m;
-    - limit_req_zone $rate_limited_by_zuser zone=reqs_per_user_signatures:12m rate=10r/m;
-    - limit_req_zone $rate_limited_by_zuser zone=key_package_claims_per_user:12m rate=3000r/m;
-    - limit_req_zone $rate_limited_by_zuser_path zone=key_package_claims_per_user_per_target:12m rate=100r/m;
-    - limit_req_zone $rate_limited_by_zuser zone=one2one_conv:12m rate=3000r/m;
+    reqs_per_addr_sso:
+      key: $rate_limited_by_addr
+      size: 12m
+      rate: 50r/s
+    reqs_per_addr_sso_get_by_email:
+      key: $rate_limited_by_addr
+      size: 12m
+      rate: 5r/m
+    reqs_per_user_signatures:
+      key: $rate_limited_by_zuser
+      size: 12m
+      rate: 10r/m
+    key_package_claims_per_user:
+      key: $rate_limited_by_zuser
+      size: 12m
+      rate: 3000r/m
+    key_package_claims_per_user_per_target:
+      key: $rate_limited_by_zuser_path
+      size: 12m
+      rate: 100r/m
+    one2one_conv:
+      key: $rate_limited_by_zuser
+      size: 12m
+      rate: 3000r/m
 
   # The origins from which we allow CORS requests. These are combined with
   # 'external_env_domain' and 'additional_external_env_domains' to form a full
@@ -154,763 +171,948 @@ nginx_conf:
     # galeb: integrations
   }
 
+  # Routes by upstream and name. See README.md for all settings and for the order
+  # in which nginx tries the routes.
+  #
+  # Operators override routes by name, so do not rename existing ones, not even if
+  # their path changes.
   upstreams:
     cargohold:
-    - path: /conversations/([^/]*)/assets
-      envs:
-      - all
-      max_body_size: "0"
-      disable_request_buffering: true
-    - path: /conversations/([^/]*)/otr/assets
-      envs:
-      - all
-      max_body_size: "0"
-      disable_request_buffering: true
-    - path: /assets/(.*)
-      envs:
-      - all
-      max_body_size: "0"
-      disable_request_buffering: true
-      unlimited_requests_endpoint: true
-    - path: /assets
-      envs:
-      - all
-      max_body_size: "0"
-      disable_request_buffering: true
-    - path: /bot/assets
-      envs:
-      - all
-      max_body_size: "0"
-      disable_request_buffering: true
-    - path: /provider/assets
-      envs:
-      - all
-      allow_credentials: true
-      max_body_size: "0"
-      disable_request_buffering: true
+      conversations-assets:
+        path: /conversations/([^/]*)/assets
+        envs:
+        - all
+        max_body_size: "0"
+        disable_request_buffering: true
+      conversations-otr-assets:
+        path: /conversations/([^/]*)/otr/assets
+        envs:
+        - all
+        max_body_size: "0"
+        disable_request_buffering: true
+      assets-id:
+        path: /assets/(.*)
+        envs:
+        - all
+        max_body_size: "0"
+        disable_request_buffering: true
+        unlimited_requests_endpoint: true
+      assets:
+        path: /assets
+        envs:
+        - all
+        max_body_size: "0"
+        disable_request_buffering: true
+      bot-assets:
+        path: /bot/assets
+        envs:
+        - all
+        max_body_size: "0"
+        disable_request_buffering: true
+      provider-assets:
+        path: /provider/assets
+        envs:
+        - all
+        allow_credentials: true
+        max_body_size: "0"
+        disable_request_buffering: true
     cannon:
-    - path: /await
-      envs:
-      - all
-      use_websockets: true
-    - path: /events
-      envs:
-      - all
-      use_websockets: true
+      await:
+        path: /await
+        envs:
+        - all
+        use_websockets: true
+      events:
+        path: /events
+        envs:
+        - all
+        use_websockets: true
     brig:
-    - path: /api-version
-      envs:
-      - all
-      disable_zauth: true
-      unlimited_requests_endpoint: true
-    - path: /users
-      envs:
-      - all
-    - path: /handles
-      envs:
-      - all
-    - path: /list-users
-      envs:
-      - all
-    - path: /api/swagger.json$
-      disable_zauth: true
-      envs:
-      - all
-    - path: /api/swagger-ui
-      disable_zauth: true
-      envs:
-      - staging
-    - path: /api-internal/swagger-ui
-      disable_zauth: true
-      envs:
-      - staging
-    - path: /api-federation/swagger-ui
-      disable_zauth: true
-      envs:
-      - staging
-    - path: /self$ # Matches exactly /self
-      oauth_scope: self  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["read:self"]
-      envs:
-      - all
-    - path: /self/name
-      envs:
-      - all
-    - path: /self/email
-      envs:
-      - all
-    - path: /self/phone
-      envs:
-      - all
-    - path: /self/password
-      envs:
-      - all
-    - path: /self/supported-protocols
-      envs:
-      - all
-    - path: /self/locale
-      envs:
-      - all
-    - path: /self/handle
-      envs:
-      - all
-    - path: /self/searchable
-      envs:
-      - all
-    # Second factor (TOTP) management.  Deliberately *no* oauth_scope/oauth_scopes:
-    # enrolling or removing someone's second factor must require a real user
-    # session, never a third-party OAuth token.  (The neighbouring /self$ entry has
-    # oauth_scopes: ["read:self"]; do not copy it here.)
-    - path: /self/totp$
-      envs:
-      - all
-    - path: /self/totp/([^/]*)$
-      envs:
-      - all
-    - path: /self/totp/([^/]*)/activate$
-      envs:
-      - all
-    - path: /connections
-      envs:
-      - all
-    - path: /list-connections$
-      envs:
-      - all
-    - path: /invitations
-      envs:
-      - all
-    - path: /clients
-      envs:
-      - all
-    - path: /mls/key-packages/claim
-      envs:
-      - all
-      specific_rate_limits:
-      # This endpoint gets called for every user that will get added to a
-      # conversation. A lot of these are expected during conversation
-      # creation.
-      - zone: key_package_claims_per_user
-        burst: 600
-      - zone: key_package_claims_per_user_per_target
-        burst: 100
-      # The name is a little misleading, this just disables default rate
-      # limiting in favour of the specific one defined above.
-      unlimited_requests_endpoint: true
-    - path: /mls/key-packages
-      envs:
-      - all
-      # Clients upload key packages in batches of 100. An ML-DSA-87 key package
-      # is about 15 KB, so such a batch is about 2 MB as base64 JSON.
-      max_body_size: 4m
-    - path: /properties
-      envs:
-      - all
-    - path: /provider$
-      envs:
-      - all
-      allow_credentials: true
-    - path: /provider/register
-      envs:
-      - all
-      disable_zauth: true
-    - path: /provider/activate
-      envs:
-      - all
-      disable_zauth: true
-    - path: /provider/approve
-      envs:
-      - all
-      disable_zauth: true
-    - path: /provider/login
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-    - path: /provider/password-reset
-      envs:
-      - all
-      disable_zauth: true
-    - path: /provider/email
-      envs:
-      - all
-      allow_credentials: true
-    - path: /provider/password
-      envs:
-      - all
-      allow_credentials: true
-    - path: /provider/pid
-      envs:
-      - all
-      allow_credentials: true
-    - path: /provider/services
-      envs:
-      - all
-      allow_credentials: true
-    - path: /providers
-      envs:
-      - all
-    - path: /services
-      envs:
-      - all
-    - path: /bot/self
-      envs:
-      - all
-    - path: /bot/client
-      envs:
-      - all
-    - path: /bot/users
-      envs:
-      - all
-    - path: /conversations/([^/]*)/bots
-      envs:
-      - all
-    - path: /invitations/info
-      envs:
-      - all
-      disable_zauth: true
-    - path: /register
-      envs:
-      - all
-      allow_credentials: true
-      disable_zauth: true
-    - path: /activate
-      envs:
-      - all
-      allow_credentials: true
-      disable_zauth: true
-    - path: /delete
-      envs:
-      - all
-      disable_zauth: true
-    - path: /password-reset
-      envs:
-      - all
-      disable_zauth: true
-    - path: /login/send
-      envs:
-      - all
-      disable_zauth: true
-    - path: /i/users/activation-code
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/users/login-code
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/users/invitation-code
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/users/([^/]*)/rich-info
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/users/([^/]*)/features/([^/])*
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/users/([^/]*)/verification-code/([^/])*
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/teams/([^/]*)/suspend
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/teams/([^/]*)/unsuspend
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/provider/activation-code
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /cookies
-      envs:
-      - all
-    - path: /access
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-      unlimited_requests_endpoint: true
-    - path: /login
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-    - path: /onboarding
-      envs:
-      - all
-      max_body_size: 5m
-      body_buffer_size: 1m
-    - path: /search
-      envs:
-      - all
-    - path: /teams/([^/]*)/apps$
-      envs:
-      - all
-    - path: /teams/([^/]*)/apps/([^/]*)$
-      envs:
-      - all
-    - path: /teams/([^/]*)/apps/([^/]*)/cookies$
-      envs:
-      - all
-    - path: /teams/([^/]*)/invitations(.*)
-      envs:
-      - all
-    - path: /teams/([^/]*)/services(.*)
-      envs:
-      - all
-    - path: /teams/invitations/info$
-      envs:
-      - all
-      disable_zauth: true
-    - path: /teams/invitations/by-email$
-      envs:
-      - all
-      disable_zauth: true
-    - path: /teams/invitations/accept$
-      envs:
-      - all
-    - path: /i/teams/invitation-code
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /calls
-      envs:
-      - all
-    - path: /teams/([^/]*)/size$
-      envs:
-      - all
-    - path: /teams/([^/]*)/search$
-      envs:
-      - all
-    - path: /verification-code/send
-      envs:
-      - all
-      disable_zauth: true
-    - path: /system/settings/unauthorized$
-      envs:
-      - all
-      disable_zauth: true
-    - path: /system/settings$
-      envs:
-      - all
-    - path: /oauth/clients/([^/]*)$
-      envs:
-      - all
-    - path: /i/oauth/clients$
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-    - path: /oauth/authorization/codes
-      envs:
-      - all
-    - path: /oauth/applications
-      envs:
-      - all
-    - path: /oauth/token
-      envs:
-      - all
-      disable_zauth: true  # authorized by auth code (see above)
-    - path: /oauth/revoke
-      envs:
-      - all
-      disable_zauth: true
-    - path: /oauth/applications
-      envs:
-      - all
-    - path: /upgrade-personal-to-team$
-      envs:
-      - all
-    - path: /domain-verification/([^/]*)/challenges$
-      envs:
+      api-version:
+        path: /api-version
+        envs:
         - all
-      disable_zauth: true
-    - path: /domain-verification/([^/]*)/challenges/([^/]*)
-      envs:
+        disable_zauth: true
+        unlimited_requests_endpoint: true
+      users:
+        path: /users
+        envs:
         - all
-      disable_zauth: true
-    - path: /domain-verification/([^/]*)/authorize-team$
-      envs:
+      handles:
+        path: /handles
+        envs:
         - all
-    - path: /domain-verification/([^/]*)/backend$
-      envs:
+      list-users:
+        path: /list-users
+        envs:
         - all
-      disable_zauth: true
-    - path: /get-domain-registration$
-      envs:
+      api-swagger-json:
+        path: /api/swagger.json$
+        disable_zauth: true
+        envs:
         - all
-      disable_zauth: true
-    - path: /i/domain-registration/([^/]*)/lock$
-      envs:
+      api-swagger-ui:
+        path: /api/swagger-ui
+        disable_zauth: true
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/domain-registration/([^/]*)/unlock$
-      envs:
+      api-internal-swagger-ui:
+        path: /api-internal/swagger-ui
+        disable_zauth: true
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/domain-registration/([^/]*)/preauthorize$
-      envs:
+      api-federation-swagger-ui:
+        path: /api-federation/swagger-ui
+        disable_zauth: true
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/domain-registration/([^/]*)/unauthorize$
-      envs:
+      self:
+        path: /self$ # Matches exactly /self
+        oauth_scope: self  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["read:self"]
+        envs:
+        - all
+      self-name:
+        path: /self/name
+        envs:
+        - all
+      self-email:
+        path: /self/email
+        envs:
+        - all
+      self-phone:
+        path: /self/phone
+        envs:
+        - all
+      self-password:
+        path: /self/password
+        envs:
+        - all
+      self-supported-protocols:
+        path: /self/supported-protocols
+        envs:
+        - all
+      self-locale:
+        path: /self/locale
+        envs:
+        - all
+      self-handle:
+        path: /self/handle
+        envs:
+        - all
+      self-searchable:
+        path: /self/searchable
+        envs:
+        - all
+      # Second factor (TOTP) management.  Deliberately *no* oauth_scope/oauth_scopes:
+      # enrolling or removing someone's second factor must require a real user
+      # session, never a third-party OAuth token.  (The neighbouring /self$ entry has
+      # oauth_scopes: ["read:self"]; do not copy it here.)
+      self-totp:
+        path: /self/totp$
+        envs:
+        - all
+      self-totp-id:
+        path: /self/totp/([^/]*)$
+        envs:
+        - all
+      self-totp-activate:
+        path: /self/totp/([^/]*)/activate$
+        envs:
+        - all
+      connections:
+        path: /connections
+        envs:
+        - all
+      list-connections:
+        path: /list-connections$
+        envs:
+        - all
+      invitations:
+        path: /invitations
+        # Keep this ahead of 'invitations-info', which it has always shadowed.
+        # Otherwise /invitations/info would be reachable without authentication.
+        priority: 10
+        envs:
+        - all
+      clients:
+        path: /clients
+        envs:
+        - all
+      mls-key-packages-claim:
+        path: /mls/key-packages/claim
+        envs:
+        - all
+        specific_rate_limits:
+          # This endpoint gets called for every user that will get added to a
+          # conversation. A lot of these are expected during conversation
+          # creation.
+          key_package_claims_per_user:
+            burst: 600
+          key_package_claims_per_user_per_target:
+            burst: 100
+        # The name is a little misleading, this just disables default rate
+        # limiting in favour of the specific one defined above.
+        unlimited_requests_endpoint: true
+      mls-key-packages:
+        path: /mls/key-packages
+        envs:
+        - all
+        # Clients upload key packages in batches of 100. An ML-DSA-87 key package
+        # is about 15 KB, so such a batch is about 2 MB as base64 JSON.
+        max_body_size: 4m
+      properties:
+        path: /properties
+        envs:
+        - all
+      provider:
+        path: /provider$
+        envs:
+        - all
+        allow_credentials: true
+      provider-register:
+        path: /provider/register
+        envs:
+        - all
+        disable_zauth: true
+      provider-activate:
+        path: /provider/activate
+        envs:
+        - all
+        disable_zauth: true
+      provider-approve:
+        path: /provider/approve
+        envs:
+        - all
+        disable_zauth: true
+      provider-login:
+        path: /provider/login
+        envs:
+        - all
+        disable_zauth: true
+        allow_credentials: true
+      provider-password-reset:
+        path: /provider/password-reset
+        envs:
+        - all
+        disable_zauth: true
+      provider-email:
+        path: /provider/email
+        envs:
+        - all
+        allow_credentials: true
+      provider-password:
+        path: /provider/password
+        envs:
+        - all
+        allow_credentials: true
+      provider-pid:
+        path: /provider/pid
+        envs:
+        - all
+        allow_credentials: true
+      provider-services:
+        path: /provider/services
+        envs:
+        - all
+        allow_credentials: true
+      providers:
+        path: /providers
+        envs:
+        - all
+      services:
+        path: /services
+        envs:
+        - all
+      bot-self:
+        path: /bot/self
+        envs:
+        - all
+      bot-client:
+        path: /bot/client
+        envs:
+        - all
+      bot-users:
+        path: /bot/users
+        envs:
+        - all
+      conversations-bots:
+        path: /conversations/([^/]*)/bots
+        envs:
+        - all
+      invitations-info:
+        path: /invitations/info
+        envs:
+        - all
+        disable_zauth: true
+      register:
+        path: /register
+        envs:
+        - all
+        allow_credentials: true
+        disable_zauth: true
+      activate:
+        path: /activate
+        envs:
+        - all
+        allow_credentials: true
+        disable_zauth: true
+      delete:
+        path: /delete
+        envs:
+        - all
+        disable_zauth: true
+      password-reset:
+        path: /password-reset
+        envs:
+        - all
+        disable_zauth: true
+      login-send:
+        path: /login/send
+        envs:
+        - all
+        disable_zauth: true
+      i-users-activation-code:
+        path: /i/users/activation-code
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/domain-registration/([^/]*)$
-      envs:
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-users-login-code:
+        path: /i/users/login-code
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /domain-verification/([^/]*)/team/challenges/([^/]*)
-      envs:
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-users-invitation-code:
+        path: /i/users/invitation-code
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-users-rich-info:
+        path: /i/users/([^/]*)/rich-info
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-users-features:
+        path: /i/users/([^/]*)/features/([^/])*
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-users-verification-code:
+        path: /i/users/([^/]*)/verification-code/([^/])*
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-teams-suspend:
+        path: /i/teams/([^/]*)/suspend
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-teams-unsuspend:
+        path: /i/teams/([^/]*)/unsuspend
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-provider-activation-code:
+        path: /i/provider/activation-code
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      cookies:
+        path: /cookies
+        envs:
         - all
-    - path: /domain-verification/([^/]*)/team$
-      envs:
+      access:
+        path: /access
+        envs:
         - all
-    - path: /teams/([^/]*)/registered-domains$
-      envs:
+        disable_zauth: true
+        allow_credentials: true
+        unlimited_requests_endpoint: true
+      login:
+        path: /login
+        envs:
         - all
-    - path: /teams/([^/]*)/registered-domains/([^/]*)
-      envs:
+        disable_zauth: true
+        allow_credentials: true
+      onboarding:
+        path: /onboarding
+        envs:
         - all
-    - path: /bot/conversations/(.+)
-      envs:
-      - all
-    - path: /user-groups$
-      envs:
+        max_body_size: 5m
+        body_buffer_size: 1m
+      search:
+        path: /search
+        envs:
         - all
-    - path: /user-groups/([^/]*)
-      envs:
+      teams-apps:
+        path: /teams/([^/]*)/apps$
+        envs:
         - all
-    - path: /user-groups/([^/]*)/users$
-      envs:
+      teams-apps-id:
+        path: /teams/([^/]*)/apps/([^/]*)$
+        envs:
         - all
-    - path: /user-groups/([^/]*)/users/([^/]*)
-      envs:
+      teams-apps-cookies:
+        path: /teams/([^/]*)/apps/([^/]*)/cookies$
+        envs:
         - all
-    - path: /user-groups/([^/]*)/channels$
-      envs:
+      teams-invitations:
+        path: /teams/([^/]*)/invitations(.*)
+        envs:
         - all
-    - path: /user-groups/check-name$
-      envs:
+      teams-services:
+        path: /teams/([^/]*)/services(.*)
+        envs:
         - all
+      teams-invitations-info:
+        path: /teams/invitations/info$
+        envs:
+        - all
+        disable_zauth: true
+      teams-invitations-by-email:
+        path: /teams/invitations/by-email$
+        envs:
+        - all
+        disable_zauth: true
+      teams-invitations-accept:
+        path: /teams/invitations/accept$
+        envs:
+        - all
+      i-teams-invitation-code:
+        path: /i/teams/invitation-code
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      calls:
+        path: /calls
+        envs:
+        - all
+      teams-size:
+        path: /teams/([^/]*)/size$
+        envs:
+        - all
+      teams-search:
+        path: /teams/([^/]*)/search$
+        envs:
+        - all
+      verification-code-send:
+        path: /verification-code/send
+        envs:
+        - all
+        disable_zauth: true
+      system-settings-unauthorized:
+        path: /system/settings/unauthorized$
+        envs:
+        - all
+        disable_zauth: true
+      system-settings:
+        path: /system/settings$
+        envs:
+        - all
+      oauth-clients:
+        path: /oauth/clients/([^/]*)$
+        envs:
+        - all
+      i-oauth-clients:
+        path: /i/oauth/clients$
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+      oauth-authorization-codes:
+        path: /oauth/authorization/codes
+        envs:
+        - all
+      oauth-applications:
+        path: /oauth/applications
+        envs:
+        - all
+      oauth-token:
+        path: /oauth/token
+        envs:
+        - all
+        disable_zauth: true  # authorized by auth code (see above)
+      oauth-revoke:
+        path: /oauth/revoke
+        envs:
+        - all
+        disable_zauth: true
+      upgrade-personal-to-team:
+        path: /upgrade-personal-to-team$
+        envs:
+        - all
+      domain-verification-challenges:
+        path: /domain-verification/([^/]*)/challenges$
+        envs:
+          - all
+        disable_zauth: true
+      domain-verification-challenges-id:
+        path: /domain-verification/([^/]*)/challenges/([^/]*)
+        envs:
+          - all
+        disable_zauth: true
+      domain-verification-authorize-team:
+        path: /domain-verification/([^/]*)/authorize-team$
+        envs:
+          - all
+      domain-verification-backend:
+        path: /domain-verification/([^/]*)/backend$
+        envs:
+          - all
+        disable_zauth: true
+      get-domain-registration:
+        path: /get-domain-registration$
+        envs:
+          - all
+        disable_zauth: true
+      i-domain-registration-lock:
+        path: /i/domain-registration/([^/]*)/lock$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-domain-registration-unlock:
+        path: /i/domain-registration/([^/]*)/unlock$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-domain-registration-preauthorize:
+        path: /i/domain-registration/([^/]*)/preauthorize$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-domain-registration-unauthorize:
+        path: /i/domain-registration/([^/]*)/unauthorize$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-domain-registration:
+        path: /i/domain-registration/([^/]*)$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      domain-verification-team-challenges:
+        path: /domain-verification/([^/]*)/team/challenges/([^/]*)
+        envs:
+          - all
+      domain-verification-team:
+        path: /domain-verification/([^/]*)/team$
+        envs:
+          - all
+      teams-registered-domains:
+        path: /teams/([^/]*)/registered-domains$
+        envs:
+          - all
+      teams-registered-domains-id:
+        path: /teams/([^/]*)/registered-domains/([^/]*)
+        envs:
+          - all
+      bot-conversations:
+        path: /bot/conversations/(.+)
+        envs:
+        - all
+      user-groups:
+        path: /user-groups$
+        envs:
+          - all
+      user-groups-id:
+        path: /user-groups/([^/]*)
+        envs:
+          - all
+      user-groups-users:
+        path: /user-groups/([^/]*)/users$
+        envs:
+          - all
+      user-groups-users-id:
+        path: /user-groups/([^/]*)/users/([^/]*)
+        envs:
+          - all
+      user-groups-channels:
+        path: /user-groups/([^/]*)/channels$
+        envs:
+          - all
+      user-groups-check-name:
+        path: /user-groups/check-name$
+        envs:
+          - all
     galley:
-    - path: /conversations/code-check
-      disable_zauth: true
-      envs:
-      - all
-    - path: /conversations/([^/]*)/otr/messages
-      envs:
-      - all
-      max_body_size: 40m
-      body_buffer_size: 256k
-    - path: /conversations/([^/]*)/([^/]*)/proteus/messages
-      envs:
-      - all
-      max_body_size: 40m
-      body_buffer_size: 256k
-    - path: /one2one-conversations/
-      envs:
-      - all
-      # During MLS migration, this endpoint gets called _a lot_.
-      specific_user_rate_limit: one2one_conv
-      specific_user_rate_limit_burst: 1000
-      # The name is a little misleading, this just disables default rate
-      # limiting in favour of the specific one defined above.
-      unlimited_requests_endpoint: true
-    - path: /conversations/([^/]*)/([^/]*)/protocol
-      envs:
-      - all
-    - path: /conversations/([^/]*)/([^/]*)/add-permission
-      envs:
-      - all
-    - path: /conversations/([^/]*)/([^/]*)/name
-      envs:
-      - all
-      oauth_scope: conversations_name  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["write-only:conversations_name"]
-    - path: /broadcast
-      envs:
-      - all
-      max_body_size: 40m
-      body_buffer_size: 256k
-    - path: /bot/conversation$
-      envs:
-      - all
-    - path: /bot/messages
-      envs:
-      - all
-      max_body_size: 40m
-      body_buffer_size: 256k
-    - path: /conversations$
-      envs:
-      - all
-      oauth_scope: conversations  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["write-only:conversations"]
-    - path: /conversations/([^/]*)/code
-      envs:
-      - all
-      oauth_scope: conversations_code  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["read:conversations_code", "write-only:conversations_code", "delete-only:conversations_code"]
-    - path: /conversations/join
-      envs:
-      - all
-      specific_user_rate_limit: reqs_per_addr
-      specific_user_rate_limit_burst: "10"
-    - path: /conversations
-      envs:
-      - all
-    - path: /legalhold/conversations/(.*)
-      envs:
-      - all
-    - path: /teams$
-      envs:
-      - all
-    - path: /teams/([^/]*)$
-      envs:
-      - all
-    - path: /teams/([^/]*)/channels/search$
-      envs:
-      - all
-    - path: /teams/([^/]*)/collaborators$
-      envs:
-      - all
-    - path: /teams/([^/]*)/collaborators/([^/]*)
-      envs:
-      - all
-    - path: /teams/([^/]*)/members(.*)
-      envs:
-      - all
-    - path: /teams/([^/]*)/get-members-by-ids-using-post(.*)
-      envs:
-      - all
-    - path: /teams/([^/]*)/conversations(.*)
-      envs:
-      - all
-    - path: /teams/([^/]*)/members/csv$
-      envs:
-      - all
-    - path: /teams/([^/]*)/search-visibility$
-      envs:
-      - all
-    - path: /teams/([^/]*)/legalhold(.*)
-      envs:
-      - all
-    - path: /i/teams/([^/]*)/legalhold(.*)
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /teams/invitations/accept$
-      envs:
-      - all
-    - path: /custom-backend/by-domain/([^/]*)$
-      disable_zauth: true
-      envs:
-      - all
-    - path: /i/custom-backend/by-domain/([^/]*)$
-      disable_zauth: true
-      basic_auth: true
-      envs:
-      - staging
-      versioned: false
-    - path: /i/legalhold/whitelisted-teams(.*)
-      envs:
+      conversations-code-check:
+        path: /conversations/code-check
+        # Keep this ahead of longer paths like '/conversations/([^/]*)/code'.
+        priority: 10
+        disable_zauth: true
+        envs:
+        - all
+      conversations-otr-messages:
+        path: /conversations/([^/]*)/otr/messages
+        envs:
+        - all
+        max_body_size: 40m
+        body_buffer_size: 256k
+      conversations-proteus-messages:
+        path: /conversations/([^/]*)/([^/]*)/proteus/messages
+        envs:
+        - all
+        max_body_size: 40m
+        body_buffer_size: 256k
+      one2one-conversations:
+        path: /one2one-conversations/
+        envs:
+        - all
+        # During MLS migration, this endpoint gets called _a lot_.
+        specific_user_rate_limit: one2one_conv
+        specific_user_rate_limit_burst: 1000
+        # The name is a little misleading, this just disables default rate
+        # limiting in favour of the specific one defined above.
+        unlimited_requests_endpoint: true
+      conversations-protocol:
+        path: /conversations/([^/]*)/([^/]*)/protocol
+        envs:
+        - all
+      conversations-add-permission:
+        path: /conversations/([^/]*)/([^/]*)/add-permission
+        envs:
+        - all
+      conversations-name:
+        path: /conversations/([^/]*)/([^/]*)/name
+        envs:
+        - all
+        oauth_scope: conversations_name  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["write-only:conversations_name"]
+      broadcast:
+        path: /broadcast
+        envs:
+        - all
+        max_body_size: 40m
+        body_buffer_size: 256k
+      bot-conversation:
+        path: /bot/conversation$
+        envs:
+        - all
+      bot-messages:
+        path: /bot/messages
+        envs:
+        - all
+        max_body_size: 40m
+        body_buffer_size: 256k
+      conversations:
+        path: /conversations$
+        envs:
+        - all
+        oauth_scope: conversations  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["write-only:conversations"]
+      conversations-code:
+        path: /conversations/([^/]*)/code
+        envs:
+        - all
+        oauth_scope: conversations_code  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["read:conversations_code", "write-only:conversations_code", "delete-only:conversations_code"]
+      conversations-join:
+        path: /conversations/join
+        envs:
+        - all
+        specific_user_rate_limit: reqs_per_addr
+        specific_user_rate_limit_burst: "10"
+      conversations-prefix:
+        path: /conversations
+        envs:
+        - all
+      legalhold-conversations:
+        path: /legalhold/conversations/(.*)
+        envs:
+        - all
+      teams:
+        path: /teams$
+        envs:
+        - all
+      teams-id:
+        path: /teams/([^/]*)$
+        envs:
+        - all
+      teams-channels-search:
+        path: /teams/([^/]*)/channels/search$
+        envs:
+        - all
+      teams-collaborators:
+        path: /teams/([^/]*)/collaborators$
+        envs:
+        - all
+      teams-collaborators-id:
+        path: /teams/([^/]*)/collaborators/([^/]*)
+        envs:
+        - all
+      teams-members:
+        path: /teams/([^/]*)/members(.*)
+        envs:
+        - all
+      teams-get-members-by-ids-using-post:
+        path: /teams/([^/]*)/get-members-by-ids-using-post(.*)
+        envs:
+        - all
+      teams-conversations:
+        path: /teams/([^/]*)/conversations(.*)
+        envs:
+        - all
+      teams-members-csv:
+        path: /teams/([^/]*)/members/csv$
+        envs:
+        - all
+      teams-search-visibility:
+        path: /teams/([^/]*)/search-visibility$
+        envs:
+        - all
+      teams-legalhold:
+        path: /teams/([^/]*)/legalhold(.*)
+        envs:
+        - all
+      i-teams-legalhold:
+        path: /i/teams/([^/]*)/legalhold(.*)
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /teams/([^/]*)/features
-      envs:
-      - all
-    - path: /teams/([^/]*)/features/([^/])*
-      envs:
-      - all
-    - path: /i/teams/([^/]*)/features/enforceFileDownloadLocation/([^/])*
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/teams/([^/]*)/features/([^/]*)
-      envs:
-      - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /i/teams/([^/]*)/search-visibility$
-      envs:
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      teams-invitations-accept:
+        path: /teams/invitations/accept$
+        envs:
+        - all
+      custom-backend-by-domain:
+        path: /custom-backend/by-domain/([^/]*)$
+        disable_zauth: true
+        envs:
+        - all
+      i-custom-backend-by-domain:
+        path: /i/custom-backend/by-domain/([^/]*)$
+        disable_zauth: true
+        basic_auth: true
+        envs:
         - staging
-      disable_zauth: true
-      basic_auth: true
-      versioned: false
-    - path: /feature-configs(.*)
-      envs:
-      - all
-      oauth_scope: feature_configs  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["read:feature_configs"]
-    - path: /mls/welcome
-      envs:
-      - all
-    - path: /mls/messages
-      envs:
-      - all
-    - path: /mls/commit-bundles
-      envs:
-      - all
-      max_body_size: 70m
-      body_buffer_size: 256k
-    - path: /mls/reset-conversation
-      envs:
-      - all
-    - path: /mls/public-keys
-      envs:
-      - all
-    - path: /meetings$
-      envs:
-      - all
-      oauth_scope: meetings  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["write-only:meetings"]
-    - path: /meetings/([^/]*)/([^/]*)/invitations$
-      envs:
-      - all
-      oauth_scopes: ["write-only:meetings"]
-    - path: /meetings/([^/]*)/([^/]*)/invitations/delete$
-      envs:
-      - all
-      oauth_scopes: ["write-only:meetings"]
-    - path: /meetings/([^/]*)/([^/]*)/link/refresh$
-      envs:
-      - all
-      oauth_scope: meetings  # deprecated, will be ignored if 'oauth_scopes' is present.
-      oauth_scopes: ["write-only:meetings"]
-    # Join-link endpoints: code-check is public (no zauth, mirrors
-    # /conversations/code-check); join is authenticated like conversation
-    # join-by-code, no oauth scope, rate-limited per address (mirrors
-    # /conversations/join).
-    - path: /meeting/([^/]*)/([^/]*)/([^/]*)/code-check$
-      envs:
-      - all
-      disable_zauth: true
-      specific_user_rate_limit: reqs_per_addr
-      specific_user_rate_limit_burst: "10"
-    - path: /meeting/([^/]*)/([^/]*)/([^/]*)/join$
-      envs:
-      - all
-      specific_user_rate_limit: reqs_per_addr
-      specific_user_rate_limit_burst: "10"
-    - path: /meetings/([^/]*)/([^/]*)$
-      envs:
-      - all
-      oauth_scopes: ["write-only:meetings", "delete-only:meetings"]
-    - path: /meetings/(.*)
-      envs:
-      - all
-    - path: /license$
-      envs:
-      - all
+        versioned: false
+      i-legalhold-whitelisted-teams:
+        path: /i/legalhold/whitelisted-teams(.*)
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      teams-features:
+        path: /teams/([^/]*)/features
+        envs:
+        - all
+      teams-features-id:
+        path: /teams/([^/]*)/features/([^/])*
+        envs:
+        - all
+      i-teams-features-enforceFileDownloadLocation:
+        path: /i/teams/([^/]*)/features/enforceFileDownloadLocation/([^/])*
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-teams-features:
+        path: /i/teams/([^/]*)/features/([^/]*)
+        envs:
+        - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      i-teams-search-visibility:
+        path: /i/teams/([^/]*)/search-visibility$
+        envs:
+          - staging
+        disable_zauth: true
+        basic_auth: true
+        versioned: false
+      feature-configs:
+        path: /feature-configs(.*)
+        envs:
+        - all
+        oauth_scope: feature_configs  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["read:feature_configs"]
+      mls-welcome:
+        path: /mls/welcome
+        envs:
+        - all
+      mls-messages:
+        path: /mls/messages
+        envs:
+        - all
+      mls-commit-bundles:
+        path: /mls/commit-bundles
+        envs:
+        - all
+        max_body_size: 70m
+        body_buffer_size: 256k
+      mls-reset-conversation:
+        path: /mls/reset-conversation
+        envs:
+        - all
+      mls-public-keys:
+        path: /mls/public-keys
+        envs:
+        - all
+      meetings:
+        path: /meetings$
+        envs:
+        - all
+        oauth_scope: meetings  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["write-only:meetings"]
+      meetings-invitations:
+        path: /meetings/([^/]*)/([^/]*)/invitations$
+        envs:
+        - all
+        oauth_scopes: ["write-only:meetings"]
+      meetings-invitations-delete:
+        path: /meetings/([^/]*)/([^/]*)/invitations/delete$
+        envs:
+        - all
+        oauth_scopes: ["write-only:meetings"]
+      meetings-link-refresh:
+        path: /meetings/([^/]*)/([^/]*)/link/refresh$
+        envs:
+        - all
+        oauth_scope: meetings  # deprecated, will be ignored if 'oauth_scopes' is present.
+        oauth_scopes: ["write-only:meetings"]
+      # Join-link endpoints: code-check is public (no zauth, mirrors
+      # /conversations/code-check); join is authenticated like conversation
+      # join-by-code, no oauth scope, rate-limited per address (mirrors
+      # /conversations/join).
+      meeting-code-check:
+        path: /meeting/([^/]*)/([^/]*)/([^/]*)/code-check$
+        envs:
+        - all
+        disable_zauth: true
+        specific_user_rate_limit: reqs_per_addr
+        specific_user_rate_limit_burst: "10"
+      meeting-join:
+        path: /meeting/([^/]*)/([^/]*)/([^/]*)/join$
+        envs:
+        - all
+        specific_user_rate_limit: reqs_per_addr
+        specific_user_rate_limit_burst: "10"
+      meetings-id:
+        path: /meetings/([^/]*)/([^/]*)$
+        envs:
+        - all
+        oauth_scopes: ["write-only:meetings", "delete-only:meetings"]
+      meetings-prefix:
+        path: /meetings/(.*)
+        envs:
+        - all
+      license:
+        path: /license$
+        envs:
+        - all
     gundeck:
-    - path: /push
-      envs:
-      - all
-    - path: /presences
-      envs:
-      - all
-    - path: /notifications
-      envs:
-      - all
-    - path: /time
-      envs:
-      - all
+      push:
+        path: /push
+        envs:
+        - all
+      presences:
+        path: /presences
+        envs:
+        - all
+      notifications:
+        path: /notifications
+        envs:
+        - all
+      time:
+        path: /time
+        envs:
+        - all
     spar:
-    - path: /identity-providers
-      envs:
-      - all
-    - path: /i/sso
-      disable_zauth: true
-      basic_auth: true
-      envs:
-      - staging
-      versioned: false
-    - path: /sso/initiate-login
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-      specific_user_rate_limit: reqs_per_addr_sso
-      specific_user_rate_limit_burst: "10"
-    - path: /sso/finalize-login
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-      specific_user_rate_limit: reqs_per_addr_sso
-      specific_user_rate_limit_burst: "10"
-    - path: /sso/get-by-email$
-      envs:
-      - all
-      disable_zauth: true
-      specific_user_rate_limit: reqs_per_addr_sso_get_by_email
-      specific_user_rate_limit_burst: "15"
-    - path: /sso
-      envs:
-      - all
-      disable_zauth: true
-      specific_user_rate_limit: reqs_per_addr_sso
-      specific_user_rate_limit_burst: "10"
-    - path: /scim/v2
-      envs:
-      - all
-      disable_zauth: true
-      allow_credentials: true
-      specific_user_rate_limit: reqs_per_addr_sso
-      specific_user_rate_limit_burst: "10"
-    - path: /scim
-      envs:
-      - all
+      identity-providers:
+        path: /identity-providers
+        envs:
+        - all
+      i-sso:
+        path: /i/sso
+        disable_zauth: true
+        basic_auth: true
+        envs:
+        - staging
+        versioned: false
+      sso-initiate-login:
+        path: /sso/initiate-login
+        envs:
+        - all
+        disable_zauth: true
+        allow_credentials: true
+        specific_user_rate_limit: reqs_per_addr_sso
+        specific_user_rate_limit_burst: "10"
+      sso-finalize-login:
+        path: /sso/finalize-login
+        envs:
+        - all
+        disable_zauth: true
+        allow_credentials: true
+        specific_user_rate_limit: reqs_per_addr_sso
+        specific_user_rate_limit_burst: "10"
+      sso-get-by-email:
+        path: /sso/get-by-email$
+        envs:
+        - all
+        disable_zauth: true
+        specific_user_rate_limit: reqs_per_addr_sso_get_by_email
+        specific_user_rate_limit_burst: "15"
+      sso:
+        path: /sso
+        envs:
+        - all
+        disable_zauth: true
+        specific_user_rate_limit: reqs_per_addr_sso
+        specific_user_rate_limit_burst: "10"
+      scim-v2:
+        path: /scim/v2
+        envs:
+        - all
+        disable_zauth: true
+        allow_credentials: true
+        specific_user_rate_limit: reqs_per_addr_sso
+        specific_user_rate_limit_burst: "10"
+      scim:
+        path: /scim
+        envs:
+        - all
     log-analyzer:
-    - path: /log-traces$
-      envs:
-      - all
-      specific_user_rate_limit: reqs_per_addr
-      specific_user_rate_limit_burst: "100"
-      max_body_size: 10m
-      body_buffer_size: 256k
+      log-traces:
+        path: /log-traces$
+        envs:
+        - all
+        specific_user_rate_limit: reqs_per_addr
+        specific_user_rate_limit_burst: "100"
+        max_body_size: 10m
+        body_buffer_size: 256k
 
   # Possible 'extra_extra_upstreams' are:
   #   - 'ibis'
@@ -921,53 +1123,61 @@ nginx_conf:
   # (Otherwise, there are open routes into the cluster.)
   enabled_extra_upstreams: []
 
-  # Services that are optionally deployed.
+  # Services that are optionally deployed. Same format as 'upstreams'.
   extra_upstreams:
     proxy:
-    - path: /proxy
-      envs:
-      - all
+      proxy:
+        path: /proxy
+        envs:
+        - all
     ibis:
-    - path: /billing
-      envs:
-      - all
-      disable_zauth: true
-      versioned: false
-      strip_version: true
-    - path: /teams/([^/]*)/billing(.*)
-      envs:
-      - all
-      versioned: false
-      strip_version: true
+      billing:
+        path: /billing
+        envs:
+        - all
+        disable_zauth: true
+        versioned: false
+        strip_version: true
+      teams-billing:
+        path: /teams/([^/]*)/billing(.*)
+        envs:
+        - all
+        versioned: false
+        strip_version: true
     galeb:
-    - path: /consent(.*)
-      envs:
-      - all
-      disable_zauth: true
-      versioned: false
-      strip_version: true
-    - path: /self/consent
-      envs:
-      - all
-      versioned: false
-      strip_version: true
-    - path: /signature
-      envs:
-      - all
-      versioned: false
-      specific_user_rate_limit: reqs_per_user_signatures
-      strip_version: true
-    - path: /i/marketo/emails/([^/]*)$
-      disable_zauth: true
-      versioned: false
-      basic_auth: true
-      envs:
-      - staging
+      consent:
+        path: /consent(.*)
+        envs:
+        - all
+        disable_zauth: true
+        versioned: false
+        strip_version: true
+      self-consent:
+        path: /self/consent
+        envs:
+        - all
+        versioned: false
+        strip_version: true
+      signature:
+        path: /signature
+        envs:
+        - all
+        versioned: false
+        specific_user_rate_limit: reqs_per_user_signatures
+        strip_version: true
+      i-marketo-emails:
+        path: /i/marketo/emails/([^/]*)$
+        disable_zauth: true
+        versioned: false
+        basic_auth: true
+        envs:
+        - staging
     calling-test:
-    - path: /calling-test
-      envs:
-      - all
-      disable_zauth: true
+      calling-test:
+        path: /calling-test
+        envs:
+        - all
+        disable_zauth: true
 
 podSecurityContext:
   allowPrivilegeEscalation: false
