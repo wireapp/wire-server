@@ -98,7 +98,7 @@ import Wire.FederationAPIAccess
 import Wire.FederationConfigSubsystem
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess qualified as GalleyAPIAccess
-import Wire.HandleVisibility (crossTeamHandleBlocked, teamBlocksHandles)
+import Wire.HandleVisibility (handleHiddenFrom)
 import Wire.IndexedUserStore (IndexedUserStore)
 import Wire.IndexedUserStore qualified as IndexedUserStore
 import Wire.IndexedUserStore.Bulk.ElasticSearch (teamSearchVisibilityInbound)
@@ -1024,18 +1024,26 @@ checkHandleImpl msearcher uhandle = do
       -- searchVisibilityInbound (visibility = none): if the handle belongs to
       -- a user of another team and the owner's team blocks handles, respond
       -- as if the handle were free -- the only answer that does not leak its
-      -- existence.  (Trusted internal callers pass 'Nothing' and always get
-      -- the real answer.)
+      -- existence.
       mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
-      ownerTeam <- (>>= (.teamId)) <$> getUser ownerId
-      blocked <- case mSearcherTeam of
-        Nothing -> pure False -- trusted internal caller
-        Just searcherTeam
-          | searcherTeam == ownerTeam -> pure False
-          | otherwise ->
-              crossTeamHandleBlocked searcherTeam ownerTeam
-                <$> teamBlocksHandles ownerTeam
-      pure $ if blocked then CheckHandleNotFound else CheckHandleFound
+      hidden <- handleHiddenFromCaller mSearcherTeam ownerId
+      pure $ if hidden then CheckHandleNotFound else CheckHandleFound
+
+-- | For the handle availability checks: is the handle of @ownerId@ hidden from
+-- the caller (see 'handleHiddenFrom')?  Trusted internal callers pass 'Nothing'
+-- as the searcher team and always get the real answer.
+handleHiddenFromCaller ::
+  ( Member UserStore r,
+    Member GalleyAPIAccess r
+  ) =>
+  -- | team of the searcher, 'Nothing' for trusted internal callers
+  Maybe (Maybe TeamId) ->
+  UserId ->
+  Sem r Bool
+handleHiddenFromCaller Nothing _ = pure False
+handleHiddenFromCaller (Just searcherTeam) ownerId = do
+  ownerTeam <- (>>= (.teamId)) <$> getUser ownerId
+  handleHiddenFrom searcherTeam ownerTeam
 
 hasE2EId :: (Member GalleyAPIAccess r) => StoredUser -> Sem r Bool
 hasE2EId user =
@@ -1060,40 +1068,22 @@ checkHandlesImpl ::
   Sem r [Handle]
 checkHandlesImpl msearcher check num = do
   mSearcherTeam <- traverse (UserStore.getUserTeam . tUnqualified) msearcher
-  reverse <$> collectFree mSearcherTeam mempty [] check num
-  where
-    collectFree _ _ free _ 0 = pure free
-    collectFree _ _ free [] _ = pure free
-    collectFree mSearcherTeam blockCache free (h : hs) n =
-      if isBlacklistedHandle h
-        then collectFree mSearcherTeam blockCache free hs n
-        else do
-          owner <- glimpseHandle h
-          case owner of
-            Nothing -> collectFree mSearcherTeam blockCache (h : free) hs (n - 1)
-            Just ownerId -> do
-              ownerTeam <- (>>= (.teamId)) <$> getUser ownerId
-              -- searchVisibilityInbound: if the handle belongs to a user of
-              -- another team and the owner's team blocks handles, report the
-              -- handle as free -- the only answer that does not leak its
-              -- existence.  Team lookups are cached per distinct owner team.
-              -- (Trusted internal callers pass 'Nothing' as the searcher and
-              -- always get the real answer.)
-              (blocked, blockCache') <- case (mSearcherTeam, ownerTeam) of
-                (Nothing, _) -> pure (False, blockCache)
-                (Just searcherTeam, _)
-                  | searcherTeam == ownerTeam -> pure (False, blockCache)
-                  | otherwise -> do
-                      ownerBlocks <- case Map.lookup ownerTeam blockCache of
-                        Just cached -> pure cached
-                        Nothing -> teamBlocksHandles ownerTeam
-                      pure
-                        ( crossTeamHandleBlocked searcherTeam ownerTeam ownerBlocks,
-                          Map.insert ownerTeam ownerBlocks blockCache
-                        )
-              if blocked
-                then collectFree mSearcherTeam blockCache' (h : free) hs (n - 1)
-                else collectFree mSearcherTeam blockCache' free hs n
+  let collectFree free _ 0 = pure free
+      collectFree free [] _ = pure free
+      collectFree free (h : hs) n =
+        if isBlacklistedHandle h
+          then collectFree free hs n
+          else do
+            owner <- glimpseHandle h
+            -- searchVisibilityInbound: if the handle belongs to a user of
+            -- another team and the owner's team blocks handles, report the
+            -- handle as free -- the only answer that does not leak its
+            -- existence.
+            available <- maybe (pure True) (handleHiddenFromCaller mSearcherTeam) owner
+            if available
+              then collectFree (h : free) hs (n - 1)
+              else collectFree free hs n
+  reverse <$> collectFree [] check num
 
 -------------------------------------------------------------------------------
 -- Search
@@ -1265,29 +1255,23 @@ searchLocally searcher searchTerm maybeMaxResults mTypes = do
       let isContactVisible =
             (config.searchSameTeamOnly && (snd . tUnqualified $ searcher) == storedUser.teamId)
               || (not config.searchSameTeamOnly)
+      -- Cheap local checks first, so galley is only asked when the contact
+      -- would otherwise be returned.
+      guard $ isContactVisible && fromMaybe True storedUser.searchable
       -- searchVisibilityInbound (visibility = none): block cross-team handle
       -- resolution.  Inbound only: only the owner's team decides; intra-team
       -- resolution is never blocked.
-      let searcherTeamId = snd . tUnqualified $ searcher
-          ownerTeamId = storedUser.teamId
-      handleBlocks <-
-        if searcherTeamId == ownerTeamId
-          then pure False
-          else
-            crossTeamHandleBlocked searcherTeamId ownerTeamId
-              <$> lift (teamBlocksHandles ownerTeamId)
-      if isContactVisible && not handleBlocks && fromMaybe True storedUser.searchable
-        then do
-          pure $
-            Contact
-              { contactQualifiedId = Qualified storedUser.id (tDomain searcher),
-                contactName = fromName storedUser.name,
-                contactHandle = Handle.fromHandle <$> storedUser.handle,
-                contactColorId = Just . fromIntegral . fromColourId $ storedUser.accentId,
-                contactTeam = storedUser.teamId,
-                contactType = inferUserType storedUser.serviceId storedUser.userType
-              }
-        else hoistMaybe Nothing
+      hidden <- lift $ handleHiddenFrom (snd . tUnqualified $ searcher) storedUser.teamId
+      guard $ not hidden
+      pure $
+        Contact
+          { contactQualifiedId = Qualified storedUser.id (tDomain searcher),
+            contactName = fromName storedUser.name,
+            contactHandle = Handle.fromHandle <$> storedUser.handle,
+            contactColorId = Just . fromIntegral . fromColourId $ storedUser.accentId,
+            contactTeam = storedUser.teamId,
+            contactType = inferUserType storedUser.serviceId storedUser.userType
+          }
 
 searchRemotely ::
   ( Member FederationConfigSubsystem r,

@@ -78,6 +78,18 @@ spec = do
         inboundBlocksHandles feat `shouldBe` blocks
         blocks `shouldBe` (effectiveInboundVisibility feat == InboundVisibilityNone)
 
+  describe "handleHiddenFrom" $ do
+    it "same team: not hidden, without asking galley, even if the team blocks" $
+      runFakeGalley [tidA] (handleHiddenFrom (Just tidA) (Just tidA)) `shouldBe` ([], False)
+    it "other team that blocks: hidden" $
+      runFakeGalley [tidB] (handleHiddenFrom (Just tidA) (Just tidB)) `shouldBe` ([tidB], True)
+    it "other team that does not block: not hidden" $
+      runFakeGalley [] (handleHiddenFrom (Just tidA) (Just tidB)) `shouldBe` ([tidB], False)
+    it "only the owner's team counts (inbound only)" $
+      runFakeGalley [tidA] (handleHiddenFrom (Just tidA) (Just tidB)) `shouldBe` ([tidB], False)
+    it "teamless owner: not hidden, without asking galley" $
+      runFakeGalley [tidA] (handleHiddenFrom (Just tidA) Nothing) `shouldBe` ([], False)
+
   describe "filterHandleResolvable" $ do
     let results :: [(String, Maybe TeamId)]
         results = [("a", Just tidA), ("b1", Just tidB), ("c", Just tidC), ("b2", Just tidB), ("none", Nothing)]

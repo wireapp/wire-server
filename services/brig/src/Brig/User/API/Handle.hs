@@ -105,7 +105,8 @@ getLocalHandleInfo self handle = do
       owner <- filterHandleResults self (maybeToList ownerProfile)
       -- searchVisibilityInbound (visibility = none): block cross-team handle
       -- resolution.  The handle resolves within the same team, or if the
-      -- owner's team does not block handles (inbound only).
+      -- owner's team does not block handles (inbound only).  The empty case
+      -- skips the 'getUserTeam' DB lookup when there is nothing to filter.
       owner' <- case owner of
         [] -> pure []
         _ -> do

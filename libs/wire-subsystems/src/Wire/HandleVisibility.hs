@@ -27,6 +27,7 @@
 module Wire.HandleVisibility
   ( teamBlocksHandles,
     crossTeamHandleBlocked,
+    handleHiddenFrom,
     filterHandleResolvable,
   )
 where
@@ -62,6 +63,19 @@ crossTeamHandleBlocked ::
   Bool
 crossTeamHandleBlocked searcherTeam ownerTeam ownerBlocks =
   searcherTeam /= ownerTeam && ownerBlocks
+
+-- | Is a single handle hidden from the searcher (see 'crossTeamHandleBlocked')?
+-- Galley is only asked when the owner is in another team.
+handleHiddenFrom ::
+  (Member GalleyAPIAccess r) =>
+  -- | searcher team
+  Maybe TeamId ->
+  -- | owner team
+  Maybe TeamId ->
+  Sem r Bool
+handleHiddenFrom searcherTeam ownerTeam
+  | searcherTeam == ownerTeam = pure False
+  | otherwise = crossTeamHandleBlocked searcherTeam ownerTeam <$> teamBlocksHandles ownerTeam
 
 -- | Drop the handle lookup results that the searcher may not resolve (see
 -- 'crossTeamHandleBlocked').  The feature is fetched at most once per distinct
