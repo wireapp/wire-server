@@ -43,15 +43,10 @@
 # components and the required dependencies. We then use this package set along
 # with nixpkgs' dockerTools to make derivations for docker images that we need.
 
-{ pkgs, bomDependenciesDrv, inputs, }:
+{ pkgs, pkgs_24_11, bomDependenciesDrv, inputs, }:
 let
   inherit (pkgs) lib;
   hlib = pkgs.haskell.lib;
-
-  # The GHC version used to build wire-server. Keep `ghcVersion` in sync with
-  # the haskell-language-server override in nix/overlay.nix.
-  ghcVersion = "912";
-  haskellPackagesForGhc = pkgs.haskell.packages."ghc${ghcVersion}";
   withCleanedPath = drv:
     hlib.overrideCabal drv (old: {
       src = lib.cleanSourceWith {
@@ -191,7 +186,7 @@ let
       )
       executablesMap;
 
-  hPkgs = localMods@{ enableOptimization, enableDocs, enableTests }: haskellPackagesForGhc.override {
+  hPkgs = localMods@{ enableOptimization, enableDocs, enableTests }: pkgs.haskellPackages.override {
     overrides = lib.composeManyExtensions [
       pinnedPackages
       (localPackages localMods)
@@ -490,8 +485,7 @@ let
     pkgs.awscli2
     (hlib.justStaticExecutables pkgs.haskellPackages.cabal-fmt)
     (hlib.justStaticExecutables pkgs.haskellPackages.headroom)
-    # weeder reads .hie files, so it has to be built with the same GHC.
-    (hlib.justStaticExecutables haskellPackagesForGhc.weeder)
+    (hlib.justStaticExecutables pkgs.haskellPackages.weeder)
   ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
     pkgs.skopeo
   ];
@@ -544,12 +538,12 @@ let
     pkgs.bash
     pkgs.crate2nix
     pkgs.dash
-    (pkgs.haskell-language-server.override { supportedGhcVersions = [ ghcVersion ]; })
+    (pkgs.haskell-language-server.override { supportedGhcVersions = [ "910" ]; })
     pkgs.ghcid
     pkgs.kind
     pkgs.netcat
     pkgs.niv
-    haskellPackagesForGhc.apply-refact
+    pkgs.haskell.packages.ghc912.apply-refact
     (pkgs.python3.withPackages
       (ps: with ps; [
         black
@@ -569,7 +563,7 @@ let
     pkgs.rabbitmqadmin
     pkgs.postgresql
 
-    pkgs.cabal-install
+    pkgs_24_11.cabal-install
     pkgs.nix-prefetch-git
     pkgs.haskellPackages.cabal-plan
     pkgs.lsof

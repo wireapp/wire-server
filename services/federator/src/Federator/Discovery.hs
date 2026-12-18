@@ -58,7 +58,7 @@ import Wire.Network.DNS.SRV (SrvEntry (srvTarget), SrvResponse (..), SrvTarget)
 data DiscoveryFailure
   = DiscoveryFailureSrvNotAvailable ByteString
   | DiscoveryFailureDNSError ByteString
-  deriving (Show, Eq)
+  deriving (Show, Eq, Typeable)
 
 instance Exception DiscoveryFailure
 

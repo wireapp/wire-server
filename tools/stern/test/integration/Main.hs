@@ -52,7 +52,7 @@ data IntegrationConfig = IntegrationConfig
 instance FromJSON IntegrationConfig
 
 newtype ServiceConfigFile = ServiceConfigFile String
-  deriving (Eq, Ord)
+  deriving (Eq, Ord, Typeable)
 
 instance IsOption ServiceConfigFile where
   defaultValue = ServiceConfigFile "/etc/wire/integration/integration.yaml"

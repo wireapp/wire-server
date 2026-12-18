@@ -56,7 +56,7 @@ import Wire.Options.Galley hiding (endpoint)
 import Wire.Options.Galley qualified as O
 
 newtype ServiceConfigFile = ServiceConfigFile String
-  deriving (Eq, Ord)
+  deriving (Eq, Ord, Typeable)
 
 instance IsOption ServiceConfigFile where
   defaultValue = ServiceConfigFile "/etc/wire/galley/conf/galley.yaml"

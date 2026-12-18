@@ -96,6 +96,8 @@ data EmailSendingAWSError where
 
 deriving instance Show EmailSendingAWSError
 
+deriving instance Typeable EmailSendingAWSError
+
 instance Exception EmailSendingAWSError
 
 retry5x :: (Monad m) => RetryPolicyM m
