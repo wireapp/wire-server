@@ -511,7 +511,8 @@ spec = do
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
                 mlsKeyPackages = CassandraStorage,
-                federationDomainConfig = PostgresqlStorage
+                federationDomainConfig = PostgresqlStorage,
+                providerPassword = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -591,7 +592,8 @@ spec = do
                 notifications = CassandraStorage,
                 clients = CassandraStorage,
                 mlsKeyPackages = CassandraStorage,
-                federationDomainConfig = PostgresqlStorage
+                federationDomainConfig = PostgresqlStorage,
+                providerPassword = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined

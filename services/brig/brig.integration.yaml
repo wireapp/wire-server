@@ -194,6 +194,7 @@ postgresMigration:
   notifications: postgresql
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
+  providerPassword: postgresql
 
 optSettings:
   setActivationTimeout: 4
