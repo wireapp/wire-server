@@ -136,7 +136,7 @@ roots = [ # may of the entries here are about general-purpose module
          "^SAML2.WebSSO.Types._UNameIDX509",
          "^Spar.Sem.AReqIDStore.Mem.*$", # FUTUREWORK: @fisx can we delete this?
          "^Spar.Sem.AssIDStore.Mem.*$", # FUTUREWORK: @fisx can we delete this?
-         "^Spar.Sem.ScimTokenStore.Mem.*$", # FUTUREWORK: @fisx can we delete this?
+         "^Wire.ScimTokenStore.Mem.*$", # FUTUREWORK: @fisx can we delete this?
          "^Wire.VerdictFormatStore.Mem.*$", # FUTUREWORK: @fisx can we delete this?
          "^Spec.main$",
          "^Stern.App.runHandler$",

@@ -2475,7 +2475,6 @@ galley:
       clients: postgresql
       mlsKeyPackages: postgresql
       userKey: postgresql
-      scimTokens: postgresql
       scimExternalIds: postgresql
 background-worker:
   config:
@@ -2518,8 +2517,8 @@ in Cassandra.
 same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
 external ids) are added to it by their respective migration tasks; until then the
 block mirrors the shared defaults and stays on Cassandra. For installations that
-use the SCIM token / external-id stores (i.e. any deployment with SCIM
-provisioning), configure them explicitly. Spar only reads its own keys, but
+use the SCIM external-id store (i.e. any deployment with SCIM provisioning),
+configure it explicitly. Spar only reads its own keys, but
 every key must be present; `postgresql` additionally requires
 `spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
 
@@ -2546,7 +2545,7 @@ spar:
       clients: cassandra
       mlsKeyPackages: cassandra
       federationDomainConfig: cassandra
-      scimTokens: postgresql
+      userKey: cassandra
       scimExternalIds: postgresql
 ```
 
@@ -2736,13 +2735,11 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          userKey: postgresql
-         scimTokens: postgresql
          scimExternalIds: postgresql
    spar:
      config:
        postgresMigration:
          # ... all other keys, as in the spar example above
-         scimTokens: postgresql
          scimExternalIds: postgresql
    background-worker:
      config:

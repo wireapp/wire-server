@@ -75,7 +75,6 @@ postgresMigration:
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
   userKey: cassandra
-  scimTokens: cassandra
   scimExternalIds: cassandra
 
 settings:

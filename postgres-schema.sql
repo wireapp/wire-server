@@ -2417,23 +2417,6 @@ CREATE TABLE public.scim_invitation_claim (
 ALTER TABLE public.scim_invitation_claim OWNER TO "wire-server";
 
 --
--- Name: scim_token; Type: TABLE; Schema: public; Owner: wire-server
---
-
-CREATE TABLE public.scim_token (
-    token text NOT NULL,
-    team uuid NOT NULL,
-    id uuid NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    idp uuid,
-    descr text NOT NULL,
-    name text
-);
-
-
-ALTER TABLE public.scim_token OWNER TO "wire-server";
-
---
 -- Name: subconversation; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -3149,14 +3132,6 @@ ALTER TABLE ONLY public.scim_external
 
 ALTER TABLE ONLY public.scim_invitation_claim
     ADD CONSTRAINT scim_invitation_claim_pkey PRIMARY KEY (team, email);
-
-
---
--- Name: scim_token scim_token_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
---
-
-ALTER TABLE ONLY public.scim_token
-    ADD CONSTRAINT scim_token_pkey PRIMARY KEY (token);
 
 
 --
@@ -3899,13 +3874,6 @@ CREATE INDEX oauth_auth_code_expires_at_idx ON public.oauth_auth_code USING btre
 --
 
 CREATE INDEX scim_invitation_claim_expiry_idx ON public.scim_invitation_claim USING btree (expires_at, team, email);
-
-
---
--- Name: scim_token_by_team_id; Type: INDEX; Schema: public; Owner: wire-server
---
-
-CREATE INDEX scim_token_by_team_id ON public.scim_token USING btree (team, id);
 
 
 --

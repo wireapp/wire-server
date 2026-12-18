@@ -64,7 +64,6 @@ postgresMigration:
   mlsKeyPackages: cassandra
   federationDomainConfig: cassandra
   userKey: cassandra
-  scimTokens: postgresql
   scimExternalIds: postgresql
 
 # Wire/AWS specific, optional

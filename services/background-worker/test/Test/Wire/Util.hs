@@ -68,7 +68,6 @@ testEnv = do
             mlsKeyPackages = CassandraStorage,
             federationDomainConfig = CassandraStorage,
             userKey = CassandraStorage,
-            scimTokens = CassandraStorage,
             scimExternalIds = CassandraStorage
           }
   statuses <- newIORef mempty

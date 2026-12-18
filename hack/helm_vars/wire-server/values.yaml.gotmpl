@@ -327,7 +327,6 @@ galley:
       mlsKeyPackages: {{ .Values.mlsKeyPackages }}
       federationDomainConfig: {{ .Values.federationDomainConfigStore }}
       userKey: {{ .Values.userKeyStore }}
-      scimTokens: {{ .Values.scimTokensStore }}
       scimExternalIds: {{ .Values.scimExternalIdsStore }}
 
     settings:
@@ -668,7 +667,6 @@ spar:
       mlsKeyPackages: {{ .Values.mlsKeyPackages }}
       federationDomainConfig: {{ .Values.federationDomainConfigStore }}
       userKey: {{ .Values.userKeyStore }}
-      scimTokens: {{ .Values.scimTokensStore }}
       scimExternalIds: {{ .Values.scimExternalIdsStore }}
     logLevel: Debug
     domain: zinfra.io

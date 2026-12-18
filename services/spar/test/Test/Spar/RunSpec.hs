@@ -25,37 +25,32 @@ import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (
 
 spec :: Spec
 spec = describe "validateScimStores" $ do
-  it "accepts cassandra and postgresql for the SCIM stores" $ do
-    validateScimStores (opts CassandraStorage CassandraStorage) `shouldBe` Right ()
-    validateScimStores (opts PostgresqlStorage PostgresqlStorage) `shouldBe` Right ()
-    validateScimStores (opts CassandraStorage PostgresqlStorage) `shouldBe` Right ()
+  it "accepts cassandra and postgresql for scimExternalIds" $ do
+    validateScimStores (opts CassandraStorage) `shouldBe` Right ()
+    validateScimStores (opts PostgresqlStorage) `shouldBe` Right ()
 
   it "defaults to cassandra when postgresMigration is not set" $
     validateScimStores defaultTestOpts {postgresql = Nothing, postgresMigration = Nothing}
       `shouldBe` Right ()
 
-  it "rejects migration-to-postgresql for scimTokens" $
-    validateScimStores (opts MigrationToPostgresql PostgresqlStorage)
-      `shouldSatisfy` isScimError "scimTokens"
-
   it "rejects migration-to-postgresql for scimExternalIds" $
-    validateScimStores (opts CassandraStorage MigrationToPostgresql)
+    validateScimStores (opts MigrationToPostgresql)
       `shouldSatisfy` isScimError "scimExternalIds"
 
-  it "rejects postgresql for a SCIM store when spar has no postgresql connection" $
-    validateScimStores (opts CassandraStorage PostgresqlStorage) {postgresql = Nothing}
+  it "rejects postgresql for scimExternalIds when spar has no postgresql connection" $
+    validateScimStores (opts PostgresqlStorage) {postgresql = Nothing}
       `shouldSatisfy` isScimError "scimExternalIds"
 
   it "ignores migration-to-postgresql on other stores" $
     validateScimStores
-      (withMigration (migrationOpts PostgresqlStorage PostgresqlStorage) {conversation = MigrationToPostgresql})
+      (withMigration (migrationOpts PostgresqlStorage) {conversation = MigrationToPostgresql})
       `shouldBe` Right ()
   where
     isScimError :: String -> Either String () -> Bool
     isScimError key = either (("postgresMigration." <> key <> ":") `isInfixOf`) (const False)
 
-    opts :: StorageLocation -> StorageLocation -> Opts
-    opts tokens externalIds = withMigration (migrationOpts tokens externalIds)
+    opts :: StorageLocation -> Opts
+    opts = withMigration . migrationOpts
 
     withMigration :: PostgresMigrationOpts -> Opts
     withMigration migration =
@@ -64,8 +59,8 @@ spec = describe "validateScimStores" $ do
           postgresMigration = Just migration
         }
 
-    migrationOpts :: StorageLocation -> StorageLocation -> PostgresMigrationOpts
-    migrationOpts tokens externalIds =
+    migrationOpts :: StorageLocation -> PostgresMigrationOpts
+    migrationOpts externalIds =
       PostgresMigrationOpts
         { conversation = CassandraStorage,
           conversationCodes = CassandraStorage,
@@ -87,6 +82,5 @@ spec = describe "validateScimStores" $ do
           mlsKeyPackages = CassandraStorage,
           federationDomainConfig = CassandraStorage,
           userKey = CassandraStorage,
-          scimTokens = tokens,
           scimExternalIds = externalIds
         }
