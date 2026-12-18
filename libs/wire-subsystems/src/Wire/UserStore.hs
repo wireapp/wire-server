@@ -69,6 +69,8 @@ data StoredUserUpdateError = StoredUserUpdateHandleExists
 -- database logic; validate handle is application logic.)
 data UserStore m a where
   CreateUser :: NewStoredUser -> Maybe (ConvId, Maybe TeamId) -> UserStore m ()
+  -- | Create an account with its handle, or return 'False' without creating an account.
+  CreateUserWithHandle :: NewStoredUser -> Handle -> UserStore m Bool
   GetIndexUser :: UserId -> UserStore m (Maybe IndexUser)
   DoesUserExist :: UserId -> UserStore m Bool
   GetIndexUsersPaginated :: Int32 -> Maybe (GeneralPaginationState Void) -> UserStore m (PageWithState Void IndexUser)
