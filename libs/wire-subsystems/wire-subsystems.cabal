@@ -487,7 +487,6 @@ library
     Wire.ScimTokenStore
     Wire.ScimTokenStore.Cassandra
     Wire.ScimTokenStore.Mem
-    Wire.ScimTokenStore.Postgres
     Wire.ScimUserMetaStore
     Wire.ScimUserMetaStore.Cassandra
     Wire.ScimUserMetaStore.Mem

@@ -81,7 +81,6 @@ import Wire.ScimSubsystem
 import Wire.ScimSubsystem.Interpreter
 import Wire.ScimTokenStore (ScimTokenStore)
 import Wire.ScimTokenStore.Cassandra (scimTokenStoreToCassandra)
-import Wire.ScimTokenStore.Postgres (interpretScimTokenStoreToPostgres)
 import Wire.ScimUserMetaStore (ScimUserMetaStore)
 import Wire.ScimUserMetaStore.Cassandra (scimUserMetaStoreToCassandra)
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog, stringLoggerToTinyLog)
@@ -136,13 +135,6 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx sem = do
-  scimTokenStoreInterpreter <-
-    selectStoreInterpreter
-      ctx.sparCtxOpts
-      ctx.sparCtxHasqlPool
-      (scimTokensLocation ctx.sparCtxOpts)
-      scimTokenStoreToCassandra
-      interpretScimTokenStoreToPostgres
   scimExternalIdsStoreInterpreter <-
     selectStoreInterpreter
       ctx.sparCtxOpts
@@ -169,7 +161,7 @@ runSparToIO ctx sem = do
     . idpRawMetadataStoreToCassandra
     . idPToCassandra
     . defaultSsoCodeToCassandra
-    . scimTokenStoreInterpreter
+    . scimTokenStoreToCassandra
     . scimUserMetaStoreToCassandra
     . scimExternalIdsStoreInterpreter
     . mapScimSubsystemErrors

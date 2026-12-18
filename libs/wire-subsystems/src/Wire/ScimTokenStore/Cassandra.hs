@@ -42,6 +42,7 @@ import Text.RawString.QQ
 import Wire.API.User.Scim
 import {- instance Cql SAML.IdPId -} Wire.DomainRegistrationStore.Cassandra ()
 import Wire.ScimTokenStore
+import Prelude qualified
 
 deriving instance Cql ScimToken
 
@@ -119,37 +120,24 @@ scimTokenLookupKey :: ScimTokenRow -> ScimTokenLookupKey
 scimTokenLookupKey (key, _, _, _, _, _, _) = key
 
 -- | Check whether a token exists and if yes, what team and IdP are
--- associated with it. Plaintext-key rows are converted to hashed-key rows as a
--- side effect (legacy tokens are re-keyed on first use).
+-- associated with it.
 lookupScimToken ::
   (HasCallStack, MonadClient m) =>
   ScimToken ->
   m (Maybe ScimTokenInfo)
 lookupScimToken token = do
-  mRow <- lookupScimTokenRaw token
-  case mRow of
-    Just (ScimTokenLookupKeyPlaintext plain, info) -> do
-      convertPlaintextToken plain info
-      pure (Just info)
-    Just (ScimTokenLookupKeyHashed _, info) -> pure (Just info)
-    Nothing -> pure Nothing
-
--- | Read the token row under both its hashed and plaintext key, returning the
--- key it was found under together with the row info. Does not re-key.
-lookupScimTokenRaw ::
-  (HasCallStack, MonadClient m) =>
-  ScimToken ->
-  m (Maybe (ScimTokenLookupKey, ScimTokenInfo))
-lookupScimTokenRaw token = do
   let tokenHash = hashScimToken token
   rows <- retry x1 . query sel $ params LocalQuorum (tokenHash, token)
-  pure $ case fmap (scimTokenLookupKey &&& fromScimTokenRow) rows of
-    [(key, info)] -> Just (key, info)
-    -- Both keys present (partially converted row): prefer the plaintext row so
-    -- the conversion below re-runs and removes the stale plaintext row.
-    [(ScimTokenLookupKeyPlaintext plain, info), (ScimTokenLookupKeyHashed _, _)] -> Just (ScimTokenLookupKeyPlaintext plain, info)
-    [(ScimTokenLookupKeyHashed _, _), (ScimTokenLookupKeyPlaintext plain, info)] -> Just (ScimTokenLookupKeyPlaintext plain, info)
-    _ -> Nothing
+  case fmap (scimTokenLookupKey &&& Prelude.id) rows of
+    [(ScimTokenLookupKeyHashed _, row)] ->
+      pure (Just (fromScimTokenRow row))
+    [(ScimTokenLookupKeyPlaintext plain, row)] ->
+      convert plain row
+    [(ScimTokenLookupKeyHashed _, _), (ScimTokenLookupKeyPlaintext plain, row)] ->
+      convert plain row
+    [(ScimTokenLookupKeyPlaintext plain, row), (ScimTokenLookupKeyHashed _, _)] ->
+      convert plain row
+    _ -> pure Nothing
   where
     sel :: PrepQuery R (ScimTokenHash, ScimToken) ScimTokenRow
     sel =
@@ -158,12 +146,18 @@ lookupScimTokenRaw token = do
         FROM team_provisioning_by_token WHERE token_ in (?, ?)
       |]
 
-convertPlaintextToken ::
+    convert :: (MonadClient m) => ScimToken -> ScimTokenRow -> m (Maybe ScimTokenInfo)
+    convert plain row = do
+      let tokenInfo = fromScimTokenRow row
+      connvertPlaintextToken plain tokenInfo
+      pure (Just tokenInfo)
+
+connvertPlaintextToken ::
   (HasCallStack, MonadClient m) =>
   ScimToken ->
   ScimTokenInfo ->
   m ()
-convertPlaintextToken token ScimTokenInfo {..} = retry x5 . batch $ do
+connvertPlaintextToken token ScimTokenInfo {..} = retry x5 . batch $ do
   setType BatchLogged
   setConsistency LocalQuorum
   let tokenHash = hashScimToken token

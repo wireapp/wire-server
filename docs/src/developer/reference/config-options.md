@@ -2475,7 +2475,6 @@ galley:
       clients: postgresql
       mlsKeyPackages: postgresql
       userKey: postgresql
-      scimTokens: postgresql
       scimExternalIds: postgresql
 background-worker:
   config:
@@ -2517,15 +2516,14 @@ in Cassandra.
 `spar` reads the same `galley.config.postgresMigration` block as `brig`,
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
 tokens, external ids) are added to it by their respective migration tasks. For
-installations that use the SCIM token / external-id stores (i.e. any deployment
-with SCIM provisioning), configure them explicitly; `postgresql` additionally
-requires `spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
+installations that use the SCIM external-id store (i.e. any deployment with SCIM
+provisioning), configure it explicitly; `postgresql` additionally requires
+`spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
 
 ```yaml
 galley:
   config:
     postgresMigration:
-      scimTokens: postgresql
       scimExternalIds: postgresql
 ```
 
@@ -2714,7 +2712,6 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          userKey: postgresql
-         scimTokens: postgresql
          scimExternalIds: postgresql
    background-worker:
      config:
