@@ -189,8 +189,9 @@ assertHandleResolves searcher target domain handle expected = do
   -- list-users and search only exist on the searcher's backend
   searcherDomain <- objDomain searcher
   targetDomain <- objDomain domain
-  when (searcherDomain == targetDomain) $
-    BrigP.listUsersByHandles searcher domain [handle] `bindResponse` \resp -> do
+  when (searcherDomain == targetDomain)
+    $ BrigP.listUsersByHandles searcher domain [handle]
+    `bindResponse` \resp -> do
       resp.status `shouldMatchInt` 200
       found <- resp.json %. "found" >>= asList >>= traverse objId
       check "POST /list-users" (targetId `elem` found)
