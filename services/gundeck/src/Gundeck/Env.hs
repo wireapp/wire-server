@@ -51,6 +51,12 @@ import Network.TLS.Extra qualified as TLS
 import System.Logger qualified as Log
 import System.Logger.Extended qualified as Logger
 
+-- | The presence storage backend, resolved once at startup.  The PostgreSQL
+-- backend uses the service-wide '_hasqlPool'.
+data PresenceBackend
+  = PresenceBackendRedis !Redis.RobustConnection !(Maybe Redis.RobustConnection)
+  | PresenceBackendPostgres
+
 data Env = Env
   { _reqId :: !RequestId,
     _options :: !Opts,
@@ -58,8 +64,7 @@ data Env = Env
     _manager :: !Manager,
     _cstate :: !ClientState,
     _hasqlPool :: !(Maybe HasqlPoolExt.Pool),
-    _rstate :: !Redis.RobustConnection,
-    _rstateAdditionalWrite :: !(Maybe Redis.RobustConnection),
+    _presenceBackend :: !PresenceBackend,
     _awsEnv :: !Aws.Env,
     _time :: !(IO Milliseconds),
     _threadBudgetState :: !(Maybe ThreadBudgetState),
@@ -70,7 +75,8 @@ makeLenses ''Env
 
 createEnv :: Opts -> IO ([Async ()], Env)
 createEnv o = do
-  pgSettings <- either fail pure (postgresSettings o)
+  store <- fromMaybe (effectivePresenceStore o) <$> presenceStoreFromEnv
+  pgSettings <- either fail pure (presenceStorePostgresSettings store (postgresSettings o))
   l <- Logger.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat)
   n <-
     newManager
@@ -80,18 +86,23 @@ createEnv o = do
           managerResponseTimeout = responseTimeoutMicro 5000000
         }
 
-  redisUsername <- BSChar8.pack <$$> lookupEnv "REDIS_USERNAME"
-  redisPassword <- BSChar8.pack <$$> lookupEnv "REDIS_PASSWORD"
-  (rThread, r) <- createRedisPool l (o ^. redis) redisUsername redisPassword "main-redis"
-
-  (rAdditionalThreads, rAdditional) <- case o ^. redisAdditionalWrite of
-    Nothing -> pure ([], Nothing)
-    Just additionalRedis -> do
-      additionalRedisUsername <- BSChar8.pack <$$> lookupEnv "REDIS_ADDITIONAL_WRITE_USERNAME"
-      addtionalRedisPassword <- BSChar8.pack <$$> lookupEnv "REDIS_ADDITIONAL_WRITE_PASSWORD"
-      (rAddThread, rAdd) <- createRedisPool l additionalRedis additionalRedisUsername addtionalRedisPassword "additional-write-redis"
-      pure ([rAddThread], Just rAdd)
-
+  (rThreads, backend) <- case store of
+    PresenceRedis -> do
+      redisEp <- case o ^. redis of
+        Just ep -> pure ep
+        Nothing -> error "gundeck: config key redis is required when presenceStore is redis"
+      redisUsername <- BSChar8.pack <$$> lookupEnv "REDIS_USERNAME"
+      redisPassword <- BSChar8.pack <$$> lookupEnv "REDIS_PASSWORD"
+      (rThread, r) <- createRedisPool l redisEp redisUsername redisPassword "main-redis"
+      (rAdditionalThreads, rAdditional) <- case o ^. redisAdditionalWrite of
+        Nothing -> pure ([], Nothing)
+        Just additionalRedis -> do
+          additionalRedisUsername <- BSChar8.pack <$$> lookupEnv "REDIS_ADDITIONAL_WRITE_USERNAME"
+          addtionalRedisPassword <- BSChar8.pack <$$> lookupEnv "REDIS_ADDITIONAL_WRITE_PASSWORD"
+          (rAddThread, rAdd) <- createRedisPool l additionalRedis additionalRedisUsername addtionalRedisPassword "additional-write-redis"
+          pure ([rAddThread], Just rAdd)
+      pure (rThread : rAdditionalThreads, PresenceBackendRedis r rAdditional)
+    PresencePostgresql -> pure ([], PresenceBackendPostgres)
   p <-
     initCassandraForService
       (o ^. cassandra)
@@ -114,7 +125,7 @@ createEnv o = do
   mtbs <- mkThreadBudgetState `mapM` (o ^. settings . maxConcurrentNativePushes)
   rabbitMqChannelMVar <- Q.mkRabbitMqChannelMVar l (Just "gundeck") (o ^. rabbitmq)
   pure $!
-    (rThread : rAdditionalThreads,) $!
+    (rThreads,) $!
       Env
         { _reqId = RequestId defRequestId,
           _options = o,
@@ -122,8 +133,7 @@ createEnv o = do
           _manager = n,
           _cstate = p,
           _hasqlPool = hspool,
-          _rstate = r,
-          _rstateAdditionalWrite = rAdditional,
+          _presenceBackend = backend,
           _awsEnv = a,
           _time = io,
           _threadBudgetState = mtbs,
