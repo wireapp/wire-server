@@ -29,6 +29,17 @@ data:
       tlsCa: /etc/wire/spar/cassandra/{{- (include "spar.tlsSecretRef" . | fromYaml).key }}
       {{- end }}
 
+    {{- if .postgresql }}
+    postgresql: {{ toYaml .postgresql | nindent 6 }}
+    postgresqlPool: {{ required "spar.config.postgresqlPool is required when spar.config.postgresql is set" .postgresqlPool | toYaml | nindent 6 }}
+    {{- if $.Values.spar.secrets.pgPassword }}
+    postgresqlPassword: /etc/wire/spar/secrets/pgPassword
+    {{- end }}
+    {{- end }}
+    {{- if .postgresMigration }}
+    postgresMigration: {{- toYaml .postgresMigration | nindent 6 }}
+    {{- end }}
+
     maxttlAuthreq: {{ .maxttlAuthreq }}
     maxttlAuthresp: {{ .maxttlAuthresp }}
 

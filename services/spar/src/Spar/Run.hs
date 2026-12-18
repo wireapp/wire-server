@@ -23,6 +23,7 @@
 -- @exec/Main.hs@, but it's just a wrapper over 'runServer'.)
 module Spar.Run
   ( initCassandra,
+    initPostgresPoolFromOpts,
     runServer,
     mkApp,
   )
@@ -38,6 +39,7 @@ import Data.Id
 import Data.Metrics.Servant (servantPrometheusMiddleware)
 import Data.Proxy (Proxy (Proxy))
 import Data.Text.Encoding
+import qualified Hasql.Pool.Extended as HasqlPoolExt
 import Imports
 import Network.URI
 import Network.Wai (Application)
@@ -59,6 +61,7 @@ import Util.Options
 import qualified Web.Scim.Schema.Common as Scim
 import Wire.API.Routes.Version (expandVersionExp)
 import Wire.API.Routes.Version.Wai
+import Wire.PostgresMigrations (runAllMigrations)
 import Wire.ScimSubsystem.Interpreter
 
 ----------------------------------------------------------------------
@@ -82,14 +85,24 @@ runServer sparCtxOpts = do
       sport :: Int = sparCtxOpts ^. to saml . SAML.cfgSPPort
   (wrappedApp, ctxOpts) <- mkApp sparCtxOpts
   let logger = sparCtxLogger ctxOpts
+  for_ ctxOpts.sparCtxHasqlPool \pool -> runAllMigrations pool.rawPool logger
   let settings = newSettings $ defaultServer shost (fromIntegral sport) logger
   WU.runSettingsWithShutdown settings wrappedApp Nothing
+
+-- | Postgres is optional: no pool is created when 'postgresql' is absent.
+-- A 'postgresql' block without 'postgresqlPool' is rejected at startup.
+initPostgresPoolFromOpts :: Opts -> IO (Maybe HasqlPoolExt.Pool)
+initPostgresPoolFromOpts opts = case (Opt.postgresql opts, Opt.postgresqlPool opts) of
+  (Nothing, _) -> pure Nothing
+  (Just pgConfig, Just poolConfig) -> Just <$> HasqlPoolExt.initPostgresPool poolConfig pgConfig (Opt.postgresqlPassword opts)
+  (Just _, Nothing) -> throwIO (ErrorCall "spar.yaml: postgresqlPool is required when postgresql is set")
 
 mkApp :: Opts -> IO (Application, Env)
 mkApp sparCtxOpts = do
   let logLevel = saml sparCtxOpts ^. SAML.cfgLogLevel
   sparCtxLogger <- Log.mkLogger logLevel (logNetStrings sparCtxOpts) (logFormat sparCtxOpts)
   sparCtxCas <- initCassandra sparCtxOpts sparCtxLogger
+  sparCtxHasqlPool <- initPostgresPoolFromOpts sparCtxOpts
   sparCtxHttpManager <- Bilge.newManager Bilge.defaultManagerSettings
   let sparCtxHttpBrig =
         Bilge.host (sparCtxOpts ^. to brig . to host . to encodeUtf8)
