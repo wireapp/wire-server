@@ -1,0 +1,1 @@
+Add a PostgreSQL implementation of brig's user key store, selected with `postgresMigration.userKey` (`cassandra` or `postgresql`).
