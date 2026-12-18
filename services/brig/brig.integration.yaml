@@ -182,6 +182,7 @@ postgresMigration:
   domainRegistration: postgresql
   passwordReset: postgresql
   clients: postgresql
+  invitations: postgresql
   user: postgresql
   blockList: postgresql
   customBackend: postgresql
