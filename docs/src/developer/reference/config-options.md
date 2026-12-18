@@ -2487,6 +2487,7 @@ background-worker:
     migrateCustomBackend: false
     migrateNonce: false
     migrateConnections: false
+    migrateScimExternalIds: false
 ```
 
 #### PostgreSQL stores without a Cassandra data migration
@@ -2594,6 +2595,7 @@ The current settings and their background-worker flags are:
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `scimExternalIds` -> `migrateScimExternalIds` (configured in `spar.config.postgresMigration`)
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2646,6 +2648,12 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+   # `spar` reads its own block; its SCIM stores must dual-write during the
+   # backfill, or writes made between backfill and cutover are lost.
+   spar:
+     config:
+       postgresMigration:
+         scimExternalIds: migration-to-postgresql
    background-worker:
      config:
        migrateConversations: false
@@ -2658,6 +2666,7 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateScimExternalIds: false
    ```
 
    This change should restart the affected pods, and new writes will follow the
@@ -2678,6 +2687,7 @@ them with the expected schema.
        migrateCustomBackend: true
        migrateConnections: true
        migrateFederationDomainConfig: true
+       migrateScimExternalIds: true
    ```
 
    During migration, Cassandra rows are not deleted. Writes and migration share
@@ -2708,6 +2718,7 @@ them with the expected schema.
    - `customBackend`: `wire_custom_backend_migration_finished`
    - `nonce`: `wire_nonce_migration_finished`
    - `connections`: `wire_connections_migration_finished`
+   - `scimExternalIds`: `wire_scim_external_ids_migration_finished`
 
 3. Cut over reads and writes to PostgreSQL for the selected migration
    setting(s). This configuration must be used from now on for every new
@@ -2753,6 +2764,7 @@ them with the expected schema.
        migrateCustomBackend: false
        migrateNonce: false
        migrateConnections: false
+       migrateScimExternalIds: false
    ```
 
 **How to run migrations independently or in batches**
@@ -2846,6 +2858,7 @@ migratePasswordReset: false
 migrateCustomBackend: false
 migrateNonce: false
 migrateConnections: false
+migrateScimExternalIds: false
 
 # migration settings
 migrationOptions:

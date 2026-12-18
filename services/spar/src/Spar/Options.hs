@@ -51,7 +51,7 @@ import Util.Options
 import Wire.API.Routes.Version
 import Wire.API.User.Orphans ()
 import Wire.API.User.Saml
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), storageLocationString)
 
 data Opts = Opts
   { saml :: !SAML.Config,
@@ -122,21 +122,22 @@ storeLocation key field opts =
 scimExternalIdsLocation :: Opts -> (Text, StorageLocation)
 scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
 
--- | Rejects SCIM external-id store settings spar cannot serve:
--- @migration-to-postgresql@ (the store has no Cassandra -> Postgres data
--- migration) and @postgresql@ without a configured @postgresql@ connection.
+-- | Rejects SCIM external-id store settings spar cannot serve: @postgresql@ or
+-- @migration-to-postgresql@ without a configured @postgresql@ connection.
 validateScimStores :: Opts -> Either String ()
 validateScimStores opts =
   uncurry (validateStoreLocation opts) (scimExternalIdsLocation opts)
 
--- | Rejects @migration-to-postgresql@ (no data migration exists) and
--- @postgresql@ when spar has no PostgreSQL connection configured.
+-- | Rejects @postgresql@ and @migration-to-postgresql@ when spar has no
+-- PostgreSQL connection configured.
 validateStoreLocation :: Opts -> Text -> StorageLocation -> Either String ()
 validateStoreLocation opts key = \case
-  PostgresqlStorage
+  CassandraStorage -> Right ()
+  location
     | isNothing opts.postgresql ->
-        Left . Text.unpack $ key <> ": postgresql requires spar.yaml: postgresql to be set"
-  location -> migrationToPostgresqlUnsupported key location
+        Left . Text.unpack $
+          key <> ": " <> Text.pack (storageLocationString location) <> " requires spar.yaml: postgresql to be set"
+    | otherwise -> Right ()
 
 validateScimStoresOrThrow :: Opts -> IO ()
 validateScimStoresOrThrow = either (throwIO . ErrorCall) pure . validateScimStores
