@@ -384,6 +384,7 @@ type StateEffects =
      State (Map (TeamId) [TeamCollaborator]),
      State (Map (TeamId, InvitationId) StoredInvitation),
      State (Map InvitationCode StoredInvitation),
+     State (Map (TeamId, Text) (InvitationId, Bool)),
      State (Map EmailKey (Maybe UserId, ActivationCode)),
      State [EmailKey],
      State [StoredUser],
@@ -414,6 +415,7 @@ stateEffectsInterpreters MiniBackendParams {..} =
     . liftUserStoreState
     . liftBlockListStoreState
     . liftActivationCodeStoreState
+    . liftScimInvitationClaimState
     . liftInvitationInfoStoreState
     . liftInvitationStoreState
     . liftTeamCollaboratorsStoreState
@@ -507,6 +509,7 @@ data MiniBackend = MkMiniBackend
     activationCodes :: Map EmailKey (Maybe UserId, ActivationCode),
     invitationInfos :: Map InvitationCode StoredInvitation,
     invitations :: Map (TeamId, InvitationId) StoredInvitation,
+    scimInvitationClaims :: Map (TeamId, Text) (InvitationId, Bool),
     teamIdps :: Map TeamId IdPList,
     teamCollaborators :: Map TeamId [TeamCollaborator],
     pushNotifications :: [Push],
@@ -527,6 +530,7 @@ instance Default MiniBackend where
         activationCodes = mempty,
         invitationInfos = mempty,
         invitations = mempty,
+        scimInvitationClaims = mempty,
         teamIdps = mempty,
         teamCollaborators = mempty,
         pushNotifications = mempty,
@@ -809,6 +813,11 @@ liftInvitationStoreState :: (Member (State MiniBackend) r) => Sem (State (Map (T
 liftInvitationStoreState = interpret \case
   Polysemy.State.Get -> gets (.invitations)
   Put newInvs -> modify $ \b -> b {invitations = newInvs}
+
+liftScimInvitationClaimState :: (Member (State MiniBackend) r) => Sem (State (Map (TeamId, Text) (InvitationId, Bool)) : r) a -> Sem r a
+liftScimInvitationClaimState = interpret \case
+  Polysemy.State.Get -> gets (.scimInvitationClaims)
+  Put claims -> modify $ \b -> b {scimInvitationClaims = claims}
 
 liftTeamCollaboratorsStoreState :: (Member (State MiniBackend) r) => Sem (State (Map TeamId [TeamCollaborator]) : r) a -> Sem r a
 liftTeamCollaboratorsStoreState = interpret \case
