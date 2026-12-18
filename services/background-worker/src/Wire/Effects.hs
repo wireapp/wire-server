@@ -122,8 +122,6 @@ import Wire.Sem.Now (Now)
 import Wire.Sem.Now.IO (nowToIO)
 import Wire.Sem.Random (Random)
 import Wire.Sem.Random.IO (randomToIO)
-import Wire.ServiceStore (ServiceStore)
-import Wire.ServiceStore.Cassandra (interpretServiceStoreToCassandra)
 import Wire.SparAPIAccess (SparAPIAccess)
 import Wire.SparAPIAccess.Rpc (interpretSparAPIAccessToRpc)
 import Wire.TeamCollaboratorsStore (TeamCollaboratorsStore)
@@ -233,7 +231,6 @@ type BackgroundWorkerEffects =
      UserClientIndexStore,
      TeamFeatureStore,
      UserGroupStore,
-     ServiceStore,
      ProposalStore,
      MLSCommitLockStore,
      Input FanoutLimit,
@@ -334,7 +331,6 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . runInputConst @FanoutLimit (currentFanoutLimit env.maxTeamSize env.maxFanoutSize)
     . interpretMLSCommitLockStoreToCassandra env.cassandraGalley
     . interpretProposalStoreToCassandra
-    . interpretServiceStoreToCassandra env.cassandraBrig
     . interpretUserGroupStoreToPostgres
     . interpretTeamFeatureStore
     . userClientIndexStoreInterpreter
@@ -352,9 +348,10 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . convCodesStoreInterpreter
     . runRpcWithHttp env.httpManager requestId
     . runGundeckAPIAccess env.gundeckEndpoint
-    -- FUTUREWORK: Currently the brig access effect is needed for the interpreter of ExternalAccess.
-    -- At the time of implementation the only function used from ExternalAccess is deliverAsync, which will not call brig access.
-    -- However, to prevent the background worker to require HTTP access to brig, we should consider refactoring this at some point.
+    -- Brig access is a deliberate dependency of ExternalAccess: bot webhook
+    -- delivery resolves the service connection (auth tokens, fingerprints,
+    -- enabled flag) from brig at delivery time via the get-service-conn
+    -- internal endpoint.
     . interpretBrigAccess env.brigEndpoint
     . interpretGalleyAPIAccessToRpc mempty env.galleyEndpoint
     . runInputConst env.conversationSubsystemConfig
