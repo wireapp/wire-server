@@ -326,6 +326,8 @@ galley:
       notifications: {{ .Values.notificationsStore }}
       mlsKeyPackages: {{ .Values.mlsKeyPackages }}
       federationDomainConfig: {{ .Values.federationDomainConfigStore }}
+      scimTokens: {{ .Values.scimTokensStore }}
+      scimExternalIds: {{ .Values.scimExternalIdsStore }}
 
     settings:
       maxConvAndTeamSize: 16
@@ -664,6 +666,8 @@ spar:
       clients: {{ .Values.clients }}
       mlsKeyPackages: {{ .Values.mlsKeyPackages }}
       federationDomainConfig: {{ .Values.federationDomainConfigStore }}
+      scimTokens: {{ .Values.scimTokensStore }}
+      scimExternalIds: {{ .Values.scimExternalIdsStore }}
     logLevel: Debug
     domain: zinfra.io
     appUri: http://spar:8080/
