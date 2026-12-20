@@ -27,6 +27,9 @@ CHARTS_RELEASE := wire-server backoffice wire-server-enterprise
 # declared to the release managers, by the dev builds and the releases alike.
 CHARTS_OCI := wire-server wire-server-enterprise
 KIND_CLUSTER_NAME     := wire-server
+# Size of the integration setup in kind: "lean" (fits a 16 GB workstation) or
+# "full" (same services and sizing as CI). See hack/helmfile.yaml.gotmpl.
+KIND_PROFILE          ?= lean
 HELM_PARALLELISM      ?= 1 # 1 for sequential tests; 6 for all-parallel tests
 PSQL_DB               ?= backendA
 export PSQL_DB
@@ -612,7 +615,15 @@ echo-oci-charts:
 
 .PHONY: kind-cluster
 kind-cluster:
-	kind create cluster --name $(KIND_CLUSTER_NAME)
+	kind create cluster --name $(KIND_CLUSTER_NAME) --config $(CURDIR)/hack/kind/cluster.yaml
+	rm -f $(CURDIR)/.local/kind-kubeconfig
+	$(MAKE) kind-bootstrap
+
+# Installs the cluster add-ons (MetalLB, cert-manager, federation CA, Envoy
+# Gateway) that the CI clusters provide. Set K8SSANDRA=1 for HELMFILE_ENV=kind-ssl.
+.PHONY: kind-bootstrap
+kind-bootstrap: .local/kind-kubeconfig
+	KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) ./hack/bin/kind-bootstrap.sh
 
 .PHONY: kind-delete
 kind-delete:
@@ -658,22 +669,24 @@ guard-inotify:
 		exit 1; \
 	fi
 
+# The wire-server-enterprise image is built and loaded locally with the other
+# images, so the pull secret only needs to be valid JSON (base64 of "{}").
+KIND_ENTERPRISE_IMAGE_PULL_SECRET ?= e30=
+
 .PHONY: kind-integration-setup
 kind-integration-setup: guard-inotify .local/kind-kubeconfig
-	KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig helmfile sync -f $(CURDIR)/hack/helmfile-federation-v0.yaml.gotmpl
-	HELMFILE_ENV="kind" KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig make kube-integration-setup
+	HELMFILE_ENV="$${HELMFILE_ENV:-kind}" KIND_PROFILE=$(KIND_PROFILE) \
+	ENTERPRISE_IMAGE_PULL_SECRET="$${ENTERPRISE_IMAGE_PULL_SECRET:-$(KIND_ENTERPRISE_IMAGE_PULL_SECRET)}" \
+	KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig $(MAKE) kube-integration-setup
 
 .PHONY: kind-integration-test
 kind-integration-test: .local/kind-kubeconfig
-	HELMFILE_ENV="kind" KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig make kube-integration-test
-
-kind-integration-e2e: .local/kind-kubeconfig
-	cd services/brig && KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig ./federation-tests.sh $(NAMESPACE)
+	HELMFILE_ENV="$${HELMFILE_ENV:-kind}" KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig $(MAKE) kube-integration-test
 
 kind-restart-all: .local/kind-kubeconfig
 	export KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig && \
-	kubectl delete pod -n $(NAMESPACE) -l release=$(NAMESPACE)-wire-server && \
-	kubectl delete pod -n $(NAMESPACE)-fed2 -l release=$(NAMESPACE)-wire-server-2
+	kubectl delete pod -n $(NAMESPACE) -l release=wire-server && \
+	kubectl delete pod -n $(NAMESPACE)-fed2 -l release=wire-server
 
 kind-restart-nginx-ingress: .local/kind-kubeconfig
 	export KUBECONFIG=$(CURDIR)/.local/kind-kubeconfig && \

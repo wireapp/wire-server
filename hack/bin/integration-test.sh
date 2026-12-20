@@ -59,6 +59,12 @@ summary() {
 # Copy the secrets from the pinned federation namespaces to the current namespace
 # so the integration tests can delete RabbitMQ queues and avoid overflows.
 for fedVersion in $(seq 0 4); do
+    # Local clusters (kind) do not run the legacy backends; see
+    # integration.enabledLegacyFederationVersions in hack/helm_vars/wire-server.
+    if ! kubectl get namespace "wire-federation-v${fedVersion}" >/dev/null 2>&1; then
+        echo "Namespace wire-federation-v${fedVersion} not found, skipping its RabbitMQ secret"
+        continue
+    fi
     kubectl -n "$NAMESPACE" delete --force secret "rabbitmq-v${fedVersion}" || true
     kubectl -n "wire-federation-v${fedVersion}" get secrets rabbitmq -ojson | jq 'del(.metadata.namespace) | del(.metadata.resourceVersion) | del(.metadata.uid) | .metadata.name="rabbitmq-v'"${fedVersion}"'"' | kubectl -n "$NAMESPACE" apply -f -
 done
