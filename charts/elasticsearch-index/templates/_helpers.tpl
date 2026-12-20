@@ -8,7 +8,7 @@
   {{- (semverCompare ">= 1.24-0" (include "kubeVersion" .)) -}}
 {{- end -}}
 
-{{- define "useCassandraTLS" -}}
+{{- define "elasticsearch-index.useCassandraTLS" -}}
 {{ or (hasKey .cassandra "tlsCa") (hasKey .cassandra "tlsCaSecretRef") }}
 {{- end -}}
 
@@ -17,7 +17,7 @@ This is used to switch between provided secret (e.g. by cert-manager) and
 created one (in case the CA is provided as PEM string.)
 */}}
 
-{{- define "cassandraTlsSecretName" -}}
+{{- define "elasticsearch-index.cassandraTlsSecretName" -}}
 {{- if .cassandra.tlsCaSecretRef -}}
 {{ .cassandra.tlsCaSecretRef.name }}
 {{- else }}
@@ -25,7 +25,7 @@ created one (in case the CA is provided as PEM string.)
 {{- end -}}
 {{- end -}}
 
-{{- define "cassandraTlsSecretKey" -}}
+{{- define "elasticsearch-index.cassandraTlsSecretKey" -}}
 {{- if .cassandra.tlsCaSecretRef -}}
 {{ .cassandra.tlsCaSecretRef.key }}
 {{- else }}

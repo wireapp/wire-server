@@ -46,9 +46,9 @@ spec:
             - "{{ required "missing elasticsearch-index.galley.host!" .Values.galley.host }}"
             - --galley-port
             - "{{ required "missing elasticsearch-index.galley.port!" .Values.galley.port }}"
-            {{- if eq (include "useCassandraTLS" .Values) "true" }}
+            {{- if eq (include "elasticsearch-index.useCassandraTLS" .Values) "true" }}
             - --cassandra-ca-cert
-            - /certs/cassandra/{{- include "cassandraTlsSecretKey" .Values }}
+            - /certs/cassandra/{{- include "elasticsearch-index.cassandraTlsSecretKey" .Values }}
             {{- end }}
             {{- if eq (include "configureElasticsearchCa" .Values) "true" }}
             - --elasticsearch-ca-cert
@@ -76,7 +76,7 @@ spec:
             - name: "elasticsearch-index-secrets"
               mountPath: "/etc/wire/elasticsearch-index/secrets"
           {{- end }}
-          {{- if eq (include "useCassandraTLS" .Values) "true" }}
+          {{- if eq (include "elasticsearch-index.useCassandraTLS" .Values) "true" }}
             - name: elasticsearch-index-migrate-cassandra-client-ca
               mountPath: "/certs/cassandra"
           {{- end }}
@@ -93,10 +93,10 @@ spec:
           secret:
             secretName: elasticsearch-index
         {{- end }}
-        {{- if eq (include "useCassandraTLS" .Values) "true" }}
+        {{- if eq (include "elasticsearch-index.useCassandraTLS" .Values) "true" }}
         - name: elasticsearch-index-migrate-cassandra-client-ca
           secret:
-            secretName: {{ include "cassandraTlsSecretName" .Values }}
+            secretName: {{ include "elasticsearch-index.cassandraTlsSecretName" .Values }}
         {{- end }}
         {{- if eq (include "configureElasticsearchCa" .Values) "true" }}
         - name: elasticsearch-ca
