@@ -17,6 +17,9 @@ supported; anything else is an error.
 The comparison runs for 'prod' and 'staging', with and without all
 'extra_upstreams'. It needs helm and PyYAML.
 
+With --show-overlaps, it also lists every pair from step 2 that overlaps, with an
+example URL and whether both blocks are identical.
+
 Example, comparing develop with the working tree:
 
   git worktree add --detach /tmp/nginz-develop origin/develop
@@ -200,7 +203,11 @@ def regex_and_body(block):
 
 
 def compare(old_conf, new_conf):
-    """Return a list of problems, and the number of pairs checked."""
+    """Return the problems, the number of swapped pairs and the overlapping pairs.
+
+    An overlapping pair is (example URL, regex matched before, regex matched now,
+    whether both blocks are identical apart from the regex).
+    """
     old_blocks, old_other = split(old_conf)
     new_blocks, new_other = split(new_conf)
     old_blocks = list(dict.fromkeys(old_blocks))  # the first duplicate wins
@@ -217,7 +224,7 @@ def compare(old_conf, new_conf):
 
     common = [b for b in old_blocks if b in new_set]
     position = {b: i for i, b in enumerate(new_blocks)}
-    swapped = overlapping = 0
+    swapped, overlapping = 0, []
     for i, a in enumerate(common):
         for b in common[i + 1 :]:
             if position[b] > position[a]:
@@ -227,7 +234,7 @@ def compare(old_conf, new_conf):
             url = common_url(regex_a, regex_b)
             if url is None:
                 continue
-            overlapping += 1
+            overlapping.append((url, regex_a, regex_b, body_a == body_b))
             if body_a != body_b:
                 problems.append(
                     f"{url} is handled differently: it matched {regex_a} "
@@ -242,6 +249,11 @@ def main():
     )
     parser.add_argument("old", help="directory of the old nginz chart")
     parser.add_argument("new", help="directory of the new nginz chart")
+    parser.add_argument(
+        "--show-overlaps",
+        action="store_true",
+        help="list all pairs of routes that changed places and can match the same URL",
+    )
     args = parser.parse_args()
 
     with open(f"{args.new}/values.yaml", encoding="utf-8") as f:
@@ -255,11 +267,15 @@ def main():
             )
             print(
                 f"env={env} enabled_extra_upstreams={extra_upstreams}: "
-                f"{swapped} pairs in a different order, {overlapping} of them "
+                f"{swapped} pairs in a different order, {len(overlapping)} of them "
                 f"overlap, {len(problems)} problems"
             )
             for problem in problems:
                 print(f"  {problem}")
+            if args.show_overlaps:
+                for url, before, now, same in overlapping:
+                    result = "same handling" if same else "DIFFERENT HANDLING"
+                    print(f"  overlap: {url}  before: {before}  now: {now}  {result}")
             failed = failed or bool(problems)
     sys.exit(1 if failed else 0)
 
