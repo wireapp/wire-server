@@ -1,3 +1,148 @@
+# [2026-12-17] (Chart Release 5.40.0)
+
+## Release notes
+
+* **Action required for operators: back up Brig’s PostgreSQL database, even if you have not migrated any data from Cassandra.** Brig now stores SCIM invitation email reservations exclusively in PostgreSQL. There is no Cassandra copy. Make sure Brig’s PostgreSQL schema is up to date, and add this database to your regular backups and restore procedures alongside Cassandra.
+
+  PostgreSQL outages can interrupt invitation-backed SCIM creates. Losing reservations does not delete or corrupt existing Cassandra-backed accounts or invitations. Later SCIM creates can produce duplicate invitations, email addresses, and pending accounts, but not a second activated account for that address. Duplicate invitations can be revoked or left to expire.
+
+  Brig runs a new background job that removes expired reservations. It runs as often as the pending-account cleanup, configured by `brig.config.optSettings.setExpiredUserCleanupTimeout` (default: 24 hours).
+
+  Brig and spar can be upgraded in any order. Until both run the new version, two concurrent SCIM creates of users without SAML (email invitations) that use the same handle can both send an invitation, as before this release. (#5762)
+* nginz now accepts request bodies up to 4 MB on `/mls/key-packages`, because a batch of 100 ML-DSA key packages is larger than the 512 KB default. (#5738)
+* Galley accepts optional ML-DSA removal keys, `galley.secrets.mlsPrivateKeys.removal.mldsa44`, `mldsa65` and `mldsa87` in the wire-server chart, as PEM-encoded PKCS#8 private keys (seed, expanded key or both, as written by OpenSSL 3.5 or later, e.g. `openssl genpkey -algorithm ML-DSA-65`). Without them galley cannot remove clients from groups that use an ML-DSA cipher suite, and `GET /mls/public-keys` does not list ML-DSA keys. The JWK format of that endpoint never includes ML-DSA keys. (#5775)
+* Do not roll back below this release once clients use the post-quantum MLS cipher suites. Older brig versions cannot read ML-DSA client keys (`mldsa44`, `mldsa65`, `mldsa87`), so client lookups for affected users fail. Older galley versions cannot read conversations or subconversations that use any cipher suite from 0x0010 to 0x0017 or 0x0020 to 0x0022, including the ones with classical signature keys. During a rolling upgrade, old instances also fail requests involving these cipher suites or signature schemes. The post-quantum suites are new in API version 20, and clients need a core-crypto version that uses the draft-07 codepoints (core-crypto releases up to 12.0.0 use 0xF001 to 0xF00B, which this release does not accept in MLS data). So neither operators (in the galley MLS feature defaults) nor team admins (in the team MLS feature config) should put them in `allowedCipherSuites` or `defaultCipherSuite` until all clients use API version 20 and such a core-crypto. (#5738 #5775)
+* A Postgres data migration disables Cells on existing meeting conversations. Files already stored in Cells for these conversations are not removed. (#5776)
+* The `meetingsPremium` team feature flag is restored and now gates meeting join-by-link (`invitation_links`), meeting emails (`emails_sending`), and calendar integration (`calendars_integration`) per team, bounded by the deployment license (`license_content.meetings`). It defaults to **disabled, locked, and all attributes `false`**.
+
+  Impact on upgrade:
+
+  - On licensed deployments, join-by-link, meeting emails, and calendar-managed meeting creation stop working for all teams until the flag is enabled (existing join links start returning `403 id-feature-error`). To keep the previous server-wide behaviour, set the galley Helm default before or with the upgrade:
+
+    ```yaml
+    settings:
+      featureFlags:
+        meetingsPremium:
+          defaults:
+            status: enabled
+            lockStatus: locked
+            config:
+              invitation_links: true
+              emails_sending: true
+              calendars_integration: true
+    ```
+
+  - Because the default lock status is `locked`, team admins cannot enable the flag themselves; use Helm defaults, the internal API, or Stern.
+  - Personal (non-team) users lose meeting emails and join-by-link permanently, regardless of the flag.
+  - All reads are clamped against the live license; writes (`PUT`/`PATCH`) that exceed the license are rejected with `403 id-feature-error`, and a `PATCH` persists the license-clamped state. A status-only `PUT` payload resets all three attributes to `false`. (#5792)
+* wire-server is moving towards PostgreSQL as its only database. As part of this effort, gundeck can now connect to PostgreSQL: the optional `gundeck.config.postgresql` setting and, when it is set, the required `gundeck.config.postgresqlPool` setting (and the `gundeck.secrets.pgPassword` secret) enable it. When `postgresql` is not set, gundeck neither connects to PostgreSQL nor runs schema migrations; the chart ships no default for it. The shared `galley.config.postgresMigration` block (also rendered into gundeck's config, where it is optional) now requires a `notifications` key (the chart's `values.yaml` ships `notifications: cassandra`; custom charts must provide it). (#5663 #5777)
+
+## API changes
+
+* `PUT /teams/{tid}/search-visibility` now responds with 409 `feature-locked`
+  if the `searchVisibility` team feature is locked for the team. Previously
+  the lock was ignored by this endpoint.
+
+  Administration notes: team admins of locked teams lose the ability to
+  change the team search visibility (they could previously use the endpoint to
+  circumvent the lock). Operators can still set the value with the internal
+  endpoint `PUT /i/teams/{tid}/search-visibility`. The internal endpoint still
+  requires the `searchVisibility` feature to be enabled for the team (HTTP 403
+  `team-search-visibility-not-enabled` otherwise). (#5781)
+* Add an optional `virtual_background` asset to the self user. Set it with `PUT /self` (`null` removes it) and read it with `GET /self`. It is only visible to the user themselves. (#5779)
+* Restore the `meetingsPremium` team feature flag with `invitation_links`, `emails_sending`, and `calendars_integration` attributes bounded by the deployment license, replacing the server-level license gates for join-by-link, meeting emails, and calendar integration. (#5792)
+
+## Features
+
+* Brig and galley accept the eleven post-quantum MLS cipher suites from draft-ietf-mls-pq-ciphersuites, under the codepoints from table 2 of draft-07 (0x0010 to 0x0017 and 0x0020 to 0x0022). They are new in API version 20: below that, the key package endpoints and commit bundles reject them as unknown. Responses are not versioned, so a conversation or team feature config that uses a post-quantum suite shows its codepoint on every API version, and federation requests accept them. The private-use codepoints 0xF001 to 0xF00B, which unreleased builds used for these suites, are rejected in MLS data; values stored with them, including in team feature configs, are read as the matching draft-07 suite. Brig and galley verify ML-DSA-44, ML-DSA-65 and ML-DSA-87 signatures on key packages and leaf nodes with crypton. Galley signs remove proposals in groups that use an ML-DSA cipher suite with the optional ML-DSA removal keys (see the release notes). (#5738 #5775)
+* Meeting visibility now depends on the `meetings` feature of the meeting's owning team instead of the caller's team (`GET /meetings/list`, `GET /meetings/{domain}/{id}`). (#5743)
+* Meeting emails: configurable `From:` address via brig `emailSMS.general.meeting.sender` (defaults to `emailSender`) (#5755)
+* Meeting emails (invitation, update, join link changed, cancellation) are also sent to registered conversation members with a verified email; users added to a meeting conversation receive an invitation email, and users removed from it a cancellation email. Recipient addresses are compared case-insensitively. (#5766)
+* The `searchVisibility` and `searchVisibilityInbound` team features can now be
+  locked centrally via the galley `featureFlags` defaults:
+
+  ```yaml
+  settings:
+    featureFlags:
+      teamSearchVisibility:
+        defaults:
+          status: enabled
+          lockStatus: unlocked
+      searchVisibilityInbound:
+        defaults:
+          status: enabled
+          lockStatus: unlocked
+  ```
+
+  The default remains `unlocked`, existing configurations are not affected.
+  Exception: a `lockStatus` that is already present in the `searchVisibilityInbound`
+  defaults was ignored so far and now takes effect.
+
+  Teams without their own lock status inherit the lock from these defaults.
+  Teams that already have their own lock status
+  keep it; lock them with the internal `PATCH /i/teams/{tid}/features/{feature}`
+  endpoint.
+
+  Changing the lock status of these features with the internal
+  `PATCH /i/teams/{tid}/features/{feature}` endpoint now applies the side effects
+  of the resulting status: the search index is updated for
+  `searchVisibilityInbound`, and the team search visibility is reset to
+  `standard` when `searchVisibility` becomes disabled. Previously, these side
+  effects used the team's own status and ignored the lock. (#5781)
+
+## Bug fixes and other updates
+
+* Fix MLS commit validation so that adding a client for an existing conversation member requires the client's registration to be verified. (#5796)
+* Race conditions in scim user provisioning. (#5762)
+* Adding or replacing a meeting's invited emails now returns 404 meeting-not-found, without sending emails or changing state, when the meeting's conversation is missing or its owning team has meetings disabled (removing invited emails stays possible). Updating a meeting whose conversation is missing no longer modifies the stored meeting before returning 404. (#5746)
+* Updating a meeting and refreshing its join link now return 404 meeting-not-found, without writes, events or emails, when the meeting's owning team has meetings disabled, consistently with getting, listing and joining it. Deleting such a meeting stays possible for its creator. (#5748)
+* Meeting conversations are no longer created with Cells (Wire Drive) enabled; existing meeting conversations are migrated to have Cells disabled. (#5776)
+* Expose public api end-point for team search-visibility. (#5751)
+
+## Documentation
+
+* Fix the broken build instructions link in the README. (#5709)
+
+## Internal changes
+
+* Migration of team metadata from cassandra to postgres (#5631)
+* Add a PostgreSQL implementation of the team store (teams, team members including their legal hold status, user -> team index), selected with the new required `postgresMigration.teamStore` setting in galley, brig and background-worker (`migration-to-postgresql` is rejected at startup by galley and background-worker). There is no migration of existing team data: only use a PostgreSQL setting on installations without team data in Cassandra.
+
+  In PostgreSQL the user → team index is an index on `team_member`, and billing members / team admins are derived from the permission columns instead of being stored in their own tables (as they are in Cassandra). The team store setting rendered by the helm templates maps `migration-to-postgresql` to `cassandra`. (#5631)
+* Brig can store OAuth authorization codes in PostgreSQL (`oauth_auth_code` table), selected by `postgresMigration.oauthAuthCode` (`cassandra`, `migration-to-postgresql` or `postgresql`). There is no data migration: `migration-to-postgresql` behaves like `postgresql`, so codes issued before switching away from `cassandra` are lost; as codes are valid for a few minutes only, affected clients just restart the authorization flow. Expired rows are removed by the `expire-oauth-auth-code` periodic job of background-worker (Arbiter `expirations` queue). (#5622)
+* Make sure SSO accounts are blocked from password for authentication
+
+  - Reject password change requests if SAML credentials are available.
+  - Atomically remove the stored password hash when assigning a SAML identity in both Cassandra and PostgreSQL. Unlinking SAML does not restore the removed password, so password recovery is required. (Rationale: SAML identity and password authentication are mutually exclusive, and passwords should only be stored when needed.) (#5731)
+* Migration of client store from cassandra to postgres (#5647)
+* Migration of session cookies from cassandra to postgres (#5644)
+* Implementation of alternative postgres store for user properties. Data migration is not supported yet: brig refuses to start with `postgresMigration.properties: migration-to-postgresql`. (#5643)
+* New installations can store MLS key packages in PostgreSQL by setting `postgresMigration.mlsKeyPackages` to `postgresql`. Keep `cassandra` on existing Cassandra installations until a data migration is available. Brig rejects `migration-to-postgresql` for this store. PostgreSQL claims consume packages atomically across Brig instances. (#5646)
+* Support Galley's PostgreSQL client index on new installations when postgresMigration.clients is postgresql. (#5648)
+* A workflow prepares the next development cycle after a GA: a pull request with the changelog of the release, the release files reset for the next version, and the anchor tag of the next minor after an X.Y.0. (#5797)
+* The release workflows use wire-rm-actions v0.2.0. The jobs that push to Quay (dev builds and release candidates) run in the `quay-publication` environment, and publication keeps running in `release-publication`, so the Quay robot trusts two fixed subjects instead of one per branch. The release manager URLs are now read from secrets, and a publication without them stops before anything is published. (#5780)
+* Bump crypton to 2.2.7 for ML-DSA. Update crypton-x509 to 1.10 and tls to 2.5 because they require crypton 2.x. (#5737)
+* Add an integration test that creates and uses an MLS conversation for every supported cipher suite, including the post-quantum ones, and bump mls-test-cli to 0.16.0 for post-quantum support. (#5775)
+* Preparing a release no longer fails when a release was tagged after the dev build of the source commit was made, for instance a GA cut on the commit of the last alpha. The dev build is now found by its commit, whatever version it was given when Concourse built it. (#5753)
+* Expired `oauth_auth_code` rows in PostgreSQL are now deleted by the `expire-oauth-auth-code` periodic job of background-worker (Arbiter `expirations` queue) instead of pg_cron. The pg_cron job of the same name is removed on every boot of brig, galley and gundeck where pg_cron is installed and the job was scheduled by the same role in the same database (best effort: a failure is logged as a warning); if the job runs from another database or was scheduled by another role, remove it there (as that role) with `SELECT cron.unschedule('expire-oauth-auth-code')`. (#5788)
+* Expired `user_cookies` rows in PostgreSQL are now deleted by the `expire-user-cookies` periodic job of background-worker (Arbiter `expirations` queue). (#5785)
+* Fix `make es-reindex`: drop the `--pg-pool-aging-timeout` flag, which `brig-index reindex` does not accept. (#5752)
+* Pin Dev build charts in wire-builds by OCI repository and digest, and remove wire-builds updates from Publish release. (#5757)
+* Refactor federation domain config store into subsystem and store with better separation of concerns. (#5624)
+* Integration tests: reset the Postgres federation remotes tables when starting a pooled dynamic backend, so remotes added by an earlier test no longer leak into later ones. (#5800)
+* Integration tests no longer run against the static federation API v0-v2 backends by default. Re-enable via the integration Helm chart value `enabledLegacyFederationVersions` or locally via `ENABLE_FEDERATION_V0..2=1`. (#5778)
+
+## Federation changes
+
+* Federation API `V5` is finalized and enabled by default; `V6` is the new
+  development version (disabled by default). Added a pinned `V4` (wire-server
+  release `5.36.0`) federation backend for local and CI compatibility tests.
+  Federation endpoints for targeted and transient MLS messages
+  (`send-mls-targeted-message`, `on-mls-targeted-message-sent`,
+  `send-mls-transient-message`, `on-mls-transient-message-sent`) are only
+  available from `V6`. They were shifted up from `V5`, because we don't consider
+  them production ready, yet. (#5769)
+
 # [2026-11-24] (Chart Release 5.39.0)
 
 ## Release notes
