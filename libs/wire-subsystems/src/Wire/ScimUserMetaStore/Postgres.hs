@@ -44,6 +44,11 @@ interpretScimUserMetaStoreToPostgres = interpret $ \case
   ReadMulti uids -> readScimUserMetaMultiPg uids
   Delete uid -> deleteScimUserMetaPg uid
 
+----------------------------------------------------------------------
+-- SCIM user records
+--
+-- docs/developer/scim/storage.md {#DevScimStorageUsers}
+
 -- | Upsert a full row. The C* write overwrites the whole row, so the upsert
 -- overwrites all columns (no @coalesce@).
 upsertScimUserMetaRow :: (PGConstraints r) => UserId -> UTCTimeMillis -> UTCTimeMillis -> Maybe Text -> Maybe Bool -> Sem r ()
@@ -51,20 +56,20 @@ upsertScimUserMetaRow uid createdAt lastUpdatedAt emailType emailPrimary =
   runStatement
     (postgresMarshall uid, postgresMarshall createdAt, postgresMarshall lastUpdatedAt, emailType, emailPrimary)
     upsertStatement
-
-upsertStatement :: Hasql.Statement (UUID, UTCTime, UTCTime, Maybe Text, Maybe Bool) ()
-upsertStatement =
-  lmapPG
-    [resultlessStatement|INSERT INTO scim_user_times
-                           (uid, created_at, last_updated_at, email_type, email_primary)
-                         VALUES
-                           ($1 :: uuid, $2 :: timestamptz, $3 :: timestamptz, $4 :: text?, $5 :: bool?)
-                         ON CONFLICT (uid) DO UPDATE
-                         SET created_at = ($2 :: timestamptz),
-                             last_updated_at = ($3 :: timestamptz),
-                             email_type = ($4 :: text?),
-                             email_primary = ($5 :: bool?)
-     |]
+  where
+    upsertStatement :: Hasql.Statement (UUID, UTCTime, UTCTime, Maybe Text, Maybe Bool) ()
+    upsertStatement =
+      lmapPG
+        [resultlessStatement|INSERT INTO scim_user_times
+                               (uid, created_at, last_updated_at, email_type, email_primary)
+                             VALUES
+                               ($1 :: uuid, $2 :: timestamptz, $3 :: timestamptz, $4 :: text?, $5 :: bool?)
+                             ON CONFLICT (uid) DO UPDATE
+                             SET created_at = EXCLUDED.created_at,
+                                 last_updated_at = EXCLUDED.last_updated_at,
+                                 email_type = EXCLUDED.email_type,
+                                 email_primary = EXCLUDED.email_primary
+         |]
 
 readScimUserMetaPg :: (PGConstraints r) => UserId -> Sem r (Maybe ScimUserMeta)
 readScimUserMetaPg uid = do
@@ -118,9 +123,9 @@ readScimUserMetaMultiPg uids = do
 
 deleteScimUserMetaPg :: (PGConstraints r) => UserId -> Sem r ()
 deleteScimUserMetaPg uid = runStatement (postgresMarshall uid) deleteStatement
-
-deleteStatement :: Hasql.Statement UUID ()
-deleteStatement =
-  [resultlessStatement|DELETE FROM scim_user_times
-                       WHERE uid = ($1 :: uuid)
-                      |]
+  where
+    deleteStatement :: Hasql.Statement UUID ()
+    deleteStatement =
+      [resultlessStatement|DELETE FROM scim_user_times
+                           WHERE uid = ($1 :: uuid)
+                          |]
