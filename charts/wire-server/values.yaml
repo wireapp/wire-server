@@ -931,9 +931,8 @@ spar:
     # Values are described in https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
     # To set the password via a spar secret see `secrets.pgPassword`.
     #
-    # `postgresMigration` holds the per-store storage-location flags (shared
-    # type). It is optional, but every key is mandatory when it is set.
-    # Spar-relevant stores are added by their migration tasks.
+    # The per-store storage-location flags (`postgresMigration`) are taken from
+    # `galley.config.postgresMigration`, shared with brig, gundeck and background-worker.
     #
     # postgresql:
     #   host: postgresql
@@ -944,26 +943,6 @@ spar:
     #   size: 100
     #   acquisitionTimeout: 10s
     #   idlenessTimeout: 10m
-    # postgresMigration:
-    #   conversation: cassandra
-    #   conversationCodes: cassandra
-    #   teamFeatures: cassandra
-    #   domainRegistration: cassandra
-    #   user: cassandra
-    #   blockList: cassandra
-    #   passwordReset: cassandra
-    #   customBackend: cassandra
-    #   budget: cassandra
-    #   nonce: cassandra
-    #   connections: cassandra
-    #   sessions: cassandra
-    #   oauthAuthCode: cassandra
-    #   properties: cassandra
-    #   teamStore: cassandra
-    #   notifications: cassandra
-    #   clients: cassandra
-    #   mlsKeyPackages: cassandra
-    #   federationDomainConfig: cassandra
     richInfoLimit: 5000
     maxScimTokens: 0
 
@@ -1105,8 +1084,6 @@ background-worker:
     cassandra:
       host: aws-cassandra
     cassandraBrig:
-      host: aws-cassandra
-    cassandraSpar:
       host: aws-cassandra
 
     postgresqlPool:

@@ -63,6 +63,7 @@ postgresMigration:
   clients: cassandra
   mlsKeyPackages: cassandra
   federationDomainConfig: cassandra
+  userKey: cassandra
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"

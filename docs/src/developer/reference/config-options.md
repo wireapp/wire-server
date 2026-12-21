@@ -2512,16 +2512,14 @@ in Cassandra.
   migration is available. Brig rejects `migration-to-postgresql` for
   `mlsKeyPackages` at startup.
 
-`spar` additionally exposes its own `spar.config.postgresMigration` block, using the
-same shared storage-location type. Spar-owned stores (e.g. SAML users, SCIM tokens,
-external ids) are added to it by their respective migration tasks; until then the
-block mirrors the shared defaults and stays on Cassandra.
+`spar` reads the same `galley.config.postgresMigration` block as `brig`,
+`gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
+tokens, external ids) are added to it by their respective migration tasks.
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
 `spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
 runs schema migrations. When it is set, `spar.config.postgresqlPool` is
-required as well. `spar.config.postgresMigration` is optional too, but must be
-complete when set. The chart ships no default for these settings.
+required as well. The chart ships no default for these settings.
 
 #### Migration for existing installations
 

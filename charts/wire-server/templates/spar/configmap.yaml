@@ -36,9 +36,7 @@ data:
     postgresqlPassword: /etc/wire/spar/secrets/pgPassword
     {{- end }}
     {{- end }}
-    {{- if .postgresMigration }}
-    postgresMigration: {{- toYaml .postgresMigration | nindent 6 }}
-    {{- end }}
+    postgresMigration: {{- toYaml $.Values.galley.config.postgresMigration | nindent 6 }}
 
     maxttlAuthreq: {{ .maxttlAuthreq }}
     maxttlAuthresp: {{ .maxttlAuthresp }}
