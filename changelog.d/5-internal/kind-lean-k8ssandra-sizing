@@ -1,0 +1,1 @@
+In the `lean` kind profile, the `k8ssandra-test-cluster` Cassandra nodes of `kind-ssl` use a 768 MB heap and a 2 GiB memory limit, like `cassandra-ephemeral`. This requires `k8ssandra-test-cluster` 6.1.0 from wireapp/helm-charts, which makes the resources and heap configurable.

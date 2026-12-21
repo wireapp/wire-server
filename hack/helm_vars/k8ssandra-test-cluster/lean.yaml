@@ -1,0 +1,9 @@
+# Used by the lean kind profile (KIND_PROFILE=lean, see hack/helmfile.yaml.gotmpl):
+# a smaller heap, enough for the integration tests.
+resources:
+  requests:
+    cpu: 500m
+    memory: "1.0Gi"
+  limits:
+    memory: "2.0Gi"
+heapSize: "768M"
