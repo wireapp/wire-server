@@ -1088,6 +1088,8 @@ background-worker:
       host: aws-cassandra
     cassandraBrig:
       host: aws-cassandra
+    cassandraSpar:
+      host: aws-cassandra
 
     postgresqlPool:
       size: 5
