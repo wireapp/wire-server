@@ -1,19 +1,35 @@
-**Breaking change in the nginz chart:** routes and rate limit zones are now maps instead of lists, so you can override single settings without copying the whole list.
+**Breaking change in the `wire-server` chart:** nginz routes and rate limit zones are now maps instead of lists. Helm merges your values with the defaults, so you can change a single setting without copying all routes of a service.
 
-Before upgrading, check if your values contain any of these settings (under `nginz.nginx_conf` if you use the `wire-server` chart):
+Before upgrading, check if your `wire-server` values contain any of these settings:
 
-* `upstreams`
-* `extra_upstreams`
-* `user_rate_limit_request_zones`
+* `nginz.nginx_conf.upstreams`
+* `nginz.nginx_conf.extra_upstreams`
+* `nginz.nginx_conf.user_rate_limit_request_zones`
 
-If not, there is nothing to do. `ignored_upstreams`, `enabled_extra_upstreams`, `rate_limit_exemptions`, `allowlisted_origins` and the settings under `cannon.nginx_conf` have not changed.
+If not, there is nothing to do, and requests are routed as before. Other settings under `nginz.nginx_conf`, such as `ignored_upstreams`, `enabled_extra_upstreams` and `rate_limit_exemptions`, have not changed, and neither has `cannon.nginx_conf`.
 
-If yes, convert them to maps. Otherwise Helm stops with an error like this, before it changes anything in your cluster:
+If yes, convert the lists to maps. Otherwise Helm stops with an error like this, before it changes anything in your cluster:
 
 ```
 nginz: 'nginx_conf.upstreams.brig' must be a map, but is a list.
 ```
 
-`hack/bin/nginz-migrate-values.py` in the wire-server repository does most of the work. See "Migrating from lists" in `charts/nginz/README.md` for instructions and a description of all settings.
+For example, a copy of all brig routes with one change becomes:
 
-If you do not override these settings, requests are routed as before.
+```yaml
+nginz:
+  nginx_conf:
+    upstreams:
+      brig:
+        users:              # the name of the route with 'path: /users'
+          max_body_size: 1m
+```
+
+`hack/bin/nginz-migrate-values.py` in the wire-server repository converts your values and keeps only your changes to the defaults. It needs the nginz values of the version you are upgrading from:
+
+```sh
+git show chart/<your current version>:charts/nginz/values.yaml > old-defaults.yaml
+hack/bin/nginz-migrate-values.py --old-defaults old-defaults.yaml your-wire-server-values.yaml
+```
+
+See "Migrating from lists" in `charts/nginz/README.md` for details and a description of all settings.
