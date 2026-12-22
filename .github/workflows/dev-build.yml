@@ -146,8 +146,10 @@ jobs:
           SOURCE_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: ../ci/.github/scripts/declare-dev-build.sh
 
+      # Only builds of develop: the builds of release branches run this workflow
+      # too, and would move wire-builds dev back to an older release.
       - name: Pin the OCI charts in wire-builds dev
-        if: ${{ !cancelled() && steps.publish_oci.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.publish_oci.outcome == 'success' && steps.inputs.outputs.source-ref == 'develop' }}
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
           CHARTS: ${{ steps.inputs.outputs.oci-charts }}

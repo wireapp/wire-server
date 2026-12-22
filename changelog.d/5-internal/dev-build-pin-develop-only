@@ -1,0 +1,1 @@
+The Dev build workflow updates the `dev` branch of wire-builds only for builds of `develop`
