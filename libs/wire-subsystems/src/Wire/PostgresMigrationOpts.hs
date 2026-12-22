@@ -83,7 +83,6 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     notifications :: StorageLocation,
     clients :: StorageLocation,
     mlsKeyPackages :: StorageLocation,
-    federationDomainConfig :: StorageLocation,
     userKey :: StorageLocation
   }
   deriving (Show)
@@ -109,5 +108,4 @@ instance FromJSON PostgresMigrationOpts where
       <*> o .: "notifications"
       <*> o .: "clients"
       <*> o .: "mlsKeyPackages"
-      <*> o .: "federationDomainConfig"
       <*> o .: "userKey"

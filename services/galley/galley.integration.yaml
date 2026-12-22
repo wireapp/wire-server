@@ -294,5 +294,4 @@ postgresMigration:
   oauthAuthCode: postgresql
   notifications: postgresql
   clients: postgresql
-  federationDomainConfig: postgresql
   userKey: cassandra

@@ -2536,7 +2536,6 @@ cover multiple Cassandra tables, depending on the store.
 
 The current settings and their background-worker flags are:
 
-- `federationDomainConfig` -> `migrateFederationDomainConfig`
 - `conversation` -> `migrateConversations`
 - `conversationCodes` -> `migrateConversationCodes`
 - `teamFeatures` -> `migrateTeamFeatures`
@@ -2634,7 +2633,6 @@ them with the expected schema.
        migratePasswordReset: true
        migrateCustomBackend: true
        migrateConnections: true
-       migrateFederationDomainConfig: true
    ```
 
    During migration, Cassandra rows are not deleted. Writes and migration share

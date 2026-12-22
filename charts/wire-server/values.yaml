@@ -115,7 +115,6 @@ galley:
       notifications: cassandra
       clients: cassandra
       mlsKeyPackages: cassandra
-      federationDomainConfig: cassandra
       userKey: cassandra
 
     settings:
@@ -1112,6 +1111,7 @@ background-worker:
     # It's important to set `settings.postgresMigration.connections` to `migration-to-postgresql`
     # before starting the migration.
     migrateConnections: false
+
     # This will start the migration of custom backends. It's important to set
     # galley's postgresMigration.customBackend to migration-to-postgresql first.
     migrateCustomBackend: false
