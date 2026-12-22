@@ -1105,22 +1105,25 @@ addTeamMemberInternal tid origin originConn (ntmNewTeamMember -> new) = do
   now <- Now.get
   appIds <- getAppIdsForTeam tid
   let e = newEvent tid now (EdMemberJoin (new ^. userId))
-  let recipients = case origin of
-        Just o -> userRecipient <$> o : filter (/= o) ((new ^. userId) : admins' ++ appIds)
-        Nothing -> userRecipient <$> (new ^. userId) : admins' ++ appIds
+      (regularUserIds, appUserIds) = case origin of
+        Just o -> (o : filter (/= o) ((new ^. userId) : admins'), filter (/= o) appIds)
+        Nothing -> ((new ^. userId) : admins', appIds)
   pushNotifications
-    [ def
-        { origin = Just (new ^. userId),
-          json = toJSONObject e,
-          recipients,
-          conn = originConn,
-          transient = True
-        }
+    [ mkPushNotification e (userRecipient <$> regularUserIds) True,
+      mkPushNotification e (userRecipient <$> appUserIds) False
     ]
-
   APITeamQueue.pushTeamEvent tid e
   pure sizeAfterAdd
   where
+    mkPushNotification :: Event -> [Recipient] -> Bool -> Push
+    mkPushNotification event recipients transient =
+      def
+        { origin = Just (new ^. userId),
+          json = toJSONObject event,
+          recipients,
+          conn = originConn,
+          transient = transient
+        }
     ensureNotTooLarge ::
       ( Member E.BrigAPIAccess r,
         Member (ErrorS 'TooManyTeamMembers) r,
