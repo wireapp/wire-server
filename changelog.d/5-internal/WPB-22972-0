@@ -1,0 +1,1 @@
+Bootstrap optional Spar Postgres infrastructure (connection pool, schema setup, storage-location config) for moving Spar stores to Postgres. Spar only connects to Postgres when `spar.config.postgresql` is set.

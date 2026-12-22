@@ -900,6 +900,7 @@ spar:
   # Optional extra arguments passed to spar (e.g. ["+RTS", "-M2g", "-RTS"])
   sparArgs: []
   imagePullPolicy: ""
+  secrets: {}
   metrics:
     serviceMonitor:
       enabled: false
@@ -922,6 +923,26 @@ spar:
       # tlsCaSecretRef:
       #   name: <secret-name>
       #   key: <ca-attribute>
+
+    # Postgres connection settings (optional).
+    #
+    # When `postgresql` is not set, spar does not connect to PostgreSQL.
+    # When it is set, `postgresqlPool` is required too.
+    # Values are described in https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS
+    # To set the password via a spar secret see `secrets.pgPassword`.
+    #
+    # The per-store storage-location flags (`postgresMigration`) are taken from
+    # `galley.config.postgresMigration`, shared with brig, gundeck and background-worker.
+    #
+    # postgresql:
+    #   host: postgresql
+    #   port: "5432"
+    #   user: wire-server
+    #   dbname: wire-server
+    # postgresqlPool:
+    #   size: 100
+    #   acquisitionTimeout: 10s
+    #   idlenessTimeout: 10m
     richInfoLimit: 5000
     maxScimTokens: 0
 
