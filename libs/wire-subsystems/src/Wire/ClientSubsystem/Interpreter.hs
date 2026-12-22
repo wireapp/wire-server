@@ -637,15 +637,14 @@ claimLocalMultiPrekeyBundles ::
   Sem r UserClientPrekeyMap
 claimLocalMultiPrekeyBundles protectee ucs = do
   GalleyAPIAccess.guardLegalHold protectee ucs
-  let pairs = [(u, c) | (u, cids) <- Map.toList (userClients ucs), c <- Set.toList cids]
+  let userClientMap = userClients ucs
+      pairs = [(u, c) | (u, cids) <- Map.toList userClientMap, c <- Set.toList cids]
   claimed <- ClientStore.claimPrekeyBulk pairs
   for_ pairs $ \(u, c) -> when (isNothing (Map.lookup (u, c) claimed)) $ noPrekeys u c
   pure . mkUserClientPrekeyMap $
-    Map.fromListWith
-      (<>)
-      [ (u, Map.singleton c (fmap (.prekeyData) (Map.lookup (u, c) claimed)))
-      | (u, c) <- pairs
-      ]
+    Map.mapWithKey
+      (\u -> Map.fromSet (\c -> fmap (.prekeyData) (Map.lookup (u, c) claimed)))
+      userClientMap
 
 -- Utilities
 
