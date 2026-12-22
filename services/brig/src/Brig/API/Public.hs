@@ -171,6 +171,7 @@ import Wire.FederationAPIAccess
 import Wire.FederationConfigSubsystem (FederationConfigSubsystem)
 import Wire.GalleyAPIAccess
 import Wire.GalleyAPIAccess qualified as GalleyAPIAccess
+import Wire.HandleVisibility (filterHandleResolvable)
 import Wire.HashPassword (HashPassword)
 import Wire.IndexedUserStore (IndexedUserStore)
 import Wire.InvitationStore
@@ -1049,7 +1050,7 @@ getUserUnqualifiedH self uid = do
 
 -- FUTUREWORK: Make servant understand that at least one of these is required
 listUsersByUnqualifiedIdsOrHandles ::
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Maybe (CommaSeparatedList UserId) ->
   Maybe (Range 1 4 (CommaSeparatedList Handle)) ->
@@ -1089,7 +1090,7 @@ listUsersByIdsOrHandlesGetUsers lself hs = do
 
 listUsersByIdsOrHandlesV3 ::
   forall r v.
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Public.ListUsersQuery ->
   (Handler r) [V.Versioned v Public.UserProfile]
@@ -1100,7 +1101,11 @@ listUsersByIdsOrHandlesV3 self q = do
       byIds lself us
     Public.ListUsersByHandles hs -> do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
-      Handle.filterHandleResults lself =<< byIds lself us
+      us' <- Handle.filterHandleResults lself =<< byIds lself us
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.
+      searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
+      lift . liftSem $ filterHandleResolvable searcherTeam Public.profileTeam us'
   case foundUsers of
     [] -> throwStd $ notFound "None of the specified ids or handles match any users"
     _ -> pure $ fmap V.Versioned foundUsers
@@ -1112,7 +1117,7 @@ listUsersByIdsOrHandlesV3 self q = do
 -- using a new return type
 listUsersByIdsOrHandles ::
   forall r v.
-  (Member UserSubsystem r, Member UserStore r) =>
+  (Member UserSubsystem r, Member UserStore r, Member GalleyAPIAccess r) =>
   UserId ->
   Maybe Bool ->
   Public.ListUsersQuery ->
@@ -1126,7 +1131,11 @@ listUsersByIdsOrHandles self includeContactStatus q = do
       us <- listUsersByIdsOrHandlesGetUsers lself hs
       (l, r) <- byIds lself us
       r' <- Handle.filterHandleResults lself r
-      pure (l, r')
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.
+      searcherTeam <- lift . liftSem $ UserStore.getUserTeam self
+      r'' <- lift . liftSem $ filterHandleResolvable searcherTeam Public.profileTeam r'
+      pure (l, r'')
   foundUsers' <-
     if includeContactStatus == Just True
       then do
@@ -1254,6 +1263,7 @@ getHandleInfoUnqualifiedH ::
   forall r m.
   ( Member UserSubsystem r,
     Member UserStore r,
+    Member GalleyAPIAccess r,
     HasBrigFederationAccess m r,
     Member (Error FederationError) r
   ) =>

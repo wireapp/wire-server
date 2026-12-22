@@ -44,6 +44,8 @@ import Wire.API.User qualified as Public
 import Wire.API.User.Search
 import Wire.API.User.Search qualified as Public
 import Wire.FederationAPIAccess
+import Wire.GalleyAPIAccess (GalleyAPIAccess)
+import Wire.HandleVisibility (filterHandleResolvable)
 import Wire.UserStore (UserStore)
 import Wire.UserStore qualified as UserStore
 import Wire.UserSubsystem
@@ -52,6 +54,7 @@ getHandleInfo ::
   forall r m.
   ( Member UserSubsystem r,
     Member UserStore r,
+    Member GalleyAPIAccess r,
     HasBrigFederationAccess m r,
     Member (Error FederationError) r
   ) =>
@@ -82,7 +85,10 @@ getRemoteHandleInfo handle = do
       (fmap V.unVersioned <$> fedClient @'Brig @"get-user-by-handle" (tUnqualified handle))
 
 getLocalHandleInfo ::
-  (Member UserSubsystem r, Member UserStore r) =>
+  ( Member UserSubsystem r,
+    Member UserStore r,
+    Member GalleyAPIAccess r
+  ) =>
   Local UserId ->
   Handle ->
   Handler r (Maybe Public.UserProfile)
@@ -97,7 +103,16 @@ getLocalHandleInfo self handle = do
         (lift . liftSem $ getUserProfile self (Qualified ownerId domain))
           !>> fedError
       owner <- filterHandleResults self (maybeToList ownerProfile)
-      pure $ listToMaybe owner
+      -- searchVisibilityInbound (visibility = none): block cross-team handle
+      -- resolution.  The handle resolves within the same team, or if the
+      -- owner's team does not block handles (inbound only).  The empty case
+      -- skips the 'getUserTeam' DB lookup when there is nothing to filter.
+      owner' <- case owner of
+        [] -> pure []
+        _ -> do
+          searcherTeam <- lift . liftSem $ UserStore.getUserTeam (tUnqualified self)
+          lift . liftSem $ filterHandleResolvable searcherTeam Public.profileTeam owner
+      pure $ listToMaybe owner'
 
 -- | Checks search permissions and filters accordingly
 filterHandleResults :: (Member UserStore r) => Local UserId -> [Public.UserProfile] -> Handler r [Public.UserProfile]

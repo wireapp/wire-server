@@ -29,18 +29,40 @@ import Imports
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
+import Wire.API.Team.Feature
 import Wire.API.Team.Role
 import Wire.API.User
 import Wire.UserSearch.Types
 
 spec :: Spec
-spec = describe "UserDoc" $ do
-  describe "JSON" $ do
-    prop "roundrip to/fromJSON" $ \(userDoc :: UserDoc) ->
-      fromJSON (toJSON userDoc) === Aeson.Success userDoc
+spec = do
+  describe "searchVisibilityInboundFromFeature"
+    $
+    -- see effectiveInboundVisibility in Wire.API.Team.Feature
+    forM_
+      [ (FeatureStatusDisabled, InboundVisibilityNone, SearchableByOwnTeam),
+        (FeatureStatusDisabled, InboundVisibilityHandleAndName, SearchableByOwnTeam),
+        (FeatureStatusEnabled, InboundVisibilityHandleAndName, SearchableByAllTeams),
+        (FeatureStatusEnabled, InboundVisibilityHandleOnly, SearchableByOwnTeam),
+        (FeatureStatusEnabled, InboundVisibilityNone, SearchableByOwnTeam)
+      ]
+    $ \(status, vis, expected) ->
+      it (show status <> " + " <> show vis) $ do
+        let feat =
+              LockableFeature
+                { status = status,
+                  lockStatus = LockStatusUnlocked,
+                  config = SearchVisibilityInboundConfig vis
+                }
+        searchVisibilityInboundFromFeature feat `shouldBe` expected
 
-    it "should be backwards comptibile" $ do
-      eitherDecode (userDoc1ByteString) `shouldBe` Right userDoc1
+  describe "UserDoc" $ do
+    describe "JSON" $ do
+      prop "roundrip to/fromJSON" $ \(userDoc :: UserDoc) ->
+        fromJSON (toJSON userDoc) === Aeson.Success userDoc
+
+      it "should be backwards comptibile" $ do
+        eitherDecode (userDoc1ByteString) `shouldBe` Right userDoc1
 
 mkTime :: Int -> UTCTime
 mkTime = posixSecondsToUTCTime . secondsToNominalDiffTime . MkFixed . (* 1000000000) . fromIntegral

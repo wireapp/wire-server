@@ -234,6 +234,14 @@ searchVisibilityInboundFromFeatureStatus :: FeatureStatus -> SearchVisibilityInb
 searchVisibilityInboundFromFeatureStatus FeatureStatusDisabled = SearchableByOwnTeam
 searchVisibilityInboundFromFeatureStatus FeatureStatusEnabled = SearchableByAllTeams
 
+-- | Index-side visibility, derived from the effective inbound visibility (not
+-- just the feature status: @enabled@ with @visibility = none@ must not make
+-- the team searchable by name).
+searchVisibilityInboundFromFeature :: LockableFeature SearchVisibilityInboundConfig -> SearchVisibilityInbound
+searchVisibilityInboundFromFeature feat
+  | inboundSearchableByAllTeams feat = SearchableByAllTeams
+  | otherwise = SearchableByOwnTeam
+
 instance ToJSON SearchVisibilityInbound where
   toJSON = String . decodeUtf8 . toStrict . toLazyByteString . builder
 
