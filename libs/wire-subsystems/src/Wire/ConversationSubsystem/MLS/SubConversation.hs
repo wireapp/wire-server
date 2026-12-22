@@ -396,18 +396,18 @@ resetLocalSubConversation ::
 resetLocalSubConversation qusr lcnvId scnvId reset = do
   void $ getConversationAsMember qusr lcnvId
   resetLocalSubConversationOf lcnvId scnvId reset
-  deleteCallGuests (tUnqualified lcnvId) scnvId
 
--- | Reset a subconversation without checking the caller. Call guests are
--- kept: this also happens when the last client leaves, possibly a guest. The
--- new group id is minted like that of a new subconversation (see
--- 'newSubConversationFromParent').
+-- | Reset a subconversation without checking the caller, discarding its call
+-- guests: an invitation covers a single call, and this also happens when the
+-- last client leaves the call. The new group id is minted like that of a new
+-- subconversation (see 'newSubConversationFromParent').
 resetLocalSubConversationOf ::
   ( Member Conversation.ConversationStore r,
     Member (Error ConversationSubsystemError) r,
     Member Resource r,
     Member Conversation.MLSCommitLockStore r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member CallGuestStore r
   ) =>
   Local ConvId ->
   SubConvId ->
@@ -437,3 +437,4 @@ resetLocalSubConversationOf lcnvId scnvId reset = do
 
       -- the following overwrites any prior information about the subconversation
       void $ Conversation.upsertSubConversation cnvId scnvId newGid
+  deleteCallGuests cnvId scnvId

@@ -134,8 +134,8 @@ testCallGuestRemovesSelf = withCallInvitationsBackend 3 $ \dom -> do
 -- | Call guests have fewer powers than members inside the call: they cannot
 -- create it, add or remove other participants' clients, or propose changes of
 -- other clients. They may rotate their keys, commit the backend's removals of
--- members who left, and leave, even as the last participant, which does not
--- revoke their invitation. Members keep all their powers.
+-- members who left, and leave, even as the last participant, which ends the
+-- call and with it every invitation. Members keep all their powers.
 testCallGuestPermissions :: (HasCallStack) => App ()
 testCallGuestPermissions = withCallInvitationsBackend 1 $ \dom -> do
   (alice, _tid, [bob, charlie, dave]) <- createTeam dom 4
@@ -191,7 +191,7 @@ testCallGuestPermissions = withCallInvitationsBackend 1 $ \dom -> do
   void $ createPendingProposalCommit subConvId charlie1 >>= sendAndConsumeCommitBundle
 
   -- once the last member left the call, the guest can leave it too: the
-  -- empty call is reset, but the guest's invitation is kept
+  -- empty call is reset, which ends the guest's invitation
   withWebSocket charlie1 $ \ws -> do
     leaveConv subConvId alice1
     msg <- consumeMessage subConvId def charlie1 Nothing ws
@@ -204,8 +204,7 @@ testCallGuestPermissions = withCallInvitationsBackend 1 $ \dom -> do
     resp.json %. "members" `shouldMatch` ([] :: [Value])
   bindResponse (getCallGuests alice convId "conference") $ \resp -> do
     resp.status `shouldMatchInt` 200
-    guests <- resp.json %. "guests" & asList
-    for guests (%. "qualified_id") `shouldMatch` traverse objQidObject [charlie]
+    resp.json %. "guests" `shouldMatch` ([] :: [Value])
 
 -- | A standalone proposal of the given client to remove the target client.
 createRemoveProposal :: (HasCallStack) => ConvId -> ClientIdentity -> ClientIdentity -> App MessagePackage
