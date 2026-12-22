@@ -86,6 +86,7 @@ interpretClientStoreToPostgres = interpret $ \case
   -- Proteus
   UpdatePrekeys uid cid prekeys -> updatePrekeysImpl uid cid prekeys
   ClaimPrekey uid cid -> claimPrekeyImpl uid cid
+  ClaimPrekeyBulk pairs -> claimPrekeyBulkImpl pairs
   -- MLS
   AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
   LookupMLSPublicKey uid cid scheme ->
@@ -179,6 +180,35 @@ claimPrekeyImpl uid cid = do
     (key, data_) <- mKey'
     prekeyId <- either (const Nothing) Just (postgresUnmarshall key)
     pure $ ClientPrekey cid (UncheckedPrekeyBundle prekeyId data_)
+
+-- | Bulk variant of 'claimPrekeyImpl': claims one prekey per
+-- '(UserId, ClientId)' pair in a single round trip (plus one batched
+-- last-resort fallback round trip for pairs left empty), instead of one
+-- 'claimPrekeyStatement' call per pair.
+claimPrekeyBulkImpl ::
+  (PGConstraints r, Member TinyLog r) =>
+  [(UserId, ClientId)] ->
+  Sem r (Map (UserId, ClientId) ClientPrekey)
+claimPrekeyBulkImpl [] = pure Map.empty
+claimPrekeyBulkImpl pairs = do
+  claimed <- toPrekeyMap <$> runStatement (toPairArrays pairs) claimPrekeyBulkStatement
+  let missing = filter (`Map.notMember` claimed) pairs
+  lastResort <-
+    if null missing
+      then pure Map.empty
+      else toPrekeyMap <$> runStatement (toPairArrays missing) selectLastPrekeyBulkStatement
+  for_ (Map.keys lastResort) $ \(uid, cid) ->
+    Log.debug $
+      field "user" (toByteString uid)
+        . field "client" (toByteString cid)
+        . msg (val "last resort prekey used")
+  pure (Map.union claimed lastResort)
+  where
+    toPairArrays ps = (V.fromList (map (toUUID . fst) ps), V.fromList (map (postgresMarshall . snd) ps))
+    toPrekeyMap =
+      Map.fromList
+        . map (\(uid, cid, pid, data_) -> ((uid, cid), ClientPrekey cid (UncheckedPrekeyBundle pid data_)))
+        . V.toList
 
 --------------------------------------------------------------------------------
 -- MLS
@@ -479,6 +509,60 @@ selectLastPrekeyStatement =
                     FROM prekeys
                     WHERE user_id = ($1 :: uuid) AND client_id = ($2 :: text) AND key = 65535
                    |]
+
+-- | Bulk variant of 'claimPrekeyStatement': claims (deletes and returns) one
+-- regular prekey per requested '(user_id, client_id)' pair in a single round
+-- trip. The @locked@ CTE takes the same row locks as the single-pair
+-- statement (one @FOR UPDATE@ per candidate row, across all pairs at once);
+-- @ranked@ then picks one row per pair with a window function, which cannot
+-- be combined with @FOR UPDATE@ in the same @SELECT@, hence the split into
+-- two CTEs. Pairs with no eligible row are simply absent from the result.
+claimPrekeyBulkStatement :: Hasql.Statement (Vector UUID.UUID, Vector Text) (Vector (UserId, ClientId, PrekeyId, Text))
+claimPrekeyBulkStatement =
+  rmapPG
+    @(Vector (UUID.UUID, Text, Int32, Text))
+    @(Vector (UserId, ClientId, PrekeyId, Text))
+    [vectorStatement|
+      WITH pairs AS (
+        SELECT u AS user_id, c AS client_id
+        FROM unnest(($1 :: uuid[]), ($2 :: text[])) AS t(u, c)
+      ),
+      locked AS (
+        SELECT p.user_id, p.client_id, p.key, p.data
+        FROM prekeys p
+        JOIN pairs ON p.user_id = pairs.user_id AND p.client_id = pairs.client_id
+        WHERE p.key <> 65535
+        FOR UPDATE OF p
+      ),
+      ranked AS (
+        SELECT user_id, client_id, key, data,
+               row_number() OVER (PARTITION BY user_id, client_id ORDER BY random()) AS rn
+        FROM locked
+      ),
+      chosen AS (
+        SELECT user_id, client_id, key, data FROM ranked WHERE rn = 1
+      )
+      DELETE FROM prekeys
+      USING chosen
+      WHERE prekeys.user_id = chosen.user_id
+        AND prekeys.client_id = chosen.client_id
+        AND prekeys.key = chosen.key
+      RETURNING prekeys.user_id :: uuid, prekeys.client_id :: text, chosen.key :: int, chosen.data :: text
+    |]
+
+-- | Bulk variant of 'selectLastPrekeyStatement'.
+selectLastPrekeyBulkStatement :: Hasql.Statement (Vector UUID.UUID, Vector Text) (Vector (UserId, ClientId, PrekeyId, Text))
+selectLastPrekeyBulkStatement =
+  rmapPG
+    @(Vector (UUID.UUID, Text, Int32, Text))
+    @(Vector (UserId, ClientId, PrekeyId, Text))
+    [vectorStatement|
+      SELECT p.user_id :: uuid, p.client_id :: text, p.key :: int, p.data :: text
+      FROM prekeys p
+      JOIN unnest(($1 :: uuid[]), ($2 :: text[])) AS t(u, c)
+        ON p.user_id = t.u AND p.client_id = t.c
+      WHERE p.key = 65535
+    |]
 
 insertMLSPublicKeyStatement ::
   Hasql.Statement (UserId, ClientId, SignatureSchemeTag, ByteString) (Vector Bool)
