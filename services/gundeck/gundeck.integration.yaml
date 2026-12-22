@@ -75,6 +75,7 @@ postgresMigration:
   mlsKeyPackages: postgresql
   federationDomainConfig: postgresql
   userKey: cassandra
+  scimExternalIds: cassandra
 
 settings:
   httpPoolSize: 1024

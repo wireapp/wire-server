@@ -2475,6 +2475,7 @@ galley:
       clients: postgresql
       mlsKeyPackages: postgresql
       userKey: postgresql
+      scimExternalIds: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2514,7 +2515,17 @@ in Cassandra.
 
 `spar` reads the same `galley.config.postgresMigration` block as `brig`,
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
-tokens, external ids) are added to it by their respective migration tasks.
+tokens, external ids) are added to it by their respective migration tasks. For
+installations that use the SCIM external-id store (i.e. any deployment with SCIM
+provisioning), configure it explicitly; `postgresql` additionally requires
+`spar.config.postgresql` (and `spar.config.postgresqlPool`) to be set:
+
+```yaml
+galley:
+  config:
+    postgresMigration:
+      scimExternalIds: postgresql
+```
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
 `spar.config.postgresql` is not set, spar neither connects to PostgreSQL nor
@@ -2701,6 +2712,7 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          userKey: postgresql
+         scimExternalIds: postgresql
    background-worker:
      config:
        migrateConversations: false
