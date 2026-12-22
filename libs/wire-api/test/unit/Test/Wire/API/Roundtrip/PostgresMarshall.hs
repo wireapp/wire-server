@@ -44,6 +44,7 @@ import Data.Misc (PlainTextPassword8, fromPlainTextPassword)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Vector (Vector)
 import Imports
+import SAML2.WebSSO qualified as Saml2
 import Test.Tasty qualified as T
 import Test.Tasty.QuickCheck
 import Type.Reflection (typeRep)
@@ -67,6 +68,7 @@ import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey (PrekeyId)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
+import Wire.API.User.Saml qualified as Saml
 import Wire.API.User.Scim
 import Wire.Arbitrary qualified as Arbitrary ()
 
@@ -106,7 +108,9 @@ tests =
       testRoundTrip @Int32 @ScimUserCreationStatus,
       testRoundTrip @ByteString @ProposalRef,
       testRoundTrip @Int32 @ProposalOrigin,
-      testRoundTrip @ByteString @(RawMLS Proposal)
+      testRoundTrip @ByteString @(RawMLS Proposal),
+      testRoundTrip @Text @Saml2.Issuer,
+      testRoundTrip @Text @Saml.NormalizedUNameID
     ]
 
 testRoundTrip ::

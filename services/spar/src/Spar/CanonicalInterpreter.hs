@@ -46,8 +46,6 @@ import Spar.Sem.AssIDStore (AssIDStore)
 import Spar.Sem.AssIDStore.Cassandra (assIDStoreToCassandra)
 import Spar.Sem.SAML2 (SAML2)
 import Spar.Sem.SAML2.Library (saml2ToSaml2WebSso)
-import Spar.Sem.SAMLUserStore (SAMLUserStore)
-import Spar.Sem.SAMLUserStore.Cassandra (samlUserStoreToCassandra)
 import Spar.Sem.Utils
 import qualified System.Logger as TinyLog
 import Wire.API.Routes.Version (expandVersionExp)
@@ -72,6 +70,9 @@ import Wire.Reporter (Reporter)
 import Wire.Reporter.Wai (reporterToTinyLogWai)
 import Wire.Rpc (Rpc, runRpcWithHttp)
 import Wire.RpcException
+import Wire.SAMLUserStore (SAMLUserStore)
+import Wire.SAMLUserStore.Cassandra (samlUserStoreToCassandra)
+import Wire.SAMLUserStore.Postgres (interpretSAMLUserStoreToPostgres)
 import Wire.SamlProtocolSettings (SamlProtocolSettings)
 import Wire.SamlProtocolSettings.Servant (sparRouteToServant)
 import Wire.ScimExternalIdStore (ScimExternalIdStore)
@@ -136,6 +137,13 @@ type LowerLevelCanonicalEffs =
 
 runSparToIO :: Env -> Sem CanonicalEffs a -> IO (Either SparError a)
 runSparToIO ctx sem = do
+  samlUserStoreInterpreter <-
+    selectStoreInterpreter
+      ctx.sparCtxOpts
+      ctx.sparCtxHasqlPool
+      (samlUsersLocation ctx.sparCtxOpts)
+      samlUserStoreToCassandra
+      interpretSAMLUserStoreToPostgres
   scimExternalIdsStoreInterpreter <-
     selectStoreInterpreter
       ctx.sparCtxOpts
@@ -165,7 +173,7 @@ runSparToIO ctx sem = do
     . idpDbErrorToSparError
     . Polysemy.Error.mapError (httpErrorToSparError . postgresUsageErrorToHttpError)
     . interpretClientToIO (sparCtxCas ctx)
-    . samlUserStoreToCassandra
+    . samlUserStoreInterpreter
     . idpRawMetadataStoreToCassandra
     . idPToCassandra
     . defaultSsoCodeToCassandra
