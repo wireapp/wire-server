@@ -9,6 +9,7 @@
 # Helm repository and wire-builds are all there with the recorded sha256, the
 # deployable ones and those making exactly the lists recorded at preparation. Writes
 # what publication needs to GITHUB_OUTPUT, the channels of a release from develop
+# and of a GA from a release/X.Y branch
 # included.
 set -euo pipefail
 
@@ -117,7 +118,7 @@ release_charts=${release_charts% }
 legacy_channels=false
 s3_repository=""
 wire_builds_branch=""
-if [[ "$source_ref" == develop ]]; then
+if [[ "$source_ref" == develop || ( "$source_ref" == release/* && "$type" == ga ) ]]; then
   legacy_channels=true
   if [[ "$type" == ga ]]; then
     s3_repository=charts
