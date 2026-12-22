@@ -284,6 +284,9 @@ cargohold:
 galley:
   replicaCount: 1
   imagePullPolicy: {{ .Values.imagePullPolicy }}
+  resources:
+    limits:
+      memory: "1Gi"
   config:
     cassandra:
       host: {{ .Values.cassandraHost }}
