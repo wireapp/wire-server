@@ -1,0 +1,4 @@
+The `chatBubbles` team feature is removed from API starting with version `V20`:
+`GET /teams/:tid/features/chatBubbles` returns 404, and the aggregate endpoints
+`GET /feature-configs` and `GET /teams/:tid/features` omit `chatBubbles`. API
+versions up to `V19` stay unchanged.
