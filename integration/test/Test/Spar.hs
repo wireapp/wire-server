@@ -1094,6 +1094,43 @@ testSparScimCreateGetSearchUserGroup = do
     resources <- resp.json %. "Resources" & asList
     length resources `shouldMatchInt` expectedTotalResults
 
+-- | Microsoft Entra looks up groups by exact name with
+-- @excludedAttributes=members&filter=displayName eq "..."@.
+testSparScimGroupFilterDisplayNameEq :: (HasCallStack) => App ()
+testSparScimGroupFilterDisplayNameEq = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Sso-Group"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if `eq` were treated as substring (`co`) search.
+  createScimUserGroup OwnDomain tok (mkScimGroup (name <> "-old") []) >>= assertStatus 201
+
+  let entraQuery n =
+        [ ("excludedAttributes", "members"),
+          ("filter", "displayName eq \"" <> n <> "\"")
+        ]
+      assertSingleHit resp = do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery name) `bindResponse` assertSingleHit
+
+  -- RFC 7643 §8.7.1: Group displayName is caseExact=false.
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO-gROUP") `bindResponse` assertSingleHit
+
+-- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter.
+testSparScimGroupFilterUnsupportedOperator :: (HasCallStack) => App ()
+testSparScimGroupFilterUnsupportedOperator = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+  filterScimUserGroup OwnDomain tok (Just "displayName sw \"sso\"") `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 400
+    resp.json %. "scimType" `shouldMatch` "invalidFilter"
+
 testSparScimUpdateUserGroup :: (HasCallStack) => App ()
 testSparScimUpdateUserGroup = do
   (alice, tid, []) <- createTeam OwnDomain 1
