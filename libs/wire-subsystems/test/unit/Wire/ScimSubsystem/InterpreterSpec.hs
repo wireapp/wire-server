@@ -34,8 +34,10 @@ import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Web.Scim.Class.Group qualified as Group
 import Web.Scim.Class.Group qualified as SCG
+import Web.Scim.Filter qualified as Scim
 import Web.Scim.Schema.Common qualified as Common
 import Web.Scim.Schema.Meta qualified as Common
+import Web.Scim.Schema.Schema qualified as Scim
 import Wire.API.Routes.Internal.Brig (GetBy (..))
 import Wire.API.Team.Member as TM
 import Wire.API.User as User
@@ -168,6 +170,33 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
               else isLeft
       unless (want have) do
         expectationFailure . show $ ((.managedBy) <$> UGS.allUsers team)
+
+  describe "scimFilterToNameContains" $ do
+    let parse = either (error . Text.unpack) Imports.id . Scim.parseFilter [Scim.Group20]
+    it "accepts displayName co" $
+      -- REVIEW: Can't sso be a prop parameter?
+      scimFilterToNameContains (parse "displayName co \"sso\"") `shouldBe` Right "sso"
+    for_
+      -- REVIEW: Can't sso be a prop parameter?
+      [ "displayName eq \"sso\"",
+        "displayName sw \"sso\"",
+        "externalId co \"sso\""
+      ]
+      $ \f ->
+        it ("rejects " <> Text.unpack f) $
+          scimFilterToNameContains (parse f) `shouldSatisfy` isLeft
+
+  describe "scimGetUserGroups" $ do
+    it "rejects unsupported filters with ScimSubsystemInvalidFilter" $ do
+      -- REVIEW: Can't this be a prop parameter
+      team :: UGS.ArbitraryTeam <- generate arbitrary
+      let filter' =
+            either (error . Text.unpack) Imports.id $
+              Scim.parseFilter [Scim.Group20] "displayName sw \"sso\""
+          have =
+            runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $
+              scimGetUserGroups team.tid (Just filter') Nothing Nothing
+      void have `shouldBe` Left (ScimSubsystemInvalidFilter (Scim.renderFilter filter'))
 
   describe "scimDeleteUserGroup" $ do
     prop "deletes a SCIM-managed group" $ \(team :: UGS.ArbitraryTeam) (newScimGroup_ :: Group.Group) ->

@@ -127,6 +127,7 @@ scimGetUserGroupImpl tid gid = do
 scimGetUserGroupsImpl ::
   forall r.
   ( Member (Input ScimSubsystemConfig) r,
+    Member (Error ScimSubsystemError) r,
     Member BrigAPIAccess r
   ) =>
   TeamId ->
@@ -137,7 +138,13 @@ scimGetUserGroupsImpl ::
 scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
   let startIndex = fromIntegral (max 0 $ maybe 0 (\n -> n - 1) mbStartIndex) :: Word
       mbCount' = fromIntegral . (max 0) <$> mbCount
-  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbFilter (Just ManagedByScim) startIndex mbCount'
+  mbNameContains <-
+    traverse
+      ( either (throw . ScimSubsystemInvalidFilter) pure
+          . scimFilterToNameContains
+      )
+      mbFilter
+  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameContains (Just ManagedByScim) startIndex mbCount'
   ScimSubsystemConfig scimBaseUri <- input
   let page' = map (toStoredGroup scimBaseUri) page
   pure $
@@ -148,6 +155,17 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
         startIndex = fromIntegral startIndex + 1,
         resources = page'
       }
+
+-- | Translate a SCIM filter into a brig @nameContains@ search string.
+-- Only @displayName co "..."@ is supported; anything else is rejected
+-- (RFC 7644 §3.4.2.2: 400 invalidFilter).
+scimFilterToNameContains :: Scim.Filter -> Either Text Text
+scimFilterToNameContains = \case
+  Scim.FilterAttrCompare
+    (Scim.AttrPath _schema "displayName" Nothing)
+    Scim.OpCo
+    (Scim.ValString str) -> Right str
+  other -> Left (Scim.renderFilter other)
 
 scimUpdateUserGroupImpl ::
   forall r.

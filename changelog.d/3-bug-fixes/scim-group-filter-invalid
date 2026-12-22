@@ -1,0 +1,2 @@
+SCIM `GET /Groups` with an unsupported filter (e.g. `displayName eq "..."`) now
+returns 400 `invalidFilter` instead of 500, as required by RFC 7644 §3.4.2.2.

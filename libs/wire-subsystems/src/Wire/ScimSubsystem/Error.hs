@@ -33,6 +33,7 @@ data ScimSubsystemError
   | ScimSubsystemInvalidGroupMemberId Text
   | ScimSubsystemGroupMembersNotFound [UserId]
   | ScimSubsystemForbidden UserGroupId
+  | ScimSubsystemInvalidFilter Text
   | ScimSubsystemInternal Wai.Error
   deriving (Show, Eq)
 
@@ -44,4 +45,5 @@ scimSubsystemErrorToScimError = \case
   ScimSubsystemInvalidGroupMemberId bad -> badRequest InvalidValue (Just $ "Invalid group member ID: " <> bad)
   ScimSubsystemGroupMembersNotFound bads -> badRequest InvalidValue (Just $ "These users do not exist, are not in your team, or not \"managed_by\" = \"scim\": " <> T.intercalate ", " (idToText <$> bads))
   ScimSubsystemForbidden bad -> forbidden ("Group is not managed by SCIM: " <> idToText bad)
+  ScimSubsystemInvalidFilter bad -> badRequest InvalidFilter (Just $ "Unsupported filter: " <> bad)
   ScimSubsystemInternal waiErr -> serverError (T.decodeUtf8 $ LBS.toStrict $ encode waiErr)
