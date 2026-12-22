@@ -1,0 +1,1 @@
+Revert the PostgreSQL store for FederationDomainConfig (#5721) and the `-N` RTS option on main executables (#5804), to check whether either causes the brig-integration failures in the PostgreSQL CI job.
