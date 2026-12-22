@@ -78,6 +78,7 @@ type MLSMessagingAPI =
         :> CanThrow 'MLSSelfRemovalNotAllowed
         :> CanThrow 'MLSStaleMessage
         :> CanThrow 'MLSSubConvClientNotInParent
+        :> CanThrow 'CallGuestForbidden
         :> CanThrow 'MLSUnsupportedMessage
         :> CanThrow 'MLSUnsupportedProposal
         :> CanThrow MLSProposalFailure
@@ -171,6 +172,7 @@ type MLSMessagingAPI =
                :> CanThrow MLSSelfRemovalNotAllowed
                :> CanThrow MLSStaleMessage
                :> CanThrow MLSSubConvClientNotInParent
+               :> CanThrow CallGuestForbidden
                :> CanThrow MLSUnsupportedMessage
                :> CanThrow MLSUnsupportedProposal
                :> CanThrow MLSWelcomeMismatch

@@ -38,6 +38,7 @@ import Wire.API.Connection qualified as Connection
 import Wire.API.Conversation qualified as Conversation
 import Wire.API.Conversation.Action qualified as Conversation.Action
 import Wire.API.Conversation.Bot qualified as Conversation.Bot
+import Wire.API.Conversation.CallGuest qualified as Conversation.CallGuest
 import Wire.API.Conversation.Code qualified as Conversation.Code
 import Wire.API.Conversation.Member qualified as Conversation.Member
 import Wire.API.Conversation.Role qualified as Conversation.Role
@@ -425,8 +426,57 @@ tests =
       testRoundTrip @(Team.Feature.LockableFeature Team.Feature.MeetingsPremiumConfig),
       testRoundTrip @(Team.Feature.Feature Team.Feature.MeetingsPremiumConfig),
       testRoundTrip @(Team.Feature.LockableFeaturePatch Team.Feature.MeetingsPremiumConfig),
-      testMeetingsPremiumConfigJson
+      testMeetingsPremiumConfigJson,
+      testRoundTripWithSwagger @Conversation.CallGuest.CallGuestList,
+      testRoundTripWithSwagger @Conversation.CallGuest.AddCallGuestsRequest,
+      testRoundTrip @Conversation.CallGuest.CallGuestAdd,
+      testRoundTrip @Conversation.CallGuest.CallGuestRemove,
+      testRoundTrip @(Team.Feature.LockableFeature Team.Feature.CallInvitationsConfig),
+      testRoundTrip @(Team.Feature.Feature Team.Feature.CallInvitationsConfig),
+      testRoundTrip @(Team.Feature.LockableFeaturePatch Team.Feature.CallInvitationsConfig),
+      testCallInvitationsConfigJson
     ]
+
+testCallInvitationsConfigJson :: T.TestTree
+testCallInvitationsConfigJson =
+  T.testGroup
+    "CallInvitationsConfig JSON"
+    [ testCase "default encodes disabled, locked, and maxGuests 3" $ do
+        let actual = toJSON (def @(Team.Feature.LockableFeature Team.Feature.CallInvitationsConfig))
+            expected =
+              object
+                [ "status" .= ("disabled" :: Text),
+                  "lockStatus" .= ("locked" :: Text),
+                  "ttl" .= ("unlimited" :: Text),
+                  "config" .= object ["maxGuests" .= (3 :: Int)]
+                ]
+        assertEqual "default LockableFeature CallInvitationsConfig JSON" expected actual,
+      testCase "maxGuests within bounds is accepted" $
+        for_ [1, 20 :: Int] $ \n ->
+          assertEqual
+            "decoded feature"
+            (Success (Team.Feature.Feature Team.Feature.FeatureStatusEnabled (Team.Feature.CallInvitationsConfig n)))
+            (callInvitationsPayload n),
+      testCase "maxGuests out of bounds is rejected" $
+        for_ [-1, 0, 21, 1000 :: Int] $ \n ->
+          case callInvitationsPayload n of
+            Success feat -> assertFailure ("out-of-bounds maxGuests accepted: " <> show feat)
+            Error _ -> pure (),
+      testCase "missing config in a PUT payload decodes to the default config" $
+        assertEqual
+          "decoded feature"
+          (Success (Team.Feature.Feature Team.Feature.FeatureStatusEnabled (Team.Feature.CallInvitationsConfig 3)) :: Result (Team.Feature.Feature Team.Feature.CallInvitationsConfig))
+          (fromJSON (object ["status" .= ("enabled" :: Text)]))
+    ]
+  where
+    callInvitationsPayload :: Int -> Result (Team.Feature.Feature Team.Feature.CallInvitationsConfig)
+    callInvitationsPayload n =
+      fromJSON
+        ( object
+            [ "status" .= ("enabled" :: Text),
+              "config" .= object ["maxGuests" .= n]
+            ]
+        )
 
 testFeatureFlagsCanonicalJsonRoundtrip :: T.TestTree
 testFeatureFlagsCanonicalJsonRoundtrip =

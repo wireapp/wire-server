@@ -43,6 +43,7 @@ import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..), cseTo
 import Wire.ConversationSubsystem.MLS.Message
 import Wire.ExternalAccess
 import Wire.FederationAPIAccess (FederationAPIAccess (..))
+import Wire.MockInterpreters.CallGuestStore (runInMemoryCallGuestStore)
 import Wire.MockInterpreters.ConversationStore (inMemoryConversationStoreInterpreterWithMLS)
 import Wire.MockInterpreters.NotificationSubsystem (inMemoryNotificationSubsystemInterpreter)
 import Wire.MockInterpreters.Now (defaultTime, interpretNowConst)
@@ -180,6 +181,7 @@ runRemoteSubmission kind isMember failure =
     . interpret @NotificationSubsystem (\_ -> error "remote submission must not push locally")
     . interpretNowConst defaultTime
     . interpret (\case TinyLog.Log level _ -> modify @[Log.Level] (<> [level]))
+    . runInMemoryCallGuestStore mempty
     $ void case kind of
       TransientBroadcast -> postMLSTransientMessageFromLocalUser sender client broadcast
       Targeted -> postMLSTargetedMessagesFromLocalUser sender client (TargetedMessageBatch [persistent])
@@ -315,6 +317,7 @@ runTargetedWithPushes fx messages =
         . inMemoryNotificationSubsystemInterpreter
         . interpretNowConst defaultTime
         . noopLogger
+        . runInMemoryCallGuestStore mempty
         $ do
           void $
             validateAndPropagateTargetedMessages

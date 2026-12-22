@@ -51,6 +51,7 @@ import Wire.API.MLS.Proposal
 import Wire.API.MLS.Serialisation
 import Wire.API.MLS.SubConversation
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.MLS.Conversation
@@ -72,6 +73,7 @@ createAndSendRemoveProposals ::
     Member BackendNotificationQueueAccess r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member ProposalStore r,
     Member (Input ConversationSubsystemConfig) r,
     Member Random r,
@@ -137,6 +139,7 @@ removeClientsWithClientMapRecursively ::
     Member BackendNotificationQueueAccess r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member ConversationStore r,
     Member ProposalStore r,
     Member (Input ConversationSubsystemConfig) r,
@@ -169,6 +172,7 @@ removeClientsFromSubConvs ::
     Member BackendNotificationQueueAccess r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member ProposalStore r,
     Member (Input ConversationSubsystemConfig) r,
     Member Random r,
@@ -198,7 +202,7 @@ removeClientsFromSubConvs lMlsConv getClients qusr = do
         subConv
         (fmap snd clients)
         qusr
-        cm
+        (cm <> scMembers sub)
 
 -- | Send remove proposals for a single client of a user to the local conversation.
 removeClient ::
@@ -206,6 +210,7 @@ removeClient ::
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member (Input ConversationSubsystemConfig) r,
     Member Now r,
     Member ConversationStore r,
@@ -242,6 +247,7 @@ removeUser ::
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member (Input ConversationSubsystemConfig) r,
     Member Now r,
     Member ConversationStore r,
@@ -289,6 +295,7 @@ removeExtraneousClients ::
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
+    Member CallGuestStore r,
     Member (Input ConversationSubsystemConfig) r,
     Member Now r,
     Member ConversationStore r,

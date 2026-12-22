@@ -193,6 +193,7 @@ library
     Test.Migration.User
     Test.Migration.Util
     Test.MLS
+    Test.MLS.CallGuests
     Test.MLS.Clients
     Test.MLS.History
     Test.MLS.KeyPackage

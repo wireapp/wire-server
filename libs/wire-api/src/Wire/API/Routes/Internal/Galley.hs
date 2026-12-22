@@ -122,6 +122,7 @@ type IFeatureAPI =
     :<|> IFeatureStatusLockStatusPut MeetingsPremiumConfig
     :<|> Until 'V17 ::> IFeatureStatusLockStatusPut BackgroundEffectsConfig
     :<|> IFeatureStatusLockStatusPut TotpConfig
+    :<|> IFeatureStatusLockStatusPut CallInvitationsConfig
     -- all feature configs
     :<|> Named
            "feature-configs-internal"

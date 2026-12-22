@@ -447,6 +447,13 @@ newtype instance FeatureDefaults TotpConfig
   deriving (FromJSON, ToJSON) via Defaults (LockableFeature TotpConfig)
   deriving (ParseFeatureDefaults) via OptionalField TotpConfig
 
+newtype instance FeatureDefaults CallInvitationsConfig
+  = CallInvitationsDefaults (LockableFeature CallInvitationsConfig)
+  deriving stock (Eq, Show)
+  deriving newtype (Default, GetFeatureDefaults)
+  deriving (FromJSON, ToJSON) via Defaults (LockableFeature CallInvitationsConfig)
+  deriving (ParseFeatureDefaults) via OptionalField CallInvitationsConfig
+
 featureKey :: forall cfg. (IsFeatureConfig cfg) => Key.Key
 featureKey = Key.fromText $ featureName @cfg
 

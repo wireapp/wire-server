@@ -20,8 +20,10 @@ module Testlib.RunServices (main, backendA, backendB) where
 import Control.Concurrent
 import Control.Monad.Codensity
 import Control.Monad.IO.Class
+import qualified Data.Aeson.Types as A
 import Options.Applicative
 import System.Directory
+import System.Environment (lookupEnv)
 import System.Exit
 import System.FilePath
 import System.Posix (getWorkingDirectory)
@@ -191,6 +193,10 @@ backendB =
           ]
     }
 
+-- | Settings for manual app usage. When set (and not empty), the environment
+-- variables @WIRE_MANUAL_SFT_URL@ (brig's static SFT URL) and
+-- @WIRE_MANUAL_GALLEY_LICENSE@ (galley's licence payload; also enables
+-- @callInvitations@ and @conferenceCalling@ by default) are applied too.
 manualTestingOverrides :: ServiceOverrides
 manualTestingOverrides =
   let smtpEndpoint = object ["host" .= "localhost", "port" .= (2500 :: Int)]
@@ -215,4 +221,24 @@ manualTestingOverrides =
               >=> setField @_ @Int "optSettings.setTeamInvitationTimeout" 3600
               >=> setField @_ @Int "optSettings.setUserCookieRenewAge" 1209600
               >=> removeField "optSettings.setSuspendInactiveUsers"
+              >=> withEnvVar "WIRE_MANUAL_SFT_URL" (setField "optSettings.setSftStaticUrl")
+              >=> withEnvVar "WIRE_MANUAL_GALLEY_LICENSE" (const enableConferenceCallingForNewUsers),
+          galleyCfg =
+            withEnvVar "WIRE_MANUAL_GALLEY_LICENSE" $ \license ->
+              setField "settings.license" license
+                >=> setField "settings.featureFlags.callInvitations" (enabledUnlocked ["config" .= object ["maxGuests" .= (3 :: Int)]])
+                >=> setField "settings.featureFlags.conferenceCalling" (enabledUnlocked [])
         }
+  where
+    withEnvVar :: String -> (String -> Value -> App Value) -> Value -> App Value
+    withEnvVar name f cfg =
+      liftIO (lookupEnv name) >>= \case
+        Just v | not (null v) -> f v cfg
+        _ -> pure cfg
+    enabledUnlocked :: [A.Pair] -> Value
+    enabledUnlocked extra =
+      object ["defaults" .= object (["status" .= "enabled", "lockStatus" .= "unlocked"] <> extra)]
+    enableConferenceCallingForNewUsers :: Value -> App Value
+    enableConferenceCallingForNewUsers =
+      setField "optSettings.setFeatureFlags.conferenceCalling.defaultForNew.status" "enabled"
+        >=> setField "optSettings.setFeatureFlags.conferenceCalling.defaultForNull.status" "enabled"

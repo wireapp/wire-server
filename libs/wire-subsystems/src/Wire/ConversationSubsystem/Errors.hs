@@ -115,6 +115,10 @@ cseToGalleyError = \case
   ConversationSubsystemErrorActionDeniedModifyAddPermission -> Just (ActionDenied ConvRole.ModifyAddPermission)
   ConversationSubsystemErrorMLSHistoryClientConflict -> Just MLSHistoryClientConflict
   ConversationSubsystemErrorMLSHistoryClientDuplication -> Just MLSHistoryClientDuplication
+  ConversationSubsystemErrorCallInvitationsDisabled -> Just CallInvitationsDisabled
+  ConversationSubsystemErrorTooManyCallGuests -> Just TooManyCallGuests
+  ConversationSubsystemErrorInvalidCallGuestOperation -> Just InvalidCallGuestOperation
+  ConversationSubsystemErrorCallGuestForbidden -> Just CallGuestForbidden
   _ -> Nothing
 
 -- | Inverse of 'cseToGalleyError' for the conversation-action error set:
@@ -180,6 +184,10 @@ galleyErrorToCSE = \case
   ActionDenied ConvRole.ModifyAddPermission -> Just ConversationSubsystemErrorActionDeniedModifyAddPermission
   MLSHistoryClientConflict -> Just ConversationSubsystemErrorMLSHistoryClientConflict
   MLSHistoryClientDuplication -> Just ConversationSubsystemErrorMLSHistoryClientDuplication
+  CallInvitationsDisabled -> Just ConversationSubsystemErrorCallInvitationsDisabled
+  TooManyCallGuests -> Just ConversationSubsystemErrorTooManyCallGuests
+  InvalidCallGuestOperation -> Just ConversationSubsystemErrorInvalidCallGuestOperation
+  CallGuestForbidden -> Just ConversationSubsystemErrorCallGuestForbidden
   _ -> Nothing
 
 data ConversationSubsystemError
@@ -252,6 +260,10 @@ data ConversationSubsystemError
   | ConversationSubsystemErrorUnreachableBackendsLegacy UnreachableBackendsLegacy
   | ConversationSubsystemErrorMLSHistoryClientConflict
   | ConversationSubsystemErrorMLSHistoryClientDuplication
+  | ConversationSubsystemErrorCallInvitationsDisabled
+  | ConversationSubsystemErrorTooManyCallGuests
+  | ConversationSubsystemErrorInvalidCallGuestOperation
+  | ConversationSubsystemErrorCallGuestForbidden
 
 instance APIError ConversationSubsystemError where
   toResponse =
@@ -325,6 +337,10 @@ instance APIError ConversationSubsystemError where
       ConversationSubsystemErrorUnreachableBackendsLegacy x -> toResponse x
       ConversationSubsystemErrorMLSHistoryClientConflict -> toResponse $ Tagged @'MLSHistoryClientConflict ()
       ConversationSubsystemErrorMLSHistoryClientDuplication -> toResponse $ Tagged @'MLSHistoryClientDuplication ()
+      ConversationSubsystemErrorCallInvitationsDisabled -> toResponse $ Tagged @'CallInvitationsDisabled ()
+      ConversationSubsystemErrorTooManyCallGuests -> toResponse $ Tagged @'TooManyCallGuests ()
+      ConversationSubsystemErrorInvalidCallGuestOperation -> toResponse $ Tagged @'InvalidCallGuestOperation ()
+      ConversationSubsystemErrorCallGuestForbidden -> toResponse $ Tagged @'CallGuestForbidden ()
 
 type ConversationSubsystemErrorEffects =
   '[ Error FederationError,

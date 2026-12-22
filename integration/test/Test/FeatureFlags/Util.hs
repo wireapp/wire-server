@@ -289,6 +289,13 @@ allFeatureDefaults =
                   "reminderTimeouts" .= ([2, 4, 6] :: [Int]),
                   "reminderTimeoutDurations" .= ["2d", "4d", "6d"]
                 ]
+          ],
+      "callInvitations"
+        .= object
+          [ "lockStatus" .= "locked",
+            "status" .= "disabled",
+            "ttl" .= "unlimited",
+            "config" .= object ["maxGuests" .= (3 :: Int)]
           ]
     ]
 
@@ -316,6 +323,7 @@ hasExplicitLockStatus "meetings" = True
 hasExplicitLockStatus "meetingsPremium" = True
 hasExplicitLockStatus "backgroundEffects" = True
 hasExplicitLockStatus "mfa-totp" = True
+hasExplicitLockStatus "callInvitations" = True
 hasExplicitLockStatus _ = False
 
 checkFeature :: (HasCallStack, MakesValue user, MakesValue tid) => String -> user -> tid -> Value -> App ()

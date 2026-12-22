@@ -32,6 +32,7 @@ import Wire.API.Conversation.Config (ConversationSubsystemConfig)
 import Wire.API.Event.LeaveReason
 import Wire.API.Federation.Error
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationSubsystem.Action.Leave
 import Wire.ConversationSubsystem.Action.Notify
@@ -50,6 +51,7 @@ import Wire.StoredConversation
 -- else.
 kickMember ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,
@@ -75,6 +77,7 @@ kickMember qusr = kickMemberWith qusr Nothing EdReasonRemoved
 -- 'EdReasonDeleted'.
 kickMemberWith ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member NotificationSubsystem r,

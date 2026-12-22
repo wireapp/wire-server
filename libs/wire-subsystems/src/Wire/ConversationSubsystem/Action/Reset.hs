@@ -42,6 +42,7 @@ import Wire.API.MLS.SubConversation
 import Wire.API.Routes.Public.Galley.MLS
 import Wire.API.VersionInfo
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore
 import Wire.ConversationSubsystem.Action.Kick
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
@@ -57,6 +58,7 @@ import Wire.StoredConversation as Data
 
 resetLocalMLSMainConversation ::
   ( Member Now r,
+    Member CallGuestStore r,
     Member (Error ConversationSubsystemError) r,
     Member BackendNotificationQueueAccess r,
     Member (FederationAPIAccess FederatorClient) r,

@@ -657,6 +657,43 @@ settings:
 
 The lock status for individual teams can be changed via the internal API (`PUT /i/teams/:tid/features/mfa-totp/(un)?locked`).
 
+### Call invitations
+
+The `callInvitations` team feature flag lets members of an MLS 1:1
+conversation invite other users ("call guests") to the conversation's
+`conference` subconversation, i.e. its call. Guests can join the call but do
+not become members of the 1:1 conversation.
+
+```yaml
+settings:
+  featureFlags:
+    callInvitations:
+      defaults:
+        status: disabled
+        lockStatus: locked
+        config:
+          maxGuests: 3
+```
+
+- `maxGuests` (1..20): the maximum number of call guests a single 1:1 call can
+  have at a time.
+
+Enabling the feature requires the `call_invitations` licence entitlement (see
+[License](#license)). Reads (`GET /teams/:tid/features/callInvitations`,
+`GET /feature-configs`, server defaults) report the feature as disabled when
+the entitlement is missing, and clamp `maxGuests` to the licence limit
+`call_invitations_max_guests` when that limit is set. Writes that enable the
+feature on an unlicensed deployment are rejected with `403 id-feature-error`.
+
+Personal (non-team) users observe the server default, clamped by the licence.
+Inviting a guest additionally requires the `conferenceCalling` feature to be
+enabled for the inviter.
+
+Guest invitations expire after 24 hours and are deleted when the call's
+subconversation is reset or deleted (e.g. when the last participant leaves).
+
+The lock status for individual teams can be changed via the internal API (`PUT /i/teams/:tid/features/callInvitations/(un)?locked`).
+
 ### Federation Domain
 
 Regardless of whether a backend wants to enable federation or not, the operator
@@ -990,8 +1027,10 @@ accepted), `tenant_id`/`license_id`, `licensed_domains`,
 feature names (parsed and preserved; no gate reads it yet), `meetings` carries
 the per-feature meeting booleans (`invitation_links`, `emails_sending`,
 `calendars_integration`) that bound the `meetingsPremium` team feature flag
-(rather than gating endpoints directly), and `limits` is accepted and preserved
-but unused.
+(rather than gating endpoints directly), and `limits` is a map of numeric
+limits. The `call_invitations` entitlement gates the `callInvitations` team
+feature flag, and the `call_invitations_max_guests` limit caps its `maxGuests`;
+no other entitlement or limit is read yet.
 
 Two config keys accept the payload:
 

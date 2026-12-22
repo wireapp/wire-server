@@ -113,6 +113,7 @@ import Wire.API.Team.Permission (Perm (AddRemoveConvMember, ModifyConvName))
 import Wire.API.User as User
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess qualified as E
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.CodeStore
 import Wire.CodeStore qualified as E
 import Wire.ConversationStore (ConversationStore)
@@ -187,7 +188,8 @@ class IsConversationAction (tag :: ConversationActionTag) where
 instance IsConversationAction 'ConversationJoinTag where
   type
     HasConversationActionEffects 'ConversationJoinTag r =
-      ( -- TODO: Replace with subsystems
+      ( Member CallGuestStore r,
+        -- TODO: Replace with subsystems
         Member BackendNotificationQueueAccess r,
         Member TeamCollaboratorsSubsystem r,
         Member FederationSubsystem r,
@@ -238,7 +240,8 @@ instance IsConversationAction 'ConversationJoinTag where
 instance IsConversationAction 'ConversationLeaveTag where
   type
     HasConversationActionEffects 'ConversationLeaveTag r =
-      ( Member (Input ConversationSubsystemConfig) r,
+      ( Member CallGuestStore r,
+        Member (Input ConversationSubsystemConfig) r,
         Member BackendNotificationQueueAccess r,
         Member ExternalAccess r,
         Member E.ConversationStore r,
@@ -263,7 +266,8 @@ instance IsConversationAction 'ConversationLeaveTag where
 instance IsConversationAction 'ConversationRemoveMembersTag where
   type
     HasConversationActionEffects 'ConversationRemoveMembersTag r =
-      ( Member (Error NoChanges) r,
+      ( Member CallGuestStore r,
+        Member (Error NoChanges) r,
         Member E.ConversationStore r,
         Member (Input ConversationSubsystemConfig) r,
         Member (Error FederationError) r,
@@ -395,7 +399,8 @@ instance IsConversationAction 'ConversationRenameTag where
 instance IsConversationAction 'ConversationAccessDataTag where
   type
     HasConversationActionEffects 'ConversationAccessDataTag r =
-      ( Member E.BrigAPIAccess r,
+      ( Member CallGuestStore r,
+        Member E.BrigAPIAccess r,
         Member CodeStore r,
         Member (Error NoChanges) r,
         Member ExternalAccess r,
@@ -515,7 +520,8 @@ instance IsConversationAction 'ConversationReceiptModeUpdateTag where
 instance IsConversationAction 'ConversationUpdateProtocolTag where
   type
     HasConversationActionEffects 'ConversationUpdateProtocolTag r =
-      ( Member FeaturesConfigSubsystem r,
+      ( Member CallGuestStore r,
+        Member FeaturesConfigSubsystem r,
         Member BackendNotificationQueueAccess r,
         Member NotificationSubsystem r,
         Member E.BrigAPIAccess r,
@@ -605,7 +611,8 @@ instance IsConversationAction 'ConversationUpdateAddPermissionTag where
 instance IsConversationAction 'ConversationResetTag where
   type
     HasConversationActionEffects 'ConversationResetTag r =
-      ( Member BackendNotificationQueueAccess r,
+      ( Member CallGuestStore r,
+        Member BackendNotificationQueueAccess r,
         Member (E.FederationAPIAccess FederatorClient) r,
         Member ExternalAccess r,
         Member E.ConversationStore r,
@@ -893,6 +900,7 @@ performConversationAccessData qusr lconv action = do
 
 updateLocalConversationJoin ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member FederationSubsystem r,
@@ -923,6 +931,7 @@ updateLocalConversationJoin =
 
 updateLocalConversationLeave ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member TeamSubsystem r,
@@ -1056,6 +1065,7 @@ updateLocalConversationReceiptModeUpdate =
 
 updateLocalConversationAccessData ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member (Error NoChanges) r,
@@ -1082,6 +1092,7 @@ updateLocalConversationAccessData =
 
 updateLocalConversationRemoveMembers ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member (Error NoChanges) r,
@@ -1105,6 +1116,7 @@ updateLocalConversationRemoveMembers =
 
 updateLocalConversationUpdateProtocol ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member (Error NoChanges) r,
@@ -1150,6 +1162,7 @@ updateLocalConversationUpdateAddPermission =
 
 updateLocalConversationReset ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member (E.FederationAPIAccess FederatorClient) r,
@@ -1193,6 +1206,7 @@ updateLocalConversationHistoryUpdate =
 
 updateLocalConversationUncheckedJoin ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member FederationSubsystem r,
@@ -1223,6 +1237,7 @@ updateLocalConversationUncheckedJoin =
 
 updateLocalConversationUncheckedRemoveMembers ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error ConversationSubsystemError) r,
     Member TeamSubsystem r,

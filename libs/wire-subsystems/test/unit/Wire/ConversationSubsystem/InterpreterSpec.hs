@@ -54,6 +54,7 @@ import Wire.ExternalAccess (ExternalAccess (..))
 import Wire.FeaturesConfigSubsystem (FeaturesConfigSubsystem (..))
 import Wire.FederationAPIAccess (FederationAPIAccess (..))
 import Wire.JobSubsystem (JobSubsystem (..))
+import Wire.MockInterpreters.CallGuestStore (runInMemoryCallGuestStore)
 import Wire.MockInterpreters.ConversationStore (inMemoryConversationStoreInterpreter)
 import Wire.MockInterpreters.NotificationSubsystem (inMemoryNotificationSubsystemInterpreter)
 import Wire.MockInterpreters.Now (defaultTime, interpretNowConst)
@@ -426,6 +427,7 @@ spec = describe "ConversationSubsystem.Interpreter" do
                   . interpretNowConst defaultTime
                   . interpretRandom
                   . noopLogger
+                  . runInMemoryCallGuestStore mempty
                   $ removeMemberQualified RemoveMemberEligibleMembersResponse lusr connId qcnv qvictim
           pure $
             case snd result of

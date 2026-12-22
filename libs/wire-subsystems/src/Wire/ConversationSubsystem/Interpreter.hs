@@ -44,12 +44,14 @@ import Wire.API.MLS.Keys (MLSKeysByPurpose, MLSPrivateKeys)
 import Wire.API.Team.FeatureFlags (FanoutLimit, FeatureFlags)
 import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
 import Wire.BrigAPIAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.CodeStore (CodeStore)
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationStore qualified as ConvStore
 import Wire.ConversationSubsystem (ConversationSubsystem (..))
 import Wire.ConversationSubsystem.Action qualified as Action
 import Wire.ConversationSubsystem.Action.Notify qualified as ActionNotify
+import Wire.ConversationSubsystem.CallGuests qualified as CallGuests
 import Wire.ConversationSubsystem.Clients as Clients
 import Wire.ConversationSubsystem.Create qualified as Create
 import Wire.ConversationSubsystem.CreateInternal qualified as CreateInternal
@@ -136,7 +138,8 @@ interpretConversationSubsystem ::
     Member UserClientIndexStore r,
     Member (Input FanoutLimit) r,
     Member TinyLog r,
-    Member Async r
+    Member Async r,
+    Member CallGuestStore r
   ) =>
   InterpreterFor ConversationSubsystem r
 interpretConversationSubsystem = interpret $ \case
@@ -360,6 +363,12 @@ interpretConversationSubsystem = interpret $ \case
     mapErrors $ MLSSubConversation.getSubConversationGroupInfo lusr qcnv sub
   LeaveSubConversation lusr cli qcnv sub ->
     mapErrors $ MLSSubConversation.leaveSubConversation lusr cli qcnv sub
+  AddCallGuests lusr qcnv sub req ->
+    mapErrors $ CallGuests.addCallGuests lusr qcnv sub req
+  ListCallGuests lusr qcnv sub ->
+    mapErrors $ CallGuests.getCallGuestList lusr qcnv sub
+  RemoveCallGuest lusr qcnv sub target ->
+    mapErrors $ CallGuests.removeCallGuest lusr qcnv sub target
   SendConversationActionNotifications tag quid notifyOrigDomain con lconv targets action extraData ->
     mapErrors $ ActionNotify.sendConversationActionNotifications tag quid notifyOrigDomain con lconv targets action extraData
   GetPaginatedConversations lusr mids mstart msize ->

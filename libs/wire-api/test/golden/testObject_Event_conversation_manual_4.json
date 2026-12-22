@@ -1,0 +1,33 @@
+{
+    "conversation": "2126ea99-ca79-43ea-ad99-a59616468e8e",
+    "data": {
+        "guests": [
+            {
+                "created_at": "2018-01-01T00:00:00.000Z",
+                "expires_at": "2018-01-02T00:00:00.000Z",
+                "inviter": {
+                    "domain": "example.com",
+                    "id": "a471447c-aa30-4592-81b0-dec6c1c02bca"
+                },
+                "qualified_id": {
+                    "domain": "example.com",
+                    "id": "6e5a5b8e-3b8f-4b2a-9f1c-0d1e2f3a4b5c"
+                }
+            }
+        ],
+        "subconv": "conference"
+    },
+    "from": "a471447c-aa30-4592-81b0-dec6c1c02bca",
+    "qualified_conversation": {
+        "domain": "example.com",
+        "id": "2126ea99-ca79-43ea-ad99-a59616468e8e"
+    },
+    "qualified_from": {
+        "domain": "example.com",
+        "id": "a471447c-aa30-4592-81b0-dec6c1c02bca"
+    },
+    "subconv": "conference",
+    "time": "2018-01-01T00:00:00.000Z",
+    "type": "conversation.call-guest-add",
+    "via": "user"
+}

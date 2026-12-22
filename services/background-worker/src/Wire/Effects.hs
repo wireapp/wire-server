@@ -66,6 +66,8 @@ import Wire.BackendNotificationQueueAccess.RabbitMq qualified as BackendNotifica
 import Wire.BackgroundWorker.Env (Env (..))
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.BrigAPIAccess.Rpc
+import Wire.CallGuestStore (CallGuestStore)
+import Wire.CallGuestStore.Postgres (interpretCallGuestStoreToPostgres)
 import Wire.ClientSubsystem.Error (ClientError)
 import Wire.CodeStore (CodeStore)
 import Wire.CodeStore.Cassandra (interpretCodeStoreToCassandra)
@@ -227,6 +229,7 @@ type BackgroundWorkerEffects =
      LegalHoldStore,
      JobSubsystem,
      Input RequestId,
+     CallGuestStore,
      TeamCollaboratorsStore,
      TeamStore,
      ConversationStore,
@@ -341,6 +344,7 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
     . interpretConversationStoreByMigration env.postgresMigration.conversation env.cassandraGalley
     . interpretTeamStore
     . interpretTeamCollaboratorsStoreToPostgres
+    . interpretCallGuestStoreToPostgres
     . runInputConst @RequestId requestId
     . interpretJobSubsystem jobSubsystemConfig
     . interpretLegalHoldStore

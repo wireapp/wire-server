@@ -262,6 +262,10 @@ data:
         meetingsPremium:
           {{- toYaml .settings.featureFlags.meetingsPremium | nindent 10 }}
         {{- end }}
+        {{- if .settings.featureFlags.callInvitations }}
+        callInvitations:
+          {{- toYaml .settings.featureFlags.callInvitations | nindent 10 }}
+        {{- end }}
         {{- if index .settings.featureFlags "mfa-totp" }}
         mfa-totp:
           {{- toYaml (index .settings.featureFlags "mfa-totp") | nindent 10 }}

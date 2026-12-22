@@ -61,6 +61,7 @@ import Wire.API.MLS.Validation.Error (toText)
 import Wire.API.User.Client
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
@@ -99,7 +100,8 @@ type HasProposalActionEffects r =
     Member TinyLog r,
     Member NotificationSubsystem r,
     Member Random r,
-    Member TeamCollaboratorsSubsystem r
+    Member TeamCollaboratorsSubsystem r,
+    Member CallGuestStore r
   )
 
 getCommitData ::

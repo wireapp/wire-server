@@ -278,6 +278,50 @@ leaveSubConversation user convId = do
       $ joinHttpPath ["conversations", convId.domain, convId.id_, "subconversations", subId, "self"]
   submit "DELETE" req
 
+-- | @POST /conversations/:domain/:cnv/subconversations/:subconv/guests@
+addCallGuests ::
+  (HasCallStack, MakesValue user, MakesValue guest) =>
+  user ->
+  ConvId ->
+  String ->
+  [guest] ->
+  App Response
+addCallGuests user conv sub guests = do
+  qguests <- traverse objQidObject guests
+  req <-
+    baseRequest user Galley Versioned
+      $ joinHttpPath ["conversations", conv.domain, conv.id_, "subconversations", sub, "guests"]
+  submit "POST" $ req & addJSONObject ["qualified_users" .= qguests]
+
+-- | @GET /conversations/:domain/:cnv/subconversations/:subconv/guests@
+getCallGuests ::
+  (HasCallStack, MakesValue user) =>
+  user ->
+  ConvId ->
+  String ->
+  App Response
+getCallGuests user conv sub = do
+  req <-
+    baseRequest user Galley Versioned
+      $ joinHttpPath ["conversations", conv.domain, conv.id_, "subconversations", sub, "guests"]
+  submit "GET" req
+
+-- | @DELETE /conversations/:domain/:cnv/subconversations/:subconv/guests/:usr_domain/:usr@
+removeCallGuest ::
+  (HasCallStack, MakesValue user, MakesValue guest) =>
+  user ->
+  ConvId ->
+  String ->
+  guest ->
+  App Response
+removeCallGuest user conv sub guest = do
+  (guestDomain, guestId) <- objQid guest
+  req <-
+    baseRequest user Galley Versioned
+      $ joinHttpPath
+        ["conversations", conv.domain, conv.id_, "subconversations", sub, "guests", guestDomain, guestId]
+  submit "DELETE" req
+
 getSelfConversation :: (HasCallStack, MakesValue user) => user -> App Response
 getSelfConversation = getSelfConversationVersioned Versioned
 

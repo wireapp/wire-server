@@ -133,6 +133,7 @@ import Wire.API.UserGroup
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.BrigAPIAccess qualified as Brig
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.CodeStore (CodeStore)
 import Wire.CodeStore qualified as E
 import Wire.CodeStore.Code
@@ -302,6 +303,7 @@ type UpdateConversationAccessEffects =
 
 updateConversationAccess ::
   ( Members UpdateConversationAccessEffects r,
+    Member CallGuestStore r,
     Member Now r,
     Member TeamSubsystem r
   ) =>
@@ -639,6 +641,7 @@ checkReusableCode origIp convCode = do
 updateConversationProtocolWithLocalUser ::
   forall r.
   ( Member (Error ConversationSubsystemError) r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member (Error InternalError) r,
     Member Now r,
@@ -842,6 +845,7 @@ mkJoinType conv =
 addMembers ::
   forall r.
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member ConversationStore r,
     Member (Error ConversationSubsystemError) r,
@@ -891,6 +895,7 @@ addMembers lusr zcon qcnv (InviteQualified users role) = do
 
 addQualifiedMembersUnqualified ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member ConversationStore r,
     Member (Error FederationError) r,
@@ -927,6 +932,7 @@ addQualifiedMembersUnqualified lusr zcon cnv (InviteQualified users role) = do
 replaceMembers ::
   forall r.
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member ConversationStore r,
     Member (Error ConversationSubsystemError) r,
@@ -1118,6 +1124,7 @@ updateOtherMemberRemoteConv _ _ _ _ _ = throw FederationNotImplemented
 
 removeMemberQualified ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member ConversationStore r,
     Member BrigAPIAccess r,
     Member (Error ConversationSubsystemError) r,
@@ -1606,6 +1613,7 @@ eligibleAdminFallbackMembersFor lcnv leavingUsers addedUsers conv = do
 
 deleteUserFromTeamConversationsImpl ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member (Error ConversationSubsystemError) r,
     Member (Error FederationError) r,
@@ -1678,6 +1686,7 @@ deleteUserFromTeamConversationsImpl lusr conn one2ones tid remove = do
 -- the others.
 kickLoggingFederationErrors ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member E.ConversationStore r,
     Member E.ExternalAccess r,
@@ -1745,6 +1754,7 @@ kickLoggingFederationErrors lusr conn failureMsg dc remove =
 deleteUserFromTeamOne2OneConversations ::
   forall r.
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member (Error FederationError) r,
     Member E.ConversationStore r,
@@ -1857,6 +1867,7 @@ removeMemberFromRemoteConv cnv lusr victim
 -- | Remove a member from a local conversation.
 removeMemberFromLocalConv ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member ConversationStore r,
     Member (Error FederationError) r,
     Member E.ExternalAccess r,
@@ -1905,6 +1916,7 @@ removeMemberFromLocalConv responseMode lcnv lusr con victim
 removeMemberFromChannel ::
   forall r.
   ( Member (Error ConversationSubsystemError) r,
+    Member CallGuestStore r,
     Member ProposalStore r,
     Member Now r,
     Member E.ExternalAccess r,

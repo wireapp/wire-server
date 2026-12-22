@@ -19,10 +19,12 @@ module Test.Wire.API.Golden.Manual.ConversationEvent where
 
 import Data.Domain (Domain (..))
 import Data.Id
+import Data.Json.Util (toUTCTimeMillis)
 import Data.Qualified (Qualified (..))
 import Data.Time
 import Data.UUID qualified as UUID
 import Imports
+import Wire.API.Conversation.CallGuest
 import Wire.API.Conversation.Protocol qualified as P
 import Wire.API.Event.Conversation
 import Wire.API.MLS.SubConversation
@@ -57,5 +59,44 @@ testObject_Event_conversation_manual_3 =
       evtFrom = EventFromSCIM $ Qualified {qUnqualified = Id (fromJust (UUID.fromString "a471447c-aa30-4592-81b0-dec6c1c02bca")), qDomain = Domain {_domainText = "example.com"}},
       evtTime = UTCTime {utctDay = ModifiedJulianDay 58119, utctDayTime = 0},
       evtData = EdProtocolUpdate P.ProtocolMixedTag,
+      evtTeam = Nothing
+    }
+
+testObject_Event_conversation_manual_4 :: Event
+testObject_Event_conversation_manual_4 =
+  Event
+    { evtConv = Qualified {qUnqualified = Id (fromJust (UUID.fromString "2126ea99-ca79-43ea-ad99-a59616468e8e")), qDomain = Domain {_domainText = "example.com"}},
+      evtSubConv = Just (SubConvId "conference"),
+      evtFrom = EventFromUser $ Qualified {qUnqualified = Id (fromJust (UUID.fromString "a471447c-aa30-4592-81b0-dec6c1c02bca")), qDomain = Domain {_domainText = "example.com"}},
+      evtTime = UTCTime {utctDay = ModifiedJulianDay 58119, utctDayTime = 0},
+      evtData =
+        EdCallGuestAdd
+          CallGuestAdd
+            { subconv = SubConvId "conference",
+              guests =
+                [ CallGuest
+                    { qualifiedId = Qualified {qUnqualified = Id (fromJust (UUID.fromString "6e5a5b8e-3b8f-4b2a-9f1c-0d1e2f3a4b5c")), qDomain = Domain {_domainText = "example.com"}},
+                      inviter = Qualified {qUnqualified = Id (fromJust (UUID.fromString "a471447c-aa30-4592-81b0-dec6c1c02bca")), qDomain = Domain {_domainText = "example.com"}},
+                      createdAt = toUTCTimeMillis (UTCTime {utctDay = ModifiedJulianDay 58119, utctDayTime = 0}),
+                      expiresAt = toUTCTimeMillis (UTCTime {utctDay = ModifiedJulianDay 58120, utctDayTime = 0})
+                    }
+                ]
+            },
+      evtTeam = Nothing
+    }
+
+testObject_Event_conversation_manual_5 :: Event
+testObject_Event_conversation_manual_5 =
+  Event
+    { evtConv = Qualified {qUnqualified = Id (fromJust (UUID.fromString "2126ea99-ca79-43ea-ad99-a59616468e8e")), qDomain = Domain {_domainText = "example.com"}},
+      evtSubConv = Just (SubConvId "conference"),
+      evtFrom = EventFromUser $ Qualified {qUnqualified = Id (fromJust (UUID.fromString "a471447c-aa30-4592-81b0-dec6c1c02bca")), qDomain = Domain {_domainText = "example.com"}},
+      evtTime = UTCTime {utctDay = ModifiedJulianDay 58119, utctDayTime = 0},
+      evtData =
+        EdCallGuestRemove
+          CallGuestRemove
+            { subconv = SubConvId "conference",
+              qualifiedUsers = [Qualified {qUnqualified = Id (fromJust (UUID.fromString "6e5a5b8e-3b8f-4b2a-9f1c-0d1e2f3a4b5c")), qDomain = Domain {_domainText = "example.com"}}]
+            },
       evtTeam = Nothing
     }

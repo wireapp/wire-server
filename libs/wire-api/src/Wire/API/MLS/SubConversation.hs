@@ -73,6 +73,11 @@ instance Arbitrary SubConvId where
 isValidSubConvChar :: Char -> Bool
 isValidSubConvChar c = isPrint c && isAscii c && not (isSpace c)
 
+-- | The subconversation in which clients run the conference call of a
+-- conversation.
+conferenceSubConvId :: SubConvId
+conferenceSubConvId = SubConvId "conference"
+
 data PublicSubConversation = PublicSubConversation
   { pscParentConvId :: Qualified ConvId,
     pscSubConvId :: SubConvId,

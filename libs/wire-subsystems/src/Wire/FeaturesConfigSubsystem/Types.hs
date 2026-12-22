@@ -22,9 +22,11 @@
 
 module Wire.FeaturesConfigSubsystem.Types where
 
+import Data.Aeson qualified as A
 import Data.ByteString.Conversion (toByteString')
 import Data.Default
 import Data.Id (TeamId, UserId)
+import Data.Map qualified as Map
 import Data.SOP.Sing (SListI)
 import Imports
 import Polysemy
@@ -99,6 +101,52 @@ applyMeetingsPremiumPatchForValidation lic baseFeature patch =
           lockStatus = fromMaybe clampedBase.lockStatus patch.lockStatus,
           config = fromMaybe clampedBase.config patch.config
         }
+
+-- | Name of the license entitlement gating the @callInvitations@ feature.
+callInvitationsEntitlement :: Licensing.Entitlement
+callInvitationsEntitlement = Licensing.Entitlement "call_invitations"
+
+-- | Key in the license @limits@ bounding the @maxGuests@ of @callInvitations@.
+callInvitationsMaxGuestsLimitKey :: Text
+callInvitationsMaxGuestsLimitKey = "call_invitations_max_guests"
+
+-- | The license bound on @maxGuests@, if any. A non-integral or non-numeric
+-- value is ignored.
+callInvitationsMaxGuestsLimit :: Licensing.License -> Maybe Int
+callInvitationsMaxGuestsLimit lic =
+  Map.lookup callInvitationsMaxGuestsLimitKey lic.limits >>= \v ->
+    case A.fromJSON v of
+      A.Success n -> Just n
+      A.Error _ -> Nothing
+
+-- | Whether the license covers call invitations: it carries the entitlement,
+-- and its guest limit (if any) allows at least one guest.
+callInvitationsLicensed :: Licensing.License -> Bool
+callInvitationsLicensed lic =
+  callInvitationsEntitlement `elem` lic.entitlements
+    && maybe True (>= 1) (callInvitationsMaxGuestsLimit lic)
+
+clampCallInvitationsToLicense ::
+  Licensing.License ->
+  LockableFeature CallInvitationsConfig ->
+  LockableFeature CallInvitationsConfig
+clampCallInvitationsToLicense lic feat =
+  LockableFeature
+    { status = if callInvitationsLicensed lic then feat.status else FeatureStatusDisabled,
+      lockStatus = feat.lockStatus,
+      config =
+        CallInvitationsConfig
+          { maxGuests = maybe id (min . max 1) (callInvitationsMaxGuestsLimit lic) feat.config.maxGuests
+          }
+    }
+
+-- | Whether a feature exceeds the license, i.e. differs from its clamped form.
+callInvitationsExceedsLicense ::
+  Licensing.License ->
+  LockableFeature CallInvitationsConfig ->
+  Bool
+callInvitationsExceedsLicense lic feat =
+  clampCallInvitationsToLicense lic feat /= feat
 
 newtype ExposeInvitationURLsAllowlist
   = ExposeInvitationURLsAllowlist [TeamId]
@@ -248,5 +296,15 @@ instance GetFeatureConfig MeetingsPremiumConfig where
 instance GetFeatureConfig BackgroundEffectsConfig
 
 instance GetFeatureConfig TotpConfig
+
+instance GetFeatureConfig CallInvitationsConfig where
+  getFeatureForUser _uid = getFeatureForServer
+  getFeatureForServer = do
+    defFeature <- resolveServerFeature @CallInvitationsConfig
+    lic <- getLicense
+    pure $ clampCallInvitationsToLicense lic defFeature
+  computeFeature _tid defFeature dbFeature = do
+    lic <- getLicense
+    pure $ clampCallInvitationsToLicense lic (resolveDbFeature defFeature dbFeature)
 
 instance GetFeatureConfig PreventAdminlessGroupsConfig

@@ -266,6 +266,12 @@ settings:
           invitation_links: false
           emails_sending: false
           calendars_integration: false
+    callInvitations:
+      defaults:
+        status: disabled
+        lockStatus: locked
+        config:
+          maxGuests: 3
 
 logLevel: Warn
 logNetStrings: false
