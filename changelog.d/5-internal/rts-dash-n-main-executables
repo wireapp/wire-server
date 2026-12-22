@@ -1,1 +1,0 @@
-The main services and tools now default to using all available CPU cores instead of a single one, unless overridden at deploy time.

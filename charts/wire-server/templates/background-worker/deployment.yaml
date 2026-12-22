@@ -76,8 +76,6 @@ spec:
         - name: background-worker
           image: "{{ $backgroundWorker.image.repository }}:{{ $backgroundWorker.image.tag }}"
           imagePullPolicy: {{ default "" $backgroundWorker.imagePullPolicy | quote }}
-          args:
-            {{- toYaml $backgroundWorker.backgroundWorkerArgs | nindent 12 }}
         {{- if eq (include "includeSecurityContext" .) "true" }}
           securityContext:
             {{- toYaml $backgroundWorker.podSecurityContext | nindent 12 }}

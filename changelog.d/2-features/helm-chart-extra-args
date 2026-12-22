@@ -1,1 +1,0 @@
-Helm charts for wire-server's services now accept extra container arguments (`<service>Args`/`extraArgs`), matching cannon's existing `cannonArgs`. This lets operators pass extra flags into the running container without rebuilding the image.

@@ -192,7 +192,7 @@ executable cargohold
   ghc-options:
     -O2 -Wall -Wincomplete-uni-patterns -Wincomplete-record-updates
     -Wpartial-fields -fwarn-tabs -optP-Wno-nonportable-include-path
-    -threaded -rtsopts "-with-rtsopts=-N -T" -Wredundant-constraints
+    -threaded -rtsopts -with-rtsopts=-T -Wredundant-constraints
     -Wunused-packages
 
   build-depends:

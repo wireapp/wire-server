@@ -171,44 +171,6 @@ cannon:
     minBatchSize: 20
 ```
 
-## Tuning the number of CPU cores used by a service
-
-wire-server's services and tools are compiled with GHC's `-rtsopts` and
-`-with-rtsopts=-N`, so by default each one claims one RTS capability per CPU
-core visible to its container at startup. You’re not expected to need to
-change this in the common case.
-
-You may want to pin a specific core count instead — e.g. to match a
-Kubernetes `resources.limits.cpu` value, or to reduce core count and avoid
-scheduler contention when many pods are packed onto the same node. Do this by
-appending `+RTS -NX -RTS` (replace `X` with the desired number of cores) to
-the service's extra-args override:
-
-```yaml
-# overrides for wire-server/values.yaml
-cannon:
-  cannonArgs: ["+RTS", "-N4", "-RTS"]
-```
-
-The equivalent key for every other service:
-
-| Service                | Chart                    | Key                                      |
-|------------------------|--------------------------|------------------------------------------|
-| brig                   | `wire-server`            | `brig.brigArgs`                          |
-| galley                 | `wire-server`            | `galley.galleyArgs`                      |
-| gundeck                | `wire-server`            | `gundeck.gundeckArgs`                    |
-| cargohold              | `wire-server`            | `cargohold.cargoholdArgs`                |
-| spar                   | `wire-server`            | `spar.sparArgs`                          |
-| background-worker      | `wire-server`            | `background-worker.backgroundWorkerArgs` |
-| cannon                 | `wire-server`            | `cannon.cannonArgs`                      |
-| federator              | `federator`              | `extraArgs`                              |
-| proxy                  | `proxy`                  | `extraArgs`                              |
-| wire-server-enterprise | `wire-server-enterprise` | `extraArgs`                              |
-| stern                  | `backoffice`             | `extraArgs`                              |
-
-These are general RTS-options passthroughs, so the same keys also accept
-other GHC runtime flags, e.g. `-M2g` to cap maximum heap size.
-
 ## Control nginz upstreams (routes) into the Kubernetes cluster
 
 Open unterminated upstreams (routes) into the Kubernetes cluster are a potential
