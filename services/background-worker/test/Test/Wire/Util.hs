@@ -65,6 +65,7 @@ testEnv = do
             notifications = CassandraStorage,
             clients = CassandraStorage,
             mlsKeyPackages = CassandraStorage,
+            federationDomainConfig = CassandraStorage,
             userKey = CassandraStorage
           }
   statuses <- newIORef mempty

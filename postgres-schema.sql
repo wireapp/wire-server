@@ -2152,6 +2152,31 @@ CREATE TABLE public.email_blocklist (
 ALTER TABLE public.email_blocklist OWNER TO "wire-server";
 
 --
+-- Name: federation_remote_teams; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.federation_remote_teams (
+    domain text NOT NULL,
+    team uuid NOT NULL
+);
+
+
+ALTER TABLE public.federation_remote_teams OWNER TO "wire-server";
+
+--
+-- Name: federation_remotes; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.federation_remotes (
+    domain text NOT NULL,
+    search_policy integer NOT NULL,
+    restriction integer
+);
+
+
+ALTER TABLE public.federation_remotes OWNER TO "wire-server";
+
+--
 -- Name: local_conversation_remote_member; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -2965,6 +2990,22 @@ ALTER TABLE ONLY public.domain_registration
 
 ALTER TABLE ONLY public.email_blocklist
     ADD CONSTRAINT email_blocklist_pkey PRIMARY KEY (email);
+
+
+--
+-- Name: federation_remote_teams federation_remote_teams_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.federation_remote_teams
+    ADD CONSTRAINT federation_remote_teams_pkey PRIMARY KEY (domain, team);
+
+
+--
+-- Name: federation_remotes federation_remotes_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.federation_remotes
+    ADD CONSTRAINT federation_remotes_pkey PRIMARY KEY (domain);
 
 
 --
