@@ -19,6 +19,9 @@ galley:
     repository: quay.io/wire/galley
     tag: do-not-use
     schemaRepository: quay.io/wire/galley-schema
+  # Optional extra arguments passed to galley (e.g. ["+RTS", "-N2", "-RTS"])
+  # Galley is built with -rtsopts, so RTS options may be given here.
+  galleyArgs: ["+RTS", "-N", "-RTS"]
   service:
     externalPort: 8080
     internalPort: 8080
