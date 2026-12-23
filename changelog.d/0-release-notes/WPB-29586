@@ -1,0 +1,1 @@
+Spar's SCIM user meta store can now be backed by PostgreSQL, but there is no migration path from Cassandra: no data migration exists, so spar refuses to start with `migration-to-postgresql`. Switching an existing deployment from `cassandra` to `postgresql` loses this metadata for existing users, and switching back loses what was written while on PostgreSQL.

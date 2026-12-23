@@ -76,6 +76,7 @@ postgresMigration:
   federationDomainConfig: postgresql
   userKey: cassandra
   scimExternalIds: cassandra
+  scimUserMeta: cassandra
 
 settings:
   httpPoolSize: 1024

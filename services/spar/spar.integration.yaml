@@ -65,6 +65,7 @@ postgresMigration:
   federationDomainConfig: cassandra
   userKey: cassandra
   scimExternalIds: postgresql
+  scimUserMeta: postgresql
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"

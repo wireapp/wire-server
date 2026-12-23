@@ -196,6 +196,7 @@ postgresMigration:
   federationDomainConfig: postgresql
   userKey: cassandra
   scimExternalIds: cassandra
+  scimUserMeta: cassandra
 
 optSettings:
   setActivationTimeout: 4
