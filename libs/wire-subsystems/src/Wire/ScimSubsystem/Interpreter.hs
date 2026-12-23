@@ -166,10 +166,12 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
 -- @eq@ is case-insensitive: Group displayName is caseExact=false (RFC 7643 §8.7.1).
 scimFilterToNameFilter :: Scim.Filter -> Either Text GroupNameFilter
 scimFilterToNameFilter scimFilter = case scimFilter of
-  Scim.FilterAttrCompare (Scim.AttrPath _schema "displayName" Nothing) compareOp (Scim.ValString str)
-    | Scim.OpCo <- compareOp -> Right (GroupNameContains str)
-    | Scim.OpEq <- compareOp -> Right (GroupNameEquals str)
+  Scim.FilterAttrCompare (Scim.AttrPath schema "displayName" Nothing) compareOp (Scim.ValString str)
+    | isGroupSchema schema, Scim.OpCo <- compareOp -> Right (GroupNameContains str)
+    | isGroupSchema schema, Scim.OpEq <- compareOp -> Right (GroupNameEquals str)
   _ -> Left (Scim.renderFilter scimFilter)
+  where
+    isGroupSchema = (`elem` [Nothing, Just Scim.Group20])
 
 scimUpdateUserGroupImpl ::
   forall r.

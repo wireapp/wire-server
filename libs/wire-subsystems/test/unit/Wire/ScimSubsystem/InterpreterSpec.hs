@@ -39,6 +39,7 @@ import Web.Scim.Filter qualified as Scim
 import Web.Scim.Schema.Common qualified as Common
 import Web.Scim.Schema.ListResponse qualified as Scim
 import Web.Scim.Schema.Meta qualified as Common
+import Web.Scim.Schema.Schema qualified as Scim
 import Wire.API.Routes.Internal.Brig (GetBy (..))
 import Wire.API.Team.Member as TM
 import Wire.API.User as User
@@ -215,6 +216,13 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
     prop "rejects other attributes" $ \(name :: Text) ->
       isLeft . scimFilterToNameFilter $
         Scim.FilterAttrCompare (Scim.topLevelAttrPath "externalId") Scim.OpCo (Scim.ValString name)
+    prop "accepts the Group schema" $ \(name :: Text) ->
+      scimFilterToNameFilter
+        (Scim.FilterAttrCompare (Scim.AttrPath (Just Scim.Group20) "displayName" Nothing) Scim.OpEq (Scim.ValString name))
+        === Right (GroupNameEquals name)
+    prop "rejects the User schema" $ \(name :: Text) ->
+      isLeft . scimFilterToNameFilter $
+        Scim.FilterAttrCompare (Scim.AttrPath (Just Scim.User20) "displayName" Nothing) Scim.OpEq (Scim.ValString name)
 
   describe "scimGetUserGroups" $ do
     -- 3996: leave room for the decoy suffix within the 4000-char name limit
