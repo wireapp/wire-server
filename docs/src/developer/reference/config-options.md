@@ -2575,11 +2575,12 @@ The current settings and their background-worker flags are:
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
-`notifications` (gundeck NotificationStore) has no background-worker flag yet; its
-tables and migration arrive with the NotificationStore migration. Until then,
+`notifications` (gundeck NotificationStore) has no background-worker flag: there
+is no data migration, and `migration-to-postgresql` behaves like `cassandra`.
 PostgreSQL is optional for gundeck: when `gundeck.config.postgresql` is not set,
-gundeck neither connects to PostgreSQL nor runs schema migrations. When it is
-set, `gundeck.config.postgresqlPool` is required as well. The chart ships no
+gundeck neither connects to PostgreSQL nor runs schema migrations, and
+`notifications: postgresql` is rejected at startup. When it is set,
+`gundeck.config.postgresqlPool` is required as well. The chart ships no
 default for either. A `postgresMigration` block, if present, must be complete
 (including `notifications`).
 
@@ -2923,4 +2924,4 @@ Notes
 - `jobs.workerThreads` controls the number of worker threads in each job queue. The default is `1`; increasing it allows jobs in that queue to run in parallel when their group keys permit it.
 - All job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
 - The job runner is poll-only and does not require an additional PostgreSQL listener connection.
-- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`) and `expire-oauth-auth-code` (table `oauth_auth_code`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. They replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
+- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`) and `expire-oauth-auth-code` (table `oauth_auth_code`), each every 5 minutes with batches of at most 10 000 rows (at most 120 000 rows per hour for each job), and `expire-notifications` (table `notifications`) and `expire-notification-payloads` (table `notification_payload`), each every minute with batches of at most 50 000 rows (at most 3 000 000 rows per hour for each job). A shared notification payload expires together with the notifications referencing it. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs, and a failing run is retried by Arbiter. The first two replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
