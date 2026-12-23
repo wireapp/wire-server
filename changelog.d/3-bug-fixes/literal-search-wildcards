@@ -1,0 +1,3 @@
+Channel search, user group search and the SCIM group filter `displayName co
+"..."` now match `%`, `_` and `\` literally instead of treating them as
+wildcards or escape characters.
