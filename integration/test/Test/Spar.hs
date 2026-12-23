@@ -1101,10 +1101,12 @@ testSparScimGroupFilterDisplayNameEq = do
   (owner, _, _) <- createTeam OwnDomain 1
   tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
 
-  let name = "Sso-Group"
+  let name = "Sso_Group%"
   targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
   -- Decoy: would match if `eq` were treated as substring (`co`) search.
   createScimUserGroup OwnDomain tok (mkScimGroup (name <> "-old") []) >>= assertStatus 201
+  -- Decoy: matches pattern `Sso_Group%` if `_`/`%` were unescaped wildcards.
+  createScimUserGroup OwnDomain tok (mkScimGroup "SsoxGroup-old" []) >>= assertStatus 201
 
   let entraQuery groupName =
         [ ("excludedAttributes", "members"),
@@ -1120,7 +1122,7 @@ testSparScimGroupFilterDisplayNameEq = do
   getScimUserGroupsWithQuery OwnDomain tok (entraQuery name) `bindResponse` assertSingleHit
 
   -- RFC 7643 §8.7.1: Group displayName is caseExact=false.
-  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO-gROUP")
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO_gROUP%")
     `bindResponse` assertSingleHit
 
 -- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter,

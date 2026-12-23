@@ -317,13 +317,13 @@ like field pat = paramLiteral
   $ \i ->
     field <> " ilike " <> argPattern "text" i
 
--- | Case-insensitive equality. Both sides are lowercased by Postgres, so they
--- use the same (collation-dependent) case mapping.
+-- | Case-insensitive equality: @ilike@ with the value's pattern characters
+-- escaped, so it matches literally.
 eqCaseInsensitive :: Text -> Text -> QueryFragment
 eqCaseInsensitive field value = paramLiteral
-  (const value >$< Enc.param (Enc.nonNullable Enc.text))
+  (const (escapeLike value) >$< Enc.param (Enc.nonNullable Enc.text))
   $ \i ->
-    "lower(" <> field <> ") = lower" <> argPattern "text" i
+    field <> " ilike " <> argPattern "text" i
 
 -- | A portion of a WHERE clause with multiple values. The monoidal operation
 -- of this type can be used to combine values into one clause. For example:
@@ -408,3 +408,8 @@ nextIndex = get <* modify succ
 
 fuzzy :: Text -> Text
 fuzzy x = "%" <> x <> "%"
+
+-- | Escape @like@/@ilike@ pattern characters (default escape character @\\@).
+escapeLike :: Text -> Text
+escapeLike = Text.concatMap $ \c ->
+  if c `elem` ['\\', '%', '_'] then Text.pack ['\\', c] else Text.singleton c
