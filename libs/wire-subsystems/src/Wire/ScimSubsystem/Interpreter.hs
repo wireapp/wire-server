@@ -144,11 +144,14 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
   UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameFilter (Just ManagedByScim) startIndex mbCount'
   -- FUTUREWORK: remove once no brig deployment predates `nameEquals`. Old
   -- brigs ignore this filter parameter, leading to too many results. The
-  -- failure is temporary (upgrades only), except for non-ASCII names where
-  -- `toLower` and `ILIKE` differ.
+  -- failure is temporary (upgrades only), except for rare non-ASCII names where
+  -- `lower` and `ILIKE` differ (depends on the database locale).
   let matchesNameFilter g = case mbNameFilter of
-        Just (GroupNameEquals n) -> Text.toLower (userGroupNameToText g.name) == Text.toLower n
+        Just (GroupNameEquals n) -> lower (userGroupNameToText g.name) == lower n
         _ -> True
+      -- Per character, like `ILIKE` with a libc locale. `Text.toLower` maps
+      -- e.g. "İ" to two characters, so it wouldn't equal "i".
+      lower = Text.map toLower
   unless (all matchesNameFilter page) $
     throw . ScimSubsystemInternal $
       Error.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"

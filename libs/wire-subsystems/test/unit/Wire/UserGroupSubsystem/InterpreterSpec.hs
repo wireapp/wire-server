@@ -380,10 +380,10 @@ spec = timeoutHook $ describe "UserGroupSubsystem.Interpreter" do
          (extraChar :: Char)
          (decoyNames :: [UserGroupName]) -> do
           let extended = target <> T.singleton extraChar
-              query = T.toLower target
+              query = T.map toLower target
               -- decoys must not match a search for target
               decoys =
-                filter (not . (query `T.isInfixOf`) . T.toLower) $
+                filter (not . (query `T.isInfixOf`) . T.map toLower) $
                   userGroupNameToText <$> decoyNames
               mkNewGroup = newUserGroup . either (error . show) Imports.id . userGroupNameFromText
               runDeps = runDependenciesFailOnError (allUsers team) (galleyTeam team)

@@ -160,12 +160,13 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
 
     narrowToName = case nameFilter of
       Nothing -> Imports.id
-      -- Approximates Postgres `ILIKE`: `T.toLower` folds all of Unicode; Postgres
-      -- folds by DB locale (`C` locale: ASCII only).
-      Just (GroupNameContains needle) -> filter ((T.toLower needle `T.isInfixOf`) . lowerName)
-      Just (GroupNameEquals name) -> filter ((T.toLower name ==) . lowerName)
+      -- Approximates Postgres `ILIKE` with a libc locale: lowercases per character
+      -- (unlike `T.toLower`). Postgres folds by DB locale (`C` locale: ASCII only).
+      Just (GroupNameContains needle) -> filter ((lower needle `T.isInfixOf`) . lowerName)
+      Just (GroupNameEquals name) -> filter ((lower name ==) . lowerName)
       where
-        lowerName (_, grp) = T.toLower (userGroupNameToText grp.name)
+        lower = T.map toLower
+        lowerName (_, grp) = lower (userGroupNameToText grp.name)
 
     orderByKeys = Imports.sortBy cmp
       where

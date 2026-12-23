@@ -127,6 +127,16 @@ mkScimGroupMember (idToText . (.id) -> value) =
       ref = "$schema://$host.$domain/scim/vs/Users/$uuid" -- not a real URI, just a string for testing.
    in Group.Member {..}
 
+mkGroup :: Text -> Group.Group
+mkGroup name = Group.Group {schemas = [], displayName = name, members = []}
+
+-- | A group name and an @eq@ filter value that differ only in case.
+caseVariants :: Gen (Text, Text)
+caseVariants = do
+  (name, filterName) <- elements [("İstanbul", "istanbul"), ("Équipe", "équipe"), ("ZÜRICH", "zürich"), ("ΟΜΆΔΑ", "ομάδα")]
+  suffix <- Text.pack <$> listOf (arbitraryUnicodeChar `suchThat` isAlphaNum)
+  pure (name <> suffix, filterName <> Text.map toLower suffix)
+
 displayNameFilter :: Scim.CompareOp -> Text -> Scim.Filter
 displayNameFilter compareOp =
   Scim.FilterAttrCompare
@@ -237,8 +247,7 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
     -- 3996: leave room for the decoy suffix within the 4000-char name limit
     prop "finds groups by displayName eq" $
       \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
-        let mkGroup groupName = Group.Group {schemas = [], displayName = groupName, members = []}
-            eqFilter = displayNameFilter Scim.OpEq name
+        let eqFilter = displayNameFilter Scim.OpEq name
             have =
               runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $ do
                 target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
@@ -253,8 +262,7 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
 
     prop "eq fails if a legacy brig ignores nameEquals and returns non-matching groups" $
       \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
-        let mkGroup groupName = Group.Group {schemas = [], displayName = groupName, members = []}
-            have =
+        let have =
               runDependencies (UGS.allUsers team) (UGS.galleyTeam team) . withLegacyBrig $ do
                 _target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
                 _decoy :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
@@ -263,6 +271,19 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
               ScimSubsystemInternal $
                 Wai.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"
          in void have === Left want
+
+    prop "finds groups by displayName eq when names differ only in case" $
+      \(team :: UGS.ArbitraryTeam) ->
+        forAll caseVariants $ \(name, filterName) ->
+          let have =
+                runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $ do
+                  target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                  found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
+                    scimGetUserGroups team.tid (Just (displayNameFilter Scim.OpEq filterName)) Nothing Nothing
+                  pure ((.thing.id) <$> found.resources, [target.thing.id])
+           in case have of
+                Left err -> counterexample ("Left: " <> show err) False
+                Right (found, want) -> found === want
 
     prop "rejects unsupported filters with ScimSubsystemInvalidFilter" $
       \(team :: UGS.ArbitraryTeam) (name :: Text) ->
