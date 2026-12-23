@@ -1,1 +1,1 @@
-integration chart: use the configured Cassandra CA certificate also when the chart is deployed as part of the `wire-server` chart.
+integration chart: use the configured Cassandra CA certificate also when the chart is deployed as part of the `wire-server` chart, and update the configuration of the integration tests on `helm upgrade`.
