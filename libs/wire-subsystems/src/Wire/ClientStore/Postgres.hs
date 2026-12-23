@@ -512,11 +512,10 @@ selectLastPrekeyStatement =
 
 -- | Bulk variant of 'claimPrekeyStatement': claims (deletes and returns) one
 -- regular prekey per requested '(user_id, client_id)' pair in a single round
--- trip. The @locked@ CTE takes the same row locks as the single-pair
--- statement (one @FOR UPDATE@ per candidate row, across all pairs at once);
--- @ranked@ then picks one row per pair with a window function, which cannot
--- be combined with @FOR UPDATE@ in the same @SELECT@, hence the split into
--- two CTEs. Pairs with no eligible row are simply absent from the result.
+-- trip. A @LATERAL@ join runs one correlated @ORDER BY random() LIMIT 1 FOR
+-- UPDATE@ per pair, same as the single-pair statement, so only the one row
+-- chosen for each pair is locked rather than every eligible prekey of that
+-- client. Pairs with no eligible row are simply absent from the result.
 claimPrekeyBulkStatement :: Hasql.Statement (Vector UUID.UUID, Vector Text) (Vector (UserId, ClientId, PrekeyId, Text))
 claimPrekeyBulkStatement =
   rmapPG
@@ -527,20 +526,19 @@ claimPrekeyBulkStatement =
         SELECT u AS user_id, c AS client_id
         FROM unnest(($1 :: uuid[]), ($2 :: text[])) AS t(u, c)
       ),
-      locked AS (
-        SELECT p.user_id, p.client_id, p.key, p.data
-        FROM prekeys p
-        JOIN pairs ON p.user_id = pairs.user_id AND p.client_id = pairs.client_id
-        WHERE p.key <> 65535
-        FOR UPDATE OF p
-      ),
-      ranked AS (
-        SELECT user_id, client_id, key, data,
-               row_number() OVER (PARTITION BY user_id, client_id ORDER BY random()) AS rn
-        FROM locked
-      ),
       chosen AS (
-        SELECT user_id, client_id, key, data FROM ranked WHERE rn = 1
+        SELECT pairs.user_id, pairs.client_id, p.key, p.data
+        FROM pairs
+        JOIN LATERAL (
+          SELECT key, data
+          FROM prekeys
+          WHERE prekeys.user_id = pairs.user_id
+            AND prekeys.client_id = pairs.client_id
+            AND key <> 65535
+          ORDER BY random()
+          LIMIT 1
+          FOR UPDATE
+        ) p ON true
       )
       DELETE FROM prekeys
       USING chosen
