@@ -321,6 +321,15 @@ spec:
 
     - name: "integration-cassandra"
       mountPath: "/etc/wire/spar/cassandra"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/cannon/cassandra"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/background-worker/cassandra-gundeck"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/background-worker/cassandra-brig"
     {{- end }}
 
     - name: wire-server-enterprise-config
