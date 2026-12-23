@@ -1149,6 +1149,29 @@ testSparScimGroupFilterDisplayNameEqNonAscii = do
         grp %. "id" `shouldMatch` targetId
         grp %. "displayName" `shouldMatch` name
 
+-- | RFC 7644 §3.10: attribute names may be prefixed with their schema URN.
+testSparScimGroupFilterFullyQualifiedDisplayName :: (HasCallStack) => App ()
+testSparScimGroupFilterFullyQualifiedDisplayName = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Sales"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if the filter were ignored.
+  createScimUserGroup OwnDomain tok (mkScimGroup "Marketing" []) >>= assertStatus 201
+
+  for_ ["eq", "co"] $ \op ->
+    filterScimUserGroup
+      OwnDomain
+      tok
+      (Just $ "urn:ietf:params:scim:schemas:core:2.0:Group:displayName " <> op <> " \"" <> name <> "\"")
+      `bindResponse` \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
 -- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter,
 -- in the error response format of RFC 7644 §3.12.
 testSparScimGroupFilterUnsupportedOperator :: (HasCallStack) => App ()

@@ -70,7 +70,7 @@ import Data.Text.Lazy (toStrict)
 import Lens.Micro
 import Web.HttpApiData
 import Web.Scim.AttrName
-import Web.Scim.Schema.Schema (Schema (User20), getSchemaUri, pSchema)
+import Web.Scim.Schema.Schema (Schema (Group20, User20), getSchemaUri, pSchema)
 import Prelude hiding (takeWhile)
 
 ----------------------------------------------------------------------------
@@ -288,9 +288,10 @@ compareStr = \case
 ----------------------------------------------------------------------------
 -- Instances
 
--- | We currently only support filtering on core user schema
+-- | We currently only support filtering on core user and group schemas. Handlers
+-- must reject the schema that doesn't match their resource type.
 instance FromHttpApiData Filter where
-  parseUrlPiece = parseFilter [User20]
+  parseUrlPiece = parseFilter [User20, Group20]
 
 instance ToHttpApiData Filter where
   toUrlPiece = renderFilter

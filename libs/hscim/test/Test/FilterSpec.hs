@@ -24,6 +24,7 @@ import HaskellWorks.Hspec.Hedgehog
 import Hedgehog
 import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
+import Servant.API (parseUrlPiece)
 import Test.Hspec
 import Web.Scim.AttrName
 import Web.Scim.Filter
@@ -41,6 +42,11 @@ spec :: Spec
 spec = do
   describe "Filter" $ do
     it "parse . render === id" $ require $ prop_roundtrip @(TestTag Text () () NoUserExtra)
+    it "query param accepts fully qualified user and group attributes" $ do
+      parseUrlPiece "urn:ietf:params:scim:schemas:core:2.0:User:userName eq \"x\""
+        `shouldBe` Right (FilterAttrCompare (AttrPath (Just User20) "userName" Nothing) OpEq (ValString "x"))
+      parseUrlPiece "urn:ietf:params:scim:schemas:core:2.0:Group:displayName eq \"x\""
+        `shouldBe` Right (FilterAttrCompare (AttrPath (Just Group20) "displayName" Nothing) OpEq (ValString "x"))
 
 ----------------------------------------------------------------------------
 -- Generators
