@@ -316,7 +316,20 @@ type GetGroupsInternal =
     ( Summary "Get user groups with filtering (internal)"
         :> "user-groups"
         :> Capture "tid" TeamId
-        :> QueryParam' [Optional, Strict] "nameContains" Text.Text
+        :> QueryParam'
+             [ Optional,
+               Strict,
+               Description "Case-insensitive substring match on the group name. Mutually exclusive with nameEquals."
+             ]
+             "nameContains"
+             Text.Text
+        :> QueryParam'
+             [ Optional,
+               Strict,
+               Description "Case-insensitive exact match on the group name. Mutually exclusive with nameContains."
+             ]
+             "nameEquals"
+             Text.Text
         :> QueryParam' [Optional, Strict] "managedBy" ManagedBy
         :> QueryParam' [Required, Strict] "startIndex" Word
         :> QueryParam' [Optional, Strict] "count" Word

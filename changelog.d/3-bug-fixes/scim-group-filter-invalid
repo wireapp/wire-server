@@ -1,0 +1,6 @@
+SCIM `GET /Groups` now supports `displayName eq "..."` (case-insensitive, RFC
+7643 §8.7.1), as used by Microsoft Entra. Attribute names can be prefixed with
+the Group schema URN. Comparisons with other operators or attributes return 400
+`invalidFilter` instead of 500, as required by RFC 7644 §3.4.2.2. Filters that
+the parser doesn't support (e.g. `pr`, `and`, `or`, `not`) are still rejected
+with a plain-text 400.

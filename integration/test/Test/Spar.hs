@@ -1094,6 +1094,103 @@ testSparScimCreateGetSearchUserGroup = do
     resources <- resp.json %. "Resources" & asList
     length resources `shouldMatchInt` expectedTotalResults
 
+-- | Microsoft Entra looks up groups by exact name with
+-- @excludedAttributes=members&filter=displayName eq "..."@.
+testSparScimGroupFilterDisplayNameEq :: (HasCallStack) => App ()
+testSparScimGroupFilterDisplayNameEq = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Sso_Group%"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if `eq` were treated as substring (`co`) search.
+  createScimUserGroup OwnDomain tok (mkScimGroup (name <> "-old") []) >>= assertStatus 201
+  -- Decoy: matches pattern `Sso_Group%` if `_`/`%` were unescaped wildcards.
+  createScimUserGroup OwnDomain tok (mkScimGroup "SsoxGroup-old" []) >>= assertStatus 201
+
+  let entraQuery groupName =
+        [ ("excludedAttributes", "members"),
+          ("filter", "displayName eq \"" <> groupName <> "\"")
+        ]
+      assertSingleHit resp = do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery name) `bindResponse` assertSingleHit
+
+  -- RFC 7643 §8.7.1: Group displayName is caseExact=false.
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO_gROUP%")
+    `bindResponse` assertSingleHit
+
+-- | Test non-ASCII group names.
+--
+-- Case folding of non-ASCII characters depends on the Postgres locale
+-- ("collation"): this would fail if the database used the @C@ locale. By
+-- default, Postgresql Docker images use `en_US.utf8`.
+testSparScimGroupFilterDisplayNameEqNonAscii :: (HasCallStack) => App ()
+testSparScimGroupFilterDisplayNameEqNonAscii = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Équipe Zürich"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if accents were ignored.
+  createScimUserGroup OwnDomain tok (mkScimGroup "Equipe Zurich" []) >>= assertStatus 201
+
+  for_ [name, "équipe zürich", "ÉQUIPE ZÜRICH"] $ \searchName ->
+    filterScimUserGroup OwnDomain tok (Just $ "displayName eq \"" <> searchName <> "\"")
+      `bindResponse` \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
+-- | RFC 7644 §3.10: attribute names may be prefixed with their schema URN.
+testSparScimGroupFilterFullyQualifiedDisplayName :: (HasCallStack) => App ()
+testSparScimGroupFilterFullyQualifiedDisplayName = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Sales"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if the filter were ignored.
+  createScimUserGroup OwnDomain tok (mkScimGroup "Marketing" []) >>= assertStatus 201
+
+  for_ ["eq", "co"] $ \op ->
+    filterScimUserGroup
+      OwnDomain
+      tok
+      (Just $ "urn:ietf:params:scim:schemas:core:2.0:Group:displayName " <> op <> " \"" <> name <> "\"")
+      `bindResponse` \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
+-- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter,
+-- in the error response format of RFC 7644 §3.12.
+testSparScimGroupFilterUnsupportedOperator :: (HasCallStack) => App ()
+testSparScimGroupFilterUnsupportedOperator = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+  filterScimUserGroup OwnDomain tok (Just "displayName sw \"sso\"") `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 400
+    let scimContentType =
+          (fromString "Content-Type", fromString "application/scim+json;charset=utf-8")
+    resp.headers `shouldContain` [scimContentType]
+    resp.json
+      `shouldMatch` object
+        [ "schemas" .= ["urn:ietf:params:scim:api:messages:2.0:Error" :: String],
+          "status" .= "400",
+          "scimType" .= "invalidFilter",
+          "detail" .= "Unsupported filter: displayName sw \"sso\""
+        ]
+
 testSparScimUpdateUserGroup :: (HasCallStack) => App ()
 testSparScimUpdateUserGroup = do
   (alice, tid, []) <- createTeam OwnDomain 1

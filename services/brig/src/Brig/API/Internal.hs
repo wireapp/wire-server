@@ -1107,12 +1107,16 @@ getGroupsInternalH ::
   (Member UserGroupSubsystem r) =>
   TeamId ->
   Maybe T.Text ->
+  Maybe T.Text ->
   Maybe ManagedBy ->
   Word ->
   Maybe Word ->
   Handler r UserGroupPageWithMembers
-getGroupsInternalH tid nameContains managedBy startIndex mbCount =
-  lift . liftSem $ getGroupsInternal tid nameContains managedBy startIndex mbCount
+getGroupsInternalH tid nameContains nameEquals managedBy startIndex mbCount = do
+  nameFilter <- case (nameContains, nameEquals) of
+    (Just _, Just _) -> throwStd (badRequest "nameContains and nameEquals are mutually exclusive")
+    _ -> pure $ (GroupNameContains <$> nameContains) <|> (GroupNameEquals <$> nameEquals)
+  lift . liftSem $ getGroupsInternal tid nameFilter managedBy startIndex mbCount
 
 updateGroupInternalH ::
   (Member UserGroupSubsystem r) =>

@@ -58,6 +58,7 @@ module Wire.Postgres
     mkClause,
     clause,
     clause1,
+    eqCaseInsensitive,
     orderBy,
     limit,
     offset,
@@ -310,9 +311,21 @@ argPattern t i = "(" <> argPattern0 t i <> ")"
 where_ :: [QueryFragment] -> QueryFragment
 where_ frags = literal "where" <> foldr (joinFragments " and ") mempty frags
 
+-- | Case-insensitive literal substring match (@field ILIKE '%pat%'@). @pat@ is
+-- escaped with 'escapeLike', so @%@ and @_@ in it match literally instead of as
+-- wildcards.
 like :: Text -> Text -> QueryFragment
-like field pat = paramLiteral
-  (const (fuzzy pat) >$< Enc.param (Enc.nonNullable Enc.text))
+like field = ilike field . fuzzy . escapeLike
+
+-- | Case-insensitive equality: @ilike@ with the value's pattern characters
+-- escaped, so it matches literally.
+eqCaseInsensitive :: Text -> Text -> QueryFragment
+eqCaseInsensitive field = ilike field . escapeLike
+
+-- | @field ILIKE pat@; @pat@ is passed through unescaped.
+ilike :: Text -> Text -> QueryFragment
+ilike field pat = paramLiteral
+  (const pat >$< Enc.param (Enc.nonNullable Enc.text))
   $ \i ->
     field <> " ilike " <> argPattern "text" i
 
@@ -399,3 +412,8 @@ nextIndex = get <* modify succ
 
 fuzzy :: Text -> Text
 fuzzy x = "%" <> x <> "%"
+
+-- | Escape @like@/@ilike@ pattern characters (default escape character @\\@).
+escapeLike :: Text -> Text
+escapeLike = Text.concatMap $ \c ->
+  if c `elem` ['\\', '%', '_'] then Text.pack ['\\', c] else Text.singleton c

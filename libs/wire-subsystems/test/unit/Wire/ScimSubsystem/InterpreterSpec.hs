@@ -22,9 +22,12 @@ module Wire.ScimSubsystem.InterpreterSpec (spec) where
 
 import Data.Id
 import Data.Json.Util
+import Data.Range (Range, fromRange)
 import Data.Text qualified as Text
 import Imports
+import Network.HTTP.Types.Status (internalServerError500)
 import Network.URI
+import Network.Wai.Utilities.Error qualified as Wai
 import Polysemy
 import Polysemy.Error
 import Polysemy.Input
@@ -34,13 +37,17 @@ import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Web.Scim.Class.Group qualified as Group
 import Web.Scim.Class.Group qualified as SCG
+import Web.Scim.Filter qualified as Scim
 import Web.Scim.Schema.Common qualified as Common
+import Web.Scim.Schema.ListResponse qualified as Scim
 import Web.Scim.Schema.Meta qualified as Common
+import Web.Scim.Schema.Schema qualified as Scim
 import Wire.API.Routes.Internal.Brig (GetBy (..))
 import Wire.API.Team.Member as TM
 import Wire.API.User as User
 import Wire.API.User.Scim
 import Wire.API.UserGroup
+import Wire.API.UserGroup.Pagination (GroupNameFilter (..))
 import Wire.BrigAPIAccess (BrigAPIAccess (..))
 import Wire.MockInterpreters
 import Wire.ScimSubsystem
@@ -98,6 +105,8 @@ runDependenciesSafe initialUsers initialTeams =
         pure . map (mkUserFromStored testDomain testLocale) $ filter (\u -> u.id `elem` getBy.getByUserId) users
       GetGroupInternal tid gid False -> do
         UGS.getGroupInternal tid gid False
+      GetGroupsInternal tid nameFilter managedBy startIndex mbCount ->
+        UGS.getGroupsInternal tid nameFilter managedBy startIndex mbCount
       DeleteGroupInternal managedBy teamId groupId ->
         UGS.deleteGroupManaged managedBy teamId groupId $> Right ()
       _ -> error "Unimplemented BrigAPIAccess operation in mock"
@@ -117,6 +126,45 @@ mkScimGroupMember (idToText . (.id) -> value) =
   let typ = "User"
       ref = "$schema://$host.$domain/scim/vs/Users/$uuid" -- not a real URI, just a string for testing.
    in Group.Member {..}
+
+mkGroup :: Text -> Group.Group
+mkGroup name = Group.Group {schemas = [], displayName = name, members = []}
+
+-- | A group name and an @eq@ filter value that differ only in case.
+caseVariants :: Gen (Text, Text)
+caseVariants = do
+  (name, filterName) <- elements [("İstanbul", "istanbul"), ("Équipe", "équipe"), ("ZÜRICH", "zürich"), ("ΟΜΆΔΑ", "ομάδα")]
+  suffix <- Text.pack <$> listOf (arbitraryUnicodeChar `suchThat` isAlphaNum)
+  pure (name <> suffix, filterName <> Text.map toLower suffix)
+
+displayNameFilter :: Scim.CompareOp -> Text -> Scim.Filter
+displayNameFilter compareOp =
+  Scim.FilterAttrCompare
+    (Scim.topLevelAttrPath "displayName")
+    compareOp
+    . Scim.ValString
+
+-- | Simulate a brig that predates the @nameEquals@ query param (rolling
+-- deploy): it ignores 'GroupNameEquals' and returns all groups.
+-- ScimSubsystem is interpreted here so its brig calls can be rewritten,
+-- then forwarded to the regular brig mock.
+withLegacyBrig :: Sem AllDependencies a -> Sem AllDependencies a
+withLegacyBrig =
+  raise
+    . subsume @BrigAPIAccess
+    . rewrite dropNameEquals
+    . interpretScimSubsystem
+    . raiseUnder @BrigAPIAccess
+  where
+    dropNameEquals :: BrigAPIAccess m x -> BrigAPIAccess m x
+    dropNameEquals = \case
+      GetGroupsInternal tid (Just (GroupNameEquals _)) managedBy startIndex mbCount ->
+        GetGroupsInternal tid Nothing managedBy startIndex mbCount
+      other -> other
+
+-- | Operators 'scimFilterToNameFilter' does not support.
+unsupportedOp :: Gen Scim.CompareOp
+unsupportedOp = elements $ filter (`notElem` [Scim.OpCo, Scim.OpEq]) [minBound ..]
 
 spec :: Spec
 spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
@@ -168,6 +216,83 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
               else isLeft
       unless (want have) do
         expectationFailure . show $ ((.managedBy) <$> UGS.allUsers team)
+
+  describe "scimFilterToNameFilter" $ do
+    prop "accepts displayName co" $ \(name :: Text) ->
+      scimFilterToNameFilter (displayNameFilter Scim.OpCo name) === Right (GroupNameContains name)
+    prop "accepts displayName eq" $ \(name :: Text) ->
+      scimFilterToNameFilter (displayNameFilter Scim.OpEq name) === Right (GroupNameEquals name)
+    prop "rejects other operators" $ \(name :: Text) ->
+      forAll unsupportedOp $ \compareOp ->
+        isLeft (scimFilterToNameFilter (displayNameFilter compareOp name))
+    prop "rejects other attributes" $ \(name :: Text) ->
+      isLeft . scimFilterToNameFilter $
+        Scim.FilterAttrCompare (Scim.topLevelAttrPath "externalId") Scim.OpCo (Scim.ValString name)
+    prop "accepts the Group schema" $ \(name :: Text) ->
+      scimFilterToNameFilter
+        (Scim.FilterAttrCompare (Scim.AttrPath (Just Scim.Group20) "displayName" Nothing) Scim.OpEq (Scim.ValString name))
+        === Right (GroupNameEquals name)
+    prop "rejects the User schema" $ \(name :: Text) ->
+      isLeft . scimFilterToNameFilter $
+        Scim.FilterAttrCompare (Scim.AttrPath (Just Scim.User20) "displayName" Nothing) Scim.OpEq (Scim.ValString name)
+    prop "rejects sub-attributes of displayName" $ \(name :: Text) ->
+      forAll (elements [Scim.OpCo, Scim.OpEq]) $ \compareOp ->
+        isLeft . scimFilterToNameFilter $
+          Scim.FilterAttrCompare
+            (Scim.AttrPath Nothing "displayName" (Just (Scim.SubAttr "value")))
+            compareOp
+            (Scim.ValString name)
+
+  describe "scimGetUserGroups" $ do
+    -- 3996: leave room for the decoy suffix within the 4000-char name limit
+    prop "finds groups by displayName eq" $
+      \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
+        let eqFilter = displayNameFilter Scim.OpEq name
+            have =
+              runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $ do
+                target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                -- Decoy: would match if `eq` were treated as substring (`co`) search.
+                _decoy <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
+                found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
+                  scimGetUserGroups team.tid (Just eqFilter) Nothing Nothing
+                pure ((.thing.id) <$> found.resources, [target.thing.id])
+         in case have of
+              Left err -> counterexample ("Left: " <> show err) False
+              Right (found, want) -> found === want
+
+    prop "eq fails if a legacy brig ignores nameEquals and returns non-matching groups" $
+      \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
+        let have =
+              runDependencies (UGS.allUsers team) (UGS.galleyTeam team) . withLegacyBrig $ do
+                _target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                _decoy :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
+                scimGetUserGroups team.tid (Just (displayNameFilter Scim.OpEq name)) Nothing Nothing
+            want =
+              ScimSubsystemInternal $
+                Wai.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"
+         in void have === Left want
+
+    prop "finds groups by displayName eq when names differ only in case" $
+      \(team :: UGS.ArbitraryTeam) ->
+        forAll caseVariants $ \(name, filterName) ->
+          let have =
+                runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $ do
+                  target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                  found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
+                    scimGetUserGroups team.tid (Just (displayNameFilter Scim.OpEq filterName)) Nothing Nothing
+                  pure ((.thing.id) <$> found.resources, [target.thing.id])
+           in case have of
+                Left err -> counterexample ("Left: " <> show err) False
+                Right (found, want) -> found === want
+
+    prop "rejects unsupported filters with ScimSubsystemInvalidFilter" $
+      \(team :: UGS.ArbitraryTeam) (name :: Text) ->
+        forAll unsupportedOp $ \compareOp ->
+          let filter' = displayNameFilter compareOp name
+              have =
+                runDependencies (UGS.allUsers team) (UGS.galleyTeam team) $
+                  scimGetUserGroups team.tid (Just filter') Nothing Nothing
+           in void have === Left (ScimSubsystemInvalidFilter (Scim.renderFilter filter'))
 
   describe "scimDeleteUserGroup" $ do
     prop "deletes a SCIM-managed group" $ \(team :: UGS.ArbitraryTeam) (newScimGroup_ :: Group.Group) ->

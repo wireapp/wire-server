@@ -162,15 +162,23 @@ filterScimUserGroup :: (HasCallStack, MakesValue domain) => domain -> String -> 
 filterScimUserGroup domain token mbFilter = filterScimUserGroupPaginate domain token mbFilter Nothing Nothing
 
 filterScimUserGroupPaginate :: (HasCallStack, MakesValue domain) => domain -> String -> Maybe String -> Maybe Int -> Maybe Int -> App Response
-filterScimUserGroupPaginate domain token mbFilter mbStartIndex mbCount = do
+filterScimUserGroupPaginate domain token mbFilter mbStartIndex mbCount =
+  getScimUserGroupsWithQuery domain token
+    $ maybe [] (\f -> [("filter", f)]) mbFilter
+    <> maybe [] (\startIndex -> [("startIndex", show startIndex)]) mbStartIndex
+    <> maybe [] (\count -> [("count", show count)]) mbCount
+
+getScimUserGroupsWithQuery ::
+  (HasCallStack, MakesValue domain) =>
+  domain ->
+  String ->
+  [(String, String)] ->
+  App Response
+getScimUserGroupsWithQuery domain token queryParams = do
   req <- baseRequest domain Spar Versioned "/scim/v2/Groups"
   submit "GET" $ req
     & scimCommonHeaders token
-    & addQueryParams
-      ( maybe [] (\f -> [("filter", f)]) mbFilter
-          <> maybe [] (\startIndex -> [("startIndex", show startIndex)]) mbStartIndex
-          <> maybe [] (\count -> [("count", show count)]) mbCount
-      )
+    & addQueryParams queryParams
 
 mkScimGroup :: String -> [Value] -> Value
 mkScimGroup name members =

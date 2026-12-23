@@ -45,7 +45,6 @@ import System.Logger.Message qualified as Logger
 import Util.Options
 import Web.Cookie (SetCookie, parseSetCookie)
 import Web.HttpApiData
-import Web.Scim.Filter as Scim
 import Wire.API.Connection
 import Wire.API.Error.Galley
 import Wire.API.Locale
@@ -136,8 +135,8 @@ interpretBrigAccess brigEndpoint =
         getUsersByVariousKeys uids handles emails includePendingInvitations
       CreateGroupInternal managedBy teamId creatorUserId newGroup ->
         createGroupInternal managedBy teamId creatorUserId newGroup
-      GetGroupsInternal tid mbFilter mbManagedBy startIndex mbCount ->
-        getGroupsInternal tid mbFilter mbManagedBy startIndex mbCount
+      GetGroupsInternal tid mbNameFilter mbManagedBy startIndex mbCount ->
+        getGroupsInternal tid mbNameFilter mbManagedBy startIndex mbCount
       GetGroupInternal tid gid includeChannels ->
         getGroupInternal tid gid includeChannels
       UpdateGroup req ->
@@ -691,27 +690,26 @@ getGroupInternal tid gid includeChannels = do
 getGroupsInternal ::
   (Member Rpc r, Member (Input Endpoint) r, Member (Error ParseException) r) =>
   TeamId ->
-  Maybe Scim.Filter ->
+  Maybe GroupNameFilter ->
   Maybe ManagedBy ->
   Word ->
   Maybe Word ->
   Sem r UserGroupPageWithMembers
-getGroupsInternal tid mbFilter mbManagedBy startIndex mbCount = do
-  maybeDisplayName :: Maybe Text <- case mbFilter of
-    Just filter' -> case filter' of
-      FilterAttrCompare (AttrPath _schema "displayName" Nothing) OpCo (ValString str) -> pure $ Just str
-      _ -> throw $ ParseException "brig" $ "Unsupported SCIM filter: " <> show filter'
-    Nothing -> pure Nothing
+getGroupsInternal tid mbNameFilter mbManagedBy startIndex mbCount = do
   r <-
     brigRequest $
       method GET
         . paths ["i", "user-groups", toByteString' tid]
-        . maybe id (queryItem "nameContains" . Text.encodeUtf8) maybeDisplayName
+        . maybe id nameFilterQuery mbNameFilter
         . maybe id (queryItem "managedBy" . toByteString') mbManagedBy
         . queryItem "startIndex" (toByteString' startIndex)
         . maybe id (queryItem "count" . toByteString') mbCount
         . expect2xx
   decodeBodyOrThrow "brig" r
+  where
+    nameFilterQuery = \case
+      GroupNameContains name -> queryItem "nameContains" (Text.encodeUtf8 name)
+      GroupNameEquals name -> queryItem "nameEquals" (Text.encodeUtf8 name)
 
 updateGroup ::
   (Member Rpc r, Member (Input Endpoint) r, Member (Error ParseException) r) =>

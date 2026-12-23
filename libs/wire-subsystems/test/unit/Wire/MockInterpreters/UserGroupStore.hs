@@ -140,7 +140,7 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
       dropAfterPageSize,
       dropBeforeStart,
       orderByKeys,
-      narrowToSearchString,
+      narrowToName,
       narrowToManagedBy,
       narrowToTeam ::
         [((TeamId, UserGroupId), UserGroup)] -> [((TeamId, UserGroupId), UserGroup)]
@@ -149,7 +149,7 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
       dropAfterPageSize
         . dropBeforeStart
         . orderByKeys
-        . narrowToSearchString
+        . narrowToName
         . narrowToManagedBy
         . narrowToTeam
 
@@ -158,8 +158,15 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
     narrowToManagedBy =
       filter (\(_, ug) -> maybe True (== ug.managedBy) managedByFilter)
 
-    narrowToSearchString =
-      filter (\(_, ug) -> maybe True (`T.isInfixOf` userGroupNameToText ug.name) searchString)
+    narrowToName = case nameFilter of
+      Nothing -> Imports.id
+      -- Approximates Postgres `ILIKE` with a libc locale: lowercases per character
+      -- (unlike `T.toLower`). Postgres folds by DB locale (`C` locale: ASCII only).
+      Just (GroupNameContains needle) -> filter ((lower needle `T.isInfixOf`) . lowerName)
+      Just (GroupNameEquals name) -> filter ((lower name ==) . lowerName)
+      where
+        lower = T.map toLower
+        lowerName (_, grp) = lower (userGroupNameToText grp.name)
 
     orderByKeys = Imports.sortBy cmp
       where

@@ -20,6 +20,7 @@
 module Test.UserGroup where
 
 import API.Brig
+import API.BrigInternal (getUserGroupsInternal)
 import API.Galley
 import API.GalleyInternal (setTeamFeatureLockStatus)
 import Control.Error (lastMay)
@@ -154,6 +155,14 @@ testUserGroupSmoke = do
     bindResponse (getUserGroup owner ug2Id) $ \resp -> do
       resp.status `shouldMatchInt` 200
       resp.json %. "members" `shouldMatchSet` ([] :: [()])
+
+testUserGroupInternalNameFiltersExclusive :: (HasCallStack) => App ()
+testUserGroupInternalNameFiltersExclusive = do
+  (_, tid, _) <- createTeam OwnDomain 1
+  let bothNameFilters = [("nameContains", "grp"), ("nameEquals", "grp")]
+  getUserGroupsInternal OwnDomain tid bothNameFilters `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 400
+    resp.json %. "label" `shouldMatch` "bad-request"
 
 testUserGroupAddGroupDenied :: (HasCallStack) => App ()
 testUserGroupAddGroupDenied = do

@@ -85,7 +85,7 @@ interpretUserGroupSubsystem = interpret $ \case
   -- Internal API handlers
   CreateGroupInternal managedBy team mbCreator newGroup -> createUserGroupFullImpl managedBy team mbCreator newGroup
   GetGroupInternal tid gid includeChannels -> getUserGroupInternal tid gid includeChannels
-  GetGroupsInternal tid displayNameSubstring mbManagedBy startIndex mbCount -> getUserGroupsInternal tid displayNameSubstring mbManagedBy startIndex mbCount
+  GetGroupsInternal tid nameFilter mbManagedBy startIndex mbCount -> getUserGroupsInternal tid nameFilter mbManagedBy startIndex mbCount
   ResetUserGroupInternal req -> resetUserGroupInternal req
 
 data UserGroupSubsystemError
@@ -259,18 +259,18 @@ getUserGroupsInternal ::
   forall r.
   (Member Store.UserGroupStore r) =>
   TeamId ->
-  Maybe Text ->
+  Maybe GroupNameFilter ->
   Maybe ManagedBy ->
   Word ->
   Maybe Word ->
   Sem r UserGroupPageWithMembers
-getUserGroupsInternal team displayNameSubstring mbManagedBy startIndex mbCount = do
+getUserGroupsInternal team nameFilter mbManagedBy startIndex mbCount = do
   let pageReq =
         UserGroupPageRequest
           { pageSize = maybe def pageSizeFromIntegralTotal mbCount,
             sortOrder = Asc,
             paginationState = PaginationOffset startIndex,
-            searchString = displayNameSubstring,
+            nameFilter,
             managedByFilter = mbManagedBy,
             includeMemberCount = True,
             includeChannels = False
@@ -511,7 +511,7 @@ removeUserFromAllGroups uid tid = do
             paginationState =
               PaginationSortByCreatedAt $
                 fmap Store.userGroupCreatedAtPaginationState mug,
-            searchString = Nothing,
+            nameFilter = Nothing,
             managedByFilter = Nothing,
             includeMemberCount = False,
             includeChannels = False

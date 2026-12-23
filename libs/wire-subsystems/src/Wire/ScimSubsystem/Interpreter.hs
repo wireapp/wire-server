@@ -28,7 +28,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Vector qualified as V
 import Imports
-import Network.HTTP.Types.Status (notFound404)
+import Network.HTTP.Types.Status (internalServerError500, notFound404)
 import Network.URI (parseURI)
 import Network.Wai.Utilities.Error qualified as Error
 import Polysemy
@@ -127,6 +127,7 @@ scimGetUserGroupImpl tid gid = do
 scimGetUserGroupsImpl ::
   forall r.
   ( Member (Input ScimSubsystemConfig) r,
+    Member (Error ScimSubsystemError) r,
     Member BrigAPIAccess r
   ) =>
   TeamId ->
@@ -137,7 +138,23 @@ scimGetUserGroupsImpl ::
 scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
   let startIndex = fromIntegral (max 0 $ maybe 0 (\n -> n - 1) mbStartIndex) :: Word
       mbCount' = fromIntegral . (max 0) <$> mbCount
-  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbFilter (Just ManagedByScim) startIndex mbCount'
+  mbNameFilter <-
+    either (throw . ScimSubsystemInvalidFilter) pure $
+      traverse scimFilterToNameFilter mbFilter
+  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameFilter (Just ManagedByScim) startIndex mbCount'
+  -- FUTUREWORK: remove once no brig deployment predates `nameEquals`. Old
+  -- brigs ignore this filter parameter, leading to too many results. The
+  -- failure is temporary (upgrades only), except for rare non-ASCII names where
+  -- `lower` and `ILIKE` differ (depends on the database locale).
+  let matchesNameFilter g = case mbNameFilter of
+        Just (GroupNameEquals n) -> lower (userGroupNameToText g.name) == lower n
+        _ -> True
+      -- Per character, like `ILIKE` with a libc locale. `Text.toLower` maps
+      -- e.g. "İ" to two characters, so it wouldn't equal "i".
+      lower = Text.map toLower
+  unless (all matchesNameFilter page) $
+    throw . ScimSubsystemInternal $
+      Error.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"
   ScimSubsystemConfig scimBaseUri <- input
   let page' = map (toStoredGroup scimBaseUri) page
   pure $
@@ -148,6 +165,19 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
         startIndex = fromIntegral startIndex + 1,
         resources = page'
       }
+
+-- | Translate a SCIM filter into a brig group name filter.
+-- Only @displayName co "..."@ and @displayName eq "..."@ are supported;
+-- anything else is rejected (RFC 7644 §3.4.2.2: 400 invalidFilter).
+-- @eq@ is case-insensitive: Group displayName is caseExact=false (RFC 7643 §8.7.1).
+scimFilterToNameFilter :: Scim.Filter -> Either Text GroupNameFilter
+scimFilterToNameFilter scimFilter = case scimFilter of
+  Scim.FilterAttrCompare (Scim.AttrPath schema "displayName" Nothing) compareOp (Scim.ValString str)
+    | isGroupSchema schema, Scim.OpCo <- compareOp -> Right (GroupNameContains str)
+    | isGroupSchema schema, Scim.OpEq <- compareOp -> Right (GroupNameEquals str)
+  _ -> Left (Scim.renderFilter scimFilter)
+  where
+    isGroupSchema = (`elem` [Nothing, Just Scim.Group20])
 
 scimUpdateUserGroupImpl ::
   forall r.

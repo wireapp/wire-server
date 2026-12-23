@@ -1806,7 +1806,7 @@ getUserGroups lusr searchString sortBy sortOrder pageSize lastName lastCreatedAt
           paginationState = case fromMaybe def sortBy of
             SortByName -> PaginationSortByName $ (,) <$> fmap userGroupNameToText lastName <*> lastId
             SortByCreatedAt -> PaginationSortByCreatedAt $ (,) <$> fmap fromUTCTimeMillis lastCreatedAt <*> lastId,
-          searchString,
+          nameFilter = GroupNameContains <$> searchString,
           includeMemberCount,
           includeChannels
         }
