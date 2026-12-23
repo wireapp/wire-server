@@ -138,13 +138,10 @@ scimGetUserGroupsImpl ::
 scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
   let startIndex = fromIntegral (max 0 $ maybe 0 (\n -> n - 1) mbStartIndex) :: Word
       mbCount' = fromIntegral . (max 0) <$> mbCount
-  mbNameContains <-
-    traverse
-      ( either (throw . ScimSubsystemInvalidFilter) pure
-          . scimFilterToNameContains
-      )
-      mbFilter
-  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameContains (Just ManagedByScim) startIndex mbCount'
+  mbNameFilter <-
+    either (throw . ScimSubsystemInvalidFilter) pure $
+      traverse scimFilterToNameFilter mbFilter
+  UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameFilter (Just ManagedByScim) startIndex mbCount'
   ScimSubsystemConfig scimBaseUri <- input
   let page' = map (toStoredGroup scimBaseUri) page
   pure $
@@ -156,16 +153,16 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
         resources = page'
       }
 
--- | Translate a SCIM filter into a brig @nameContains@ search string.
--- Only @displayName co "..."@ is supported; anything else is rejected
--- (RFC 7644 §3.4.2.2: 400 invalidFilter).
-scimFilterToNameContains :: Scim.Filter -> Either Text Text
-scimFilterToNameContains = \case
-  Scim.FilterAttrCompare
-    (Scim.AttrPath _schema "displayName" Nothing)
-    Scim.OpCo
-    (Scim.ValString str) -> Right str
-  other -> Left (Scim.renderFilter other)
+-- | Translate a SCIM filter into a brig group name filter.
+-- Only @displayName co "..."@ and @displayName eq "..."@ are supported;
+-- anything else is rejected (RFC 7644 §3.4.2.2: 400 invalidFilter).
+-- @eq@ is case-insensitive: Group displayName is caseExact=false (RFC 7643 §8.7.1).
+scimFilterToNameFilter :: Scim.Filter -> Either Text GroupNameFilter
+scimFilterToNameFilter scimFilter = case scimFilter of
+  Scim.FilterAttrCompare (Scim.AttrPath _schema "displayName" Nothing) compareOp (Scim.ValString str)
+    | Scim.OpCo <- compareOp -> Right (GroupNameContains str)
+    | Scim.OpEq <- compareOp -> Right (GroupNameEquals str)
+  _ -> Left (Scim.renderFilter scimFilter)
 
 scimUpdateUserGroupImpl ::
   forall r.

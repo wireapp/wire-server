@@ -34,6 +34,7 @@ import Data.Qualified
 import Data.Range
 import Data.Set qualified as Set
 import Data.Tagged (Tagged)
+import Data.Text qualified as T
 import Data.UUID qualified as UUID
 import Data.Vector qualified as V
 import Imports
@@ -305,14 +306,14 @@ spec = timeoutHook $ describe "UserGroupSubsystem.Interpreter" do
             getGroups
               (ownerId team)
               def
-                { searchString = Just (userGroupNameToText userGroupName)
+                { nameFilter = Just (GroupNameContains (userGroupNameToText userGroupName))
                 }
           getGroupsOutsider <-
             try $
               getGroups
                 (ownerId otherTeam)
                 def
-                  { searchString = Just (userGroupNameToText userGroupName)
+                  { nameFilter = Just (GroupNameContains (userGroupNameToText userGroupName))
                   }
           pure $
             getGroupAdmin === Just group1
@@ -339,13 +340,13 @@ spec = timeoutHook $ describe "UserGroupSubsystem.Interpreter" do
                 getGroups
                   (ownerId team1)
                   def
-                    { searchString = Just (userGroupNameToText userGroupName1)
+                    { nameFilter = Just (GroupNameContains (userGroupNameToText userGroupName1))
                     }
               getOtherGroups <-
                 getGroups
                   (ownerId team1)
                   def
-                    { searchString = Just (userGroupNameToText userGroupName2)
+                    { nameFilter = Just (GroupNameContains (userGroupNameToText userGroupName2))
                     }
 
               pure $
@@ -360,16 +361,46 @@ spec = timeoutHook $ describe "UserGroupSubsystem.Interpreter" do
         let newGroups = [newUserGroup (either undefined Imports.id $ userGroupNameFromText name) | name <- ["1", "2", "2", "33"]]
         groups <- (\ng -> passTime 1 >> createGroup (ownerId team1) ng) `mapM` newGroups
 
-        get0 <- getGroups (ownerId team1) def {searchString = Just "nope"}
-        get1 <- getGroups (ownerId team1) def {searchString = Just "1"}
-        get2 <- getGroups (ownerId team1) def {searchString = Just "2"}
-        get3 <- getGroups (ownerId team1) def {searchString = Just "3"}
+        get0 <- getGroups (ownerId team1) def {nameFilter = Just (GroupNameContains "nope")}
+        get1 <- getGroups (ownerId team1) def {nameFilter = Just (GroupNameContains "1")}
+        get2 <- getGroups (ownerId team1) def {nameFilter = Just (GroupNameContains "2")}
+        get3 <- getGroups (ownerId team1) def {nameFilter = Just (GroupNameContains "3")}
 
         pure do
           get0.page `shouldBe` []
           get1.page `shouldBe` userGroupToMeta <$> [head groups]
           get2.page `shouldBe` userGroupToMeta <$> [groups !! 2, groups !! 1]
           get3.page `shouldBe` userGroupToMeta <$> [groups !! 3]
+
+    modifyMaxSuccess (const 10)
+      . prop "getGroups: name filters are case-insensitive; nameEquals matches the whole name only"
+      $ \(WithMods team :: WithMods '[AtLeastOneNonAdmin] ArbitraryTeam)
+         -- 3999: leave room for extraChar within the 4000-char name limit
+         ((fromRange -> target) :: Range 1 3999 Text)
+         (extraChar :: Char)
+         (decoyNames :: [UserGroupName]) -> do
+          let extended = target <> T.singleton extraChar
+              query = T.toLower target
+              -- decoys must not match a search for target
+              decoys =
+                filter (not . (query `T.isInfixOf`) . T.toLower) $
+                  userGroupNameToText <$> decoyNames
+              mkNewGroup = newUserGroup . either (error . show) Imports.id . userGroupNameFromText
+              runDeps = runDependenciesFailOnError (allUsers team) (galleyTeam team)
+          runDeps . interpretUserGroupSubsystem $ do
+            forM_ decoys $ createGroup (ownerId team) . mkNewGroup
+            -- passTime: distinct createdAt, so the newest-first result order is deterministic
+            groups <- forM [target, extended] $ \groupName ->
+              passTime 1 >> createGroup (ownerId team) (mkNewGroup groupName)
+
+            let getGroupsBy nameFilter = getGroups (ownerId team) def {nameFilter = Just nameFilter}
+            getContains <- getGroupsBy (GroupNameContains query)
+            getEquals <- getGroupsBy (GroupNameEquals query)
+
+            pure do
+              -- default sort order: newest first
+              getContains.page `shouldBe` userGroupToMeta <$> reverse groups
+              getEquals.page `shouldBe` userGroupToMeta <$> [head groups]
 
     prop "getGroups: pagination (happy flow)" $ do
       \(WithMods team1 :: WithMods '[AtLeastOneNonAdmin] ArbitraryTeam)

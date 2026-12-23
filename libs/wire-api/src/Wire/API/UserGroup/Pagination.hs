@@ -29,12 +29,20 @@ import Wire.API.User.Profile
 import Wire.API.UserGroup
 import Wire.Arbitrary as Arbitrary
 
+-- | How to match user group names.
+data GroupNameFilter
+  = -- | Case-insensitive substring match.
+    GroupNameContains Text
+  | -- | Exact, case-insensitive match.
+    GroupNameEquals Text
+  deriving (Eq, Show)
+
 -- | Request for a paginated list of user groups.
 --
 -- (This is not technically API, but since it is used by several
 -- different wire-subsystems we've moved it here anyway.)
 data UserGroupPageRequest = UserGroupPageRequest
-  { searchString :: Maybe Text,
+  { nameFilter :: Maybe GroupNameFilter,
     managedByFilter :: Maybe ManagedBy,
     paginationState :: PaginationState UserGroupId,
     sortOrder :: SortOrder,
@@ -46,7 +54,7 @@ data UserGroupPageRequest = UserGroupPageRequest
 instance Default UserGroupPageRequest where
   def =
     UserGroupPageRequest
-      { searchString = Nothing,
+      { nameFilter = Nothing,
         managedByFilter = Nothing,
         paginationState = PaginationSortByCreatedAt Nothing, -- default sort by is 'createdAt', with no state
         sortOrder = Desc,

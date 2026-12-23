@@ -264,8 +264,9 @@ groupMatchIdName tid req =
     : managedByClause
       <> nameClause
   where
-    nameClause = case req.searchString of
-      Just name -> [like "ug.name" name]
+    nameClause = case req.nameFilter of
+      Just (GroupNameContains name) -> [like "ug.name" name]
+      Just (GroupNameEquals name) -> [clause1 "lower(ug.name)" "=" (T.toLower name)]
       Nothing -> []
     managedByClause = case req.managedByFilter of
       Just managedBy -> [clause1 "ug.managed_by" "=" (managedByToInt32 managedBy)]

@@ -140,7 +140,7 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
       dropAfterPageSize,
       dropBeforeStart,
       orderByKeys,
-      narrowToSearchString,
+      narrowToName,
       narrowToManagedBy,
       narrowToTeam ::
         [((TeamId, UserGroupId), UserGroup)] -> [((TeamId, UserGroupId), UserGroup)]
@@ -149,7 +149,7 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
       dropAfterPageSize
         . dropBeforeStart
         . orderByKeys
-        . narrowToSearchString
+        . narrowToName
         . narrowToManagedBy
         . narrowToTeam
 
@@ -158,8 +158,12 @@ getUserGroupsWithMembersImpl tid UserGroupPageRequest {..} = do
     narrowToManagedBy =
       filter (\(_, ug) -> maybe True (== ug.managedBy) managedByFilter)
 
-    narrowToSearchString =
-      filter (\(_, ug) -> maybe True (`T.isInfixOf` userGroupNameToText ug.name) searchString)
+    narrowToName = case nameFilter of
+      Nothing -> Imports.id
+      Just (GroupNameContains needle) -> filter ((T.toLower needle `T.isInfixOf`) . lowerName)
+      Just (GroupNameEquals name) -> filter ((T.toLower name ==) . lowerName)
+      where
+        lowerName (_, grp) = T.toLower (userGroupNameToText grp.name)
 
     orderByKeys = Imports.sortBy cmp
       where

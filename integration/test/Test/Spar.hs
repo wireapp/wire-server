@@ -1106,9 +1106,9 @@ testSparScimGroupFilterDisplayNameEq = do
   -- Decoy: would match if `eq` were treated as substring (`co`) search.
   createScimUserGroup OwnDomain tok (mkScimGroup (name <> "-old") []) >>= assertStatus 201
 
-  let entraQuery n =
+  let entraQuery groupName =
         [ ("excludedAttributes", "members"),
-          ("filter", "displayName eq \"" <> n <> "\"")
+          ("filter", "displayName eq \"" <> groupName <> "\"")
         ]
       assertSingleHit resp = do
         resp.status `shouldMatchInt` 200
@@ -1120,16 +1120,27 @@ testSparScimGroupFilterDisplayNameEq = do
   getScimUserGroupsWithQuery OwnDomain tok (entraQuery name) `bindResponse` assertSingleHit
 
   -- RFC 7643 §8.7.1: Group displayName is caseExact=false.
-  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO-gROUP") `bindResponse` assertSingleHit
+  getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO-gROUP")
+    `bindResponse` assertSingleHit
 
--- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter.
+-- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter,
+-- in the error response format of RFC 7644 §3.12.
 testSparScimGroupFilterUnsupportedOperator :: (HasCallStack) => App ()
 testSparScimGroupFilterUnsupportedOperator = do
   (owner, _, _) <- createTeam OwnDomain 1
   tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
   filterScimUserGroup OwnDomain tok (Just "displayName sw \"sso\"") `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 400
-    resp.json %. "scimType" `shouldMatch` "invalidFilter"
+    let scimContentType =
+          (fromString "Content-Type", fromString "application/scim+json;charset=utf-8")
+    resp.headers `shouldContain` [scimContentType]
+    resp.json
+      `shouldMatch` object
+        [ "schemas" .= ["urn:ietf:params:scim:api:messages:2.0:Error" :: String],
+          "status" .= "400",
+          "scimType" .= "invalidFilter",
+          "detail" .= "Unsupported filter: displayName sw \"sso\""
+        ]
 
 testSparScimUpdateUserGroup :: (HasCallStack) => App ()
 testSparScimUpdateUserGroup = do

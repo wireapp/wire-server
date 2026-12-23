@@ -168,7 +168,12 @@ filterScimUserGroupPaginate domain token mbFilter mbStartIndex mbCount =
     <> maybe [] (\startIndex -> [("startIndex", show startIndex)]) mbStartIndex
     <> maybe [] (\count -> [("count", show count)]) mbCount
 
-getScimUserGroupsWithQuery :: (HasCallStack, MakesValue domain) => domain -> String -> [(String, String)] -> App Response
+getScimUserGroupsWithQuery ::
+  (HasCallStack, MakesValue domain) =>
+  domain ->
+  String ->
+  [(String, String)] ->
+  App Response
 getScimUserGroupsWithQuery domain token queryParams = do
   req <- baseRequest domain Spar Versioned "/scim/v2/Groups"
   submit "GET" $ req

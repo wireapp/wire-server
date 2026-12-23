@@ -1,2 +1,3 @@
-SCIM `GET /Groups` with an unsupported filter (e.g. `displayName eq "..."`) now
-returns 400 `invalidFilter` instead of 500, as required by RFC 7644 §3.4.2.2.
+SCIM `GET /Groups` now supports `displayName eq "..."` (case-insensitive, RFC
+7643 §8.7.1), as used by Microsoft Entra. Other unsupported filters return 400
+`invalidFilter` instead of 500, as required by RFC 7644 §3.4.2.2.

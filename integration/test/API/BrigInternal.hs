@@ -70,6 +70,16 @@ createUser domain cu = do
                ]
         )
 
+getUserGroupsInternal ::
+  (HasCallStack, MakesValue domain) =>
+  domain ->
+  String ->
+  [(String, String)] ->
+  App Response
+getUserGroupsInternal domain tid queryParams = do
+  req <- baseRequest domain Brig Unversioned $ joinHttpPath ["i", "user-groups", tid]
+  submit "GET" $ req & addQueryParams (("startIndex", "0") : queryParams)
+
 -- | https://staging-nginz-https.zinfra.io/api-internal/swagger-ui/brig/#/brig/get_i_users
 getUsersId :: (HasCallStack, MakesValue domain) => domain -> [String] -> App Response
 getUsersId domain ids = do
