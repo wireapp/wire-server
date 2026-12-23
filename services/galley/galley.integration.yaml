@@ -298,3 +298,4 @@ postgresMigration:
   userKey: cassandra
   scimExternalIds: cassandra
   scimUserMeta: cassandra
+  proposals: postgresql

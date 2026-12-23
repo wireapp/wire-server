@@ -1,0 +1,2 @@
+Add PostgreSQL implementation of MLS Proposals, selected with `postgresMigration.proposals` (`cassandra` or `postgresql`)
+Expired `mls_proposal_refs` rows in PostgreSQL are deleted by the `expire-mls-proposal-refs` periodic job of background-worker (Arbiter `expirations` queue), every 5 minutes, at most 10 000 rows per run; nothing to enable, and reads keep filtering expired rows between runs.

@@ -417,7 +417,7 @@ checkReferences allPendingProposals commit = do
   -- rejected unnecessarily.
   unless (null missingProposals) $ do
     let getDeletedIndex prop = case (prop.origin, prop.proposal.value) of
-          (Just ProposalOriginBackend, RemoveProposal i) -> Just i
+          (ProposalOriginBackend, RemoveProposal i) -> Just i
           _ -> Nothing
     let deletedIndices = Set.fromList $ foldMap (toList . getDeletedIndex) includedProposals
     for_ missingProposals $ \prop -> do

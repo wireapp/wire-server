@@ -158,6 +158,7 @@ import Wire.ParseException
 import Wire.PostgresMigrationOpts (migrationToPostgresqlUnsupported)
 import Wire.ProposalStore (ProposalStore)
 import Wire.ProposalStore.Cassandra
+import Wire.ProposalStore.Postgres
 import Wire.RateLimit
 import Wire.RateLimit.Interpreter
 import Wire.Rpc
@@ -356,7 +357,8 @@ validateOptions o = do
   either error pure $
     sequenceA_
       [ migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.teamStore" ((o ^. O.postgresMigration).teamStore),
-        migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.clients" ((o ^. O.postgresMigration).clients)
+        migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.clients" ((o ^. O.postgresMigration).clients),
+        migrationToPostgresqlUnsupported "galley.yaml: postgresMigration.proposals" ((o ^. O.postgresMigration).proposals)
       ]
   conversationCodeURISettings o
 
@@ -520,6 +522,14 @@ evalGalley e =
           PostgresqlStorage -> interpretUserClientIndexStoreToPostgres
           MigrationToPostgresql ->
             error "galley.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Galley.App.validateOptions)"
+      -- There is no data migration for proposals. 'validateOptions' rejects
+      -- 'MigrationToPostgresql' at startup.
+      proposalStoreInterpreter =
+        case (e ^. options . postgresMigration).proposals of
+          CassandraStorage -> interpretProposalStoreToCassandra
+          PostgresqlStorage -> interpretProposalStoreToPostgres
+          MigrationToPostgresql ->
+            error "galley.yaml: postgresMigration.proposals: 'migration-to-postgresql' should have been rejected at startup (Galley.App.validateOptions)"
       localUnit = toLocalUnsafe (e ^. options . settings . federationDomain) ()
       teamSubsystemConfig =
         TeamSubsystemConfig
@@ -639,7 +649,7 @@ evalGalley e =
         . randomToIO
         . runHashPassword e._options._settings._passwordHashingOptions
         . interpretRateLimit e._passwordHashingRateLimitEnv
-        . interpretProposalStoreToCassandra
+        . proposalStoreInterpreter
         . convCodesStoreInterpreter
         . userClientIndexStoreInterpreter
         . interpretMeetingsStoreToPostgres

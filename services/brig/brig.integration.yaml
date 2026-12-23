@@ -197,6 +197,7 @@ postgresMigration:
   userKey: cassandra
   scimExternalIds: cassandra
   scimUserMeta: cassandra
+  proposals: postgresql
 
 optSettings:
   setActivationTimeout: 4

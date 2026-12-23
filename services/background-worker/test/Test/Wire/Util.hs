@@ -68,7 +68,8 @@ testEnv = do
             federationDomainConfig = CassandraStorage,
             userKey = CassandraStorage,
             scimExternalIds = CassandraStorage,
-            scimUserMeta = CassandraStorage
+            scimUserMeta = CassandraStorage,
+            proposals = CassandraStorage
           }
   statuses <- newIORef mempty
   backendNotificationMetrics <- mkBackendNotificationMetrics

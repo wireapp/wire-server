@@ -204,7 +204,8 @@ mkEnv opts galleyOpts = do
   either error pure $
     sequenceA_
       [ migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.teamStore" opts.postgresMigration.teamStore,
-        migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.clients" opts.postgresMigration.clients
+        migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.clients" opts.postgresMigration.clients,
+        migrationToPostgresqlUnsupported "background-worker.yaml: postgresMigration.proposals" opts.postgresMigration.proposals
       ]
   hasqlPool <- initPostgresPool opts.postgresqlPool galleyOpts._postgresql galleyOpts._postgresqlPassword
   arbiterConnStr <- mkArbiterConnectionString galleyOpts._postgresql galleyOpts._postgresqlPassword
