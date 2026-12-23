@@ -1125,6 +1125,30 @@ testSparScimGroupFilterDisplayNameEq = do
   getScimUserGroupsWithQuery OwnDomain tok (entraQuery "sSO_gROUP%")
     `bindResponse` assertSingleHit
 
+-- | Test non-ASCII group names.
+--
+-- Case folding of non-ASCII characters depends on the Postgres locale
+-- ("collation"): this would fail if the database used the @C@ locale. By
+-- default, Postgresql Docker images use `en_US.utf8`.
+testSparScimGroupFilterDisplayNameEqNonAscii :: (HasCallStack) => App ()
+testSparScimGroupFilterDisplayNameEqNonAscii = do
+  (owner, _, _) <- createTeam OwnDomain 1
+  tok <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+
+  let name = "Équipe Zürich"
+  targetId <- createScimUserGroup OwnDomain tok (mkScimGroup name []) >>= getJSON 201 >>= objId
+  -- Decoy: would match if accents were ignored.
+  createScimUserGroup OwnDomain tok (mkScimGroup "Equipe Zurich" []) >>= assertStatus 201
+
+  for_ [name, "équipe zürich", "ÉQUIPE ZÜRICH"] $ \searchName ->
+    filterScimUserGroup OwnDomain tok (Just $ "displayName eq \"" <> searchName <> "\"")
+      `bindResponse` \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "totalResults" `shouldMatchInt` 1
+        grp <- resp.json %. "Resources" >>= asList >>= assertOne
+        grp %. "id" `shouldMatch` targetId
+        grp %. "displayName" `shouldMatch` name
+
 -- | RFC 7644 §3.4.2.2: unsupported filters must be rejected with 400 invalidFilter,
 -- in the error response format of RFC 7644 §3.12.
 testSparScimGroupFilterUnsupportedOperator :: (HasCallStack) => App ()
