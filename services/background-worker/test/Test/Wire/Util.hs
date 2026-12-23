@@ -69,7 +69,6 @@ testEnv = do
             userKey = CassandraStorage,
             scimExternalIds = CassandraStorage,
             scimUserMeta = CassandraStorage,
-            userKey = CassandraStorage,
             proposals = CassandraStorage
           }
   statuses <- newIORef mempty
