@@ -2514,6 +2514,14 @@ in Cassandra.
   migrating other stores. Keep that setting until an MLS key package data
   migration is available. Brig rejects `migration-to-postgresql` for
   `mlsKeyPackages` at startup.
+- **New installations.** Set `galley.config.postgresMigration.proposals` to
+  `postgresql` from the start to store pending MLS proposals in PostgreSQL.
+- **Existing Cassandra installations.** Keep
+  `galley.config.postgresMigration.proposals` set to `cassandra` while
+  migrating other stores. Keep these settings until an MLS proposals data
+  migration is available. Migrating pending MLS proposals is not supported:
+  Galley and background-worker reject `migration-to-postgresql` for `proposals`
+  at startup.
 
 `spar` reads the same `galley.config.postgresMigration` block as `brig`,
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
@@ -2575,7 +2583,7 @@ The current settings and their background-worker flags are:
 - `teamStore` -> none. There is no migration of existing team data (teams, team members and their legal hold status, user -> team index), and `migration-to-postgresql` is rejected at startup by galley and background-worker. Only use a PostgreSQL setting on installations without team data in Cassandra.
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
-- `proposals` -> none. Pending MLS proposal refs are short-lived (they expire after 28 days); `migration-to-postgresql` behaves like `cassandra` and there is no backfill.
+- `proposals` -> none. Covers the pending MLS proposals used by Galley and background-worker. Data migration is not supported: only `cassandra` and `postgresql` are accepted, and Galley and background-worker refuse to start with `migration-to-postgresql`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2628,6 +2636,7 @@ them with the expected schema.
          notifications: cassandra
          clients: cassandra
          mlsKeyPackages: cassandra
+         proposals: cassandra
    background-worker:
      config:
        migrateConversations: false

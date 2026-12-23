@@ -409,12 +409,13 @@ runBackgroundWorkerEffects env extEnv requestId mJobId =
       PostgresqlStorage -> interpretUserClientIndexStoreToPostgres
       MigrationToPostgresql ->
         error "background-worker.yaml: postgresMigration.clients: 'migration-to-postgresql' should have been rejected at startup (Wire.BackgroundWorker.Env.mkEnv)"
-    -- Same selection as galley: there is no copy loop, so the legacy
-    -- migration setting degrades to Cassandra-only reads/writes.
+    -- Same selection as galley. There is no data migration for proposals.
+    -- 'mkEnv' rejects 'MigrationToPostgresql' at startup.
     proposalStoreInterpreter = case env.postgresMigration.proposals of
       CassandraStorage -> interpretProposalStoreToCassandra
-      MigrationToPostgresql -> interpretProposalStoreToCassandra
       PostgresqlStorage -> interpretProposalStoreToPostgres
+      MigrationToPostgresql ->
+        error "background-worker.yaml: postgresMigration.proposals: 'migration-to-postgresql' should have been rejected at startup (Wire.BackgroundWorker.Env.mkEnv)"
     legalHoldEnv =
       let makeReq fpr url rb = makeVerifiedRequestIO env.logger extEnv fpr url rb
           makeReqFresh fpr url rb = makeVerifiedRequestFreshManagerIO env.logger fpr url rb
