@@ -85,7 +85,7 @@ spec:
               mountPath: "/certs/elasticsearch"
           {{- end }}
           {{- if .Values.migrateData.additionalVolumeMounts }}
-          {{ toYaml .Values.migrateData.additionalVolumeMounts | nindent 10 }}
+          {{ toYaml .Values.migrateData.additionalVolumeMounts | nindent 12 }}
           {{- end }}
       volumes:
         {{- if hasKey .Values.secrets "elasticsearch" }}
