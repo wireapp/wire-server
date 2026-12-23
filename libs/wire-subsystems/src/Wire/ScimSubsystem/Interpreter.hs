@@ -143,7 +143,14 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
       traverse scimFilterToNameFilter mbFilter
   UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameFilter (Just ManagedByScim) startIndex mbCount'
   ScimSubsystemConfig scimBaseUri <- input
-  let page' = map (toStoredGroup scimBaseUri) page
+  -- FUTUREWORK: remove once no brig predates `nameEquals`. During a rolling
+  -- deploy an old brig ignores the unknown query param and returns all SCIM
+  -- groups; never return a group that does not match an `eq` filter.
+  -- (`totalResults` and paging are still off against such a brig.)
+  let matchesNameFilter g = case mbNameFilter of
+        Just (GroupNameEquals n) -> Text.toLower (userGroupNameToText g.name) == Text.toLower n
+        _ -> True
+      page' = map (toStoredGroup scimBaseUri) (filter matchesNameFilter page)
   pure $
     Scim.ListResponse
       { schemas = [Scim.ListResponse20],

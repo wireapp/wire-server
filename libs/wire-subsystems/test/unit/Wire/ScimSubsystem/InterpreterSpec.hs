@@ -131,6 +131,24 @@ displayNameFilter compareOp =
     compareOp
     . Scim.ValString
 
+-- | Simulate a brig that predates the @nameEquals@ query param (rolling
+-- deploy): it ignores 'GroupNameEquals' and returns all groups.
+-- ScimSubsystem is interpreted here so its brig calls can be rewritten,
+-- then forwarded to the regular brig mock.
+withLegacyBrig :: Sem AllDependencies a -> Sem AllDependencies a
+withLegacyBrig =
+  raise
+    . subsume @BrigAPIAccess
+    . rewrite dropNameEquals
+    . interpretScimSubsystem
+    . raiseUnder @BrigAPIAccess
+  where
+    dropNameEquals :: BrigAPIAccess m x -> BrigAPIAccess m x
+    dropNameEquals = \case
+      GetGroupsInternal tid (Just (GroupNameEquals _)) managedBy startIndex mbCount ->
+        GetGroupsInternal tid Nothing managedBy startIndex mbCount
+      other -> other
+
 -- | Operators 'scimFilterToNameFilter' does not support.
 unsupportedOp :: Gen Scim.CompareOp
 unsupportedOp = elements $ filter (`notElem` [Scim.OpCo, Scim.OpEq]) [minBound ..]
@@ -212,6 +230,22 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
                 found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
                   scimGetUserGroups team.tid (Just eqFilter) Nothing Nothing
                 pure ((.thing.id) <$> found.resources, [target.thing.id])
+         in case have of
+              Left err -> counterexample ("Left: " <> show err) False
+              Right (found, want) -> found === want
+
+    prop "eq filters out non-matching groups from a legacy brig that ignores nameEquals" $
+      \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
+        let mkGroup groupName = Group.Group {schemas = [], displayName = groupName, members = []}
+            eqFilter = displayNameFilter Scim.OpEq name
+            have =
+              runDependencies (UGS.allUsers team) (UGS.galleyTeam team) . withLegacyBrig $ do
+                target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                _decoy <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
+                _unrelated <- scimCreateUserGroup team.tid (mkGroup ("x-" <> name))
+                found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
+                  scimGetUserGroups team.tid (Just eqFilter) Nothing Nothing
+                pure (((.thing.id) <$> found.resources, found.itemsPerPage), ([target.thing.id], 1))
          in case have of
               Left err -> counterexample ("Left: " <> show err) False
               Right (found, want) -> found === want
