@@ -43,7 +43,7 @@ created one (in case the CA is provided as PEM string.)
 {{- if .elasticsearch.tlsCaSecretRef -}}
 {{ .elasticsearch.tlsCaSecretRef.name }}
 {{- else }}
-{{- printf "%s-ca" (include "fullname" .) -}}
+{{- print "elasticsearch-index-ca" -}}
 {{- end -}}
 {{- end -}}
 
