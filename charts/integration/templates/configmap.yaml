@@ -214,8 +214,8 @@ data:
     cassandra:
       host: {{ .Values.config.cassandra.host }}
       port: {{ .Values.config.cassandra.port }}
-      {{- if eq (include "useCassandraTLS" .Values.config) "true" }}
-      tlsCa: /etc/wire/galley/cassandra/{{- (include "tlsSecretRef" .Values.config | fromYaml).key }}
+      {{- if eq (include "integration.useCassandraTLS" .Values.config) "true" }}
+      tlsCa: /etc/wire/galley/cassandra/{{- include "integration.cassandraTlsSecretKey" .Values.config }}
       {{- end }}
 
     federation-v0:

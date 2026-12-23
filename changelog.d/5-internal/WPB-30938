@@ -1,0 +1,1 @@
+integration chart: use the configured Cassandra CA certificate also when the chart is deployed as part of the `wire-server` chart.
