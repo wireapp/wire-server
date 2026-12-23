@@ -2465,6 +2465,23 @@ CREATE TABLE public.subconversation (
 ALTER TABLE public.subconversation OWNER TO "wire-server";
 
 --
+-- Name: subconversation_guests; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.subconversation_guests (
+    conv uuid NOT NULL,
+    subconv text NOT NULL,
+    user_id uuid NOT NULL,
+    inviter_id uuid NOT NULL,
+    inviter_domain text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE public.subconversation_guests OWNER TO "wire-server";
+
+--
 -- Name: team; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -3187,6 +3204,14 @@ ALTER TABLE ONLY public.scim_user_times
 
 ALTER TABLE ONLY public.subconversation
     ADD CONSTRAINT subconversation_pkey PRIMARY KEY (conv_id, subconv_id);
+
+
+--
+-- Name: subconversation_guests subconversation_guests_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.subconversation_guests
+    ADD CONSTRAINT subconversation_guests_pkey PRIMARY KEY (conv, subconv, user_id);
 
 
 --

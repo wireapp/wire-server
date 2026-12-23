@@ -27,6 +27,7 @@ import Imports hiding (head)
 import Servant
 import Servant.OpenApi.Internal.Orphans ()
 import Wire.API.Conversation
+import Wire.API.Conversation.CallGuest
 import Wire.API.Conversation.Code
 import Wire.API.Conversation.Protocol
 import Wire.API.Conversation.Role
@@ -737,6 +738,77 @@ type ConversationAPI =
                         "The group information"
                         GroupInfoData
                     )
+           )
+    -- This endpoint can lead to the following events being sent:
+    -- - CallGuestAdd event to the parent's local members, the current call
+    --   guests and the invited users
+    :<|> Named
+           "add-call-guests"
+           ( Summary "Invite users into the conference call of an MLS 1:1 conversation"
+               :> Description
+                    "Only the `conference` subconversation of a local MLS 1:1 conversation is supported. \
+                    \The invited users can join the call (the subconversation) without becoming members of the \
+                    \conversation. Invitations expire after 24 hours. Returns the full current list of call guests."
+               :> From 'V20
+               :> CanThrow 'ConvNotFound
+               :> CanThrow 'ConvAccessDenied
+               :> CanThrow 'NotConnected
+               :> CanThrow 'CallInvitationsDisabled
+               :> CanThrow 'TooManyCallGuests
+               :> CanThrow 'InvalidCallGuestOperation
+               :> ZLocalUser
+               :> "conversations"
+               :> QualifiedCapture "cnv" ConvId
+               :> "subconversations"
+               :> Capture "subconv" SubConvId
+               :> "guests"
+               :> ReqBody '[JSON] AddCallGuestsRequest
+               :> MultiVerb1
+                    'POST
+                    '[JSON]
+                    (Respond 200 "The current call guests" CallGuestList)
+           )
+    :<|> Named
+           "get-call-guests"
+           ( Summary "List the guests of the conference call of an MLS 1:1 conversation"
+               :> Description "Allowed for members of the conversation and for current call guests."
+               :> From 'V20
+               :> CanThrow 'ConvNotFound
+               :> CanThrow 'ConvAccessDenied
+               :> CanThrow 'InvalidCallGuestOperation
+               :> ZLocalUser
+               :> "conversations"
+               :> QualifiedCapture "cnv" ConvId
+               :> "subconversations"
+               :> Capture "subconv" SubConvId
+               :> "guests"
+               :> MultiVerb1
+                    'GET
+                    '[JSON]
+                    (Respond 200 "The current call guests" CallGuestList)
+           )
+    -- This endpoint can lead to the following events being sent:
+    -- - CallGuestRemove event to the parent's local members, the current call
+    --   guests and the removed user
+    :<|> Named
+           "remove-call-guest"
+           ( Summary "Remove a guest from the conference call of an MLS 1:1 conversation"
+               :> Description "Allowed for members of the conversation, and for a call guest removing themself."
+               :> From 'V20
+               :> CanThrow 'ConvNotFound
+               :> CanThrow 'ConvAccessDenied
+               :> CanThrow 'InvalidCallGuestOperation
+               :> ZLocalUser
+               :> "conversations"
+               :> QualifiedCapture "cnv" ConvId
+               :> "subconversations"
+               :> Capture "subconv" SubConvId
+               :> "guests"
+               :> QualifiedCapture "usr" UserId
+               :> MultiVerb1
+                    'DELETE
+                    '[JSON]
+                    (RespondEmpty 204 "Call guest removed")
            )
     -- This endpoint can lead to the following events being sent:
     -- - ConvCreate event to members

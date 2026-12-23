@@ -1,0 +1,1 @@
+Messages and commits to a subconversation are now authorised against the stored parent conversation instead of the conversation type encoded in the group id, so non-members can no longer send to the subconversation of an existing MLS 1:1 conversation. Resetting a subconversation now mints its new group id with the same conversation type as a newly created subconversation.

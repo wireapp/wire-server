@@ -186,6 +186,10 @@ data GalleyError
   | CodeStoreNotFound
   | MLSHistoryClientConflict
   | MLSHistoryClientDuplication
+  | CallInvitationsDisabled
+  | TooManyCallGuests
+  | InvalidCallGuestOperation
+  | CallGuestForbidden
   deriving (Show, Eq, Generic)
   deriving (FromJSON, ToJSON) via (CustomEncoded GalleyError)
 
@@ -392,6 +396,14 @@ type instance MapError 'MLSHistoryClientConflict = 'StaticError 400 "mls-history
 
 type instance MapError 'MLSHistoryClientDuplication = 'StaticError 400 "mls-history-client-duplication" "An MLS group can have at most one history client"
 
+type instance MapError 'CallInvitationsDisabled = 'StaticError 403 "call-invitations-disabled" "Call invitations are not enabled for this user"
+
+type instance MapError 'TooManyCallGuests = 'StaticError 409 "too-many-call-guests" "Maximum number of call guests reached"
+
+type instance MapError 'InvalidCallGuestOperation = 'StaticError 400 "invalid-op" "Invalid call guest operation"
+
+type instance MapError 'CallGuestForbidden = 'StaticError 403 "call-guest-forbidden" "Call guests are not allowed to perform this operation"
+
 --------------------------------------------------------------------------------
 -- Meeting errors
 
@@ -541,6 +553,7 @@ data TeamFeatureError
   | EmptyDownloadLocation
   | InvalidStatusUpdate
   | MeetingsPremiumNotLicensed
+  | CallInvitationsNotLicensed
 
 instance IsSwaggerError TeamFeatureError where
   -- Do not display in Swagger
@@ -576,6 +589,8 @@ instance (Member (Error DynError) r) => ServerEffect (Error TeamFeatureError) r 
     InvalidStatusUpdate -> DynError 400 "invalid-status-update" "Status must be enabled and lock status must be unlocked"
     MeetingsPremiumNotLicensed ->
       DynError 403 "id-feature-error" "Meetings premium configuration exceeds this backend's license"
+    CallInvitationsNotLicensed ->
+      DynError 403 "id-feature-error" "Call invitations are not licensed on this backend"
 
 type instance ErrorEffect TeamFeatureError = Error TeamFeatureError
 

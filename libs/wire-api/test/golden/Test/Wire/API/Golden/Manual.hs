@@ -213,7 +213,9 @@ tests =
         testObjects
           [ (testObject_Event_conversation_manual_1, "testObject_Event_conversation_manual_1.json"),
             (testObject_Event_conversation_manual_2, "testObject_Event_conversation_manual_2.json"),
-            (testObject_Event_conversation_manual_3, "testObject_Event_conversation_manual_3.json")
+            (testObject_Event_conversation_manual_3, "testObject_Event_conversation_manual_3.json"),
+            (testObject_Event_conversation_manual_4, "testObject_Event_conversation_manual_4.json"),
+            (testObject_Event_conversation_manual_5, "testObject_Event_conversation_manual_5.json")
           ],
       testGroup "MeetingEvent" $
         testObjects

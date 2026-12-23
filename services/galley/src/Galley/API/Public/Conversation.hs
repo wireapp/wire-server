@@ -67,6 +67,9 @@ conversationAPI =
     <@> mkNamedAPI @"leave-subconversation" leaveSubConversation
     <@> mkNamedAPI @"delete-subconversation" deleteSubConversation
     <@> mkNamedAPI @"get-subconversation-group-info" getSubConversationGroupInfo
+    <@> mkNamedAPI @"add-call-guests" addCallGuests
+    <@> mkNamedAPI @"get-call-guests" listCallGuests
+    <@> mkNamedAPI @"remove-call-guest" removeCallGuest
     <@> mkNamedAPI @"create-one-to-one-conversation@v2" (\lusr conn req -> toLegacyOwnConversation <$$> createOne2OneConversation lusr conn req)
     <@> mkNamedAPI @"create-one-to-one-conversation@v6" (\lusr conn req -> toLegacyOwnConversation <$$> createOne2OneConversation lusr conn req)
     <@> mkNamedAPI @"create-one-to-one-conversation@v15" (\lusr conn req -> toLegacyOwnConversation <$$> createOne2OneConversation lusr conn req)

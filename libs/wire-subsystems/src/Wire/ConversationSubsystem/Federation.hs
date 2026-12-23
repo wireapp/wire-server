@@ -77,6 +77,7 @@ import Wire.API.Team.FeatureFlags (FeatureFlags)
 import Wire.API.User (BaseProtocolTag (..))
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.CodeStore
 import Wire.ConversationStore qualified as E
 import Wire.ConversationSubsystem.Action
@@ -117,6 +118,7 @@ import Wire.Util
 
 onClientRemoved ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member E.ConversationStore r,
     Member ExternalAccess r,
     Member (Error FederationError) r,
@@ -348,6 +350,7 @@ filterSystemNotificationRecipients requestingDomain conversation users = do
 -- as of now this will not generate the necessary events on the leaver's domain
 leaveConversation ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member E.ConversationStore r,
     Member (Error InternalError) r,
     Member ExternalAccess r,
@@ -501,6 +504,7 @@ sendMessage originDomain msr = do
 
 onUserDeleted ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member E.ConversationStore r,
     Member E.FireAndForget r,
     Member (Error FederationError) r,
@@ -564,6 +568,7 @@ onUserDeleted origDomain udcn = do
 updateConversation ::
   forall r.
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member CodeStore r,
     Member E.FireAndForget r,
@@ -701,6 +706,7 @@ handleMLSMessageErrors onError =
 
 sendMLSCommitBundle ::
   ( Member MeetingNotifier r,
+    Member CallGuestStore r,
     Member BackendNotificationQueueAccess r,
     Member BrigAPIAccess r,
     Member E.ConversationStore r,
@@ -769,6 +775,7 @@ sendMLSCommitBundle remoteDomain msr = handleMLSMessageErrors Imports.id $ do
 
 sendMLSMessage ::
   ( Member BackendNotificationQueueAccess r,
+    Member CallGuestStore r,
     Member BrigAPIAccess r,
     Member E.ConversationStore r,
     Member ExternalAccess r,
@@ -810,6 +817,7 @@ sendMLSMessage remoteDomain msr = handleMLSMessageErrors MLSMessageResponseV5Err
 
 sendMLSTargetedMessage ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     -- See 'escapeLeafIndexError': this error must escape the in-band
     -- 'MLSMessageResponseError' channel to preserve the sender-side 533.
     Member (Error DynError) r,
@@ -874,6 +882,7 @@ sendMLSTargetedMessage remoteDomain req = handleMLSMessageErrors MLSMessageRespo
 
 sendMLSTransientMessage ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member BackendNotificationQueueAccess r,
     Member E.ConversationStore r,
@@ -913,6 +922,8 @@ sendMLSTransientMessage remoteDomain req = handleMLSMessageErrors MLSMessageResp
 
 getSubConversationForRemoteUser ::
   ( Member E.ConversationStore r,
+    Member CallGuestStore r,
+    Member Now r,
     Member (Input (Local ())) r,
     Member TeamSubsystem r
   ) =>
@@ -967,6 +978,7 @@ leaveSubConversation domain lscr = do
 
 deleteSubConversationForRemoteUser ::
   ( Member E.ConversationStore r,
+    Member CallGuestStore r,
     Member (Input (Local ())) r,
     Member Resource r,
     Member TeamSubsystem r,
@@ -1273,6 +1285,8 @@ mlsSendWelcome origDomain req = do
 
 queryGroupInfo ::
   ( Member E.ConversationStore r,
+    Member CallGuestStore r,
+    Member Now r,
     Member (Input (Local ())) r,
     Member (Input (Maybe (MLSKeysByPurpose MLSPrivateKeys))) r,
     Member (Error ConversationSubsystemError) r

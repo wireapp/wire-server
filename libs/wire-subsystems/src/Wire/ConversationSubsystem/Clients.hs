@@ -40,6 +40,7 @@ import Wire.API.Federation.Error
 import Wire.API.MLS.Keys (MLSKeysByPurpose, MLSPrivateKeys)
 import Wire.API.Routes.MultiTablePaging
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore (ConversationStore, getConversation)
 import Wire.ConversationSubsystem.MLS.Removal qualified as Removal
 import Wire.ConversationSubsystem.Query qualified as Query
@@ -69,7 +70,8 @@ rmClient ::
     Member ProposalStore r,
     Member Random r,
     Member P.TinyLog r,
-    Member (Input ConversationSubsystemConfig) r
+    Member (Input ConversationSubsystemConfig) r,
+    Member CallGuestStore r
   ) =>
   UserId ->
   ClientId ->

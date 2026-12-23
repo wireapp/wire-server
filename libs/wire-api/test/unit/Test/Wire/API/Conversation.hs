@@ -90,6 +90,8 @@ testIsCellsConversationEvent =
         OtrMessageAdd -> isCellsConversationEvent e === False
         ProtocolUpdate -> isCellsConversationEvent e === False
         Typing -> isCellsConversationEvent e === False
+        CallGuestAddEvent -> isCellsConversationEvent e === False
+        CallGuestRemoveEvent -> isCellsConversationEvent e === False
 
 --------------------------------------------------------------------------------
 -- Legacy conversion tests

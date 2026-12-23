@@ -82,6 +82,7 @@ library
     Wire.API.Conversation.Action
     Wire.API.Conversation.Action.Tag
     Wire.API.Conversation.Bot
+    Wire.API.Conversation.CallGuest
     Wire.API.Conversation.CellsState
     Wire.API.Conversation.Code
     Wire.API.Conversation.Config

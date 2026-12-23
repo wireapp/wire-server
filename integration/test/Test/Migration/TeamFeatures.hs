@@ -24,7 +24,7 @@ import Control.Monad.Reader
 import qualified Data.Text as Text
 import SetupHelpers
 import Test.FeatureFlags.Util
-import Test.Meetings (licensedPayloadFor)
+import Test.MLS.CallGuests (callInvitationsLicensePayload)
 import Test.Migration.Util (waitForMigration)
 import Testlib.Prelude hiding (pairs)
 import Testlib.ResourcePool
@@ -34,7 +34,8 @@ testTeamFeaturesMigration = do
   resourcePool <- asks (.resourcePool)
   runCodensity (acquireResources 1 resourcePool) $ \[backend] -> do
     let domain = backend.berDomain
-    licensePayload <- licensedPayloadFor domain (True, True, True)
+    -- fully licensed, including call invitations, so that all features can be enabled
+    licensePayload <- callInvitationsLicensePayload domain
     let preMigration = runCodensity (startDynamicBackend backend (conf licensePayload "cassandra" False)) . const
         switchToMigratingInterpreter = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" False)) . const
         startMigration = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" True)) . const
@@ -105,7 +106,8 @@ testTeamFeaturesMigration = do
         "meetings",
         "meetingsPremium",
         "backgroundEffects",
-        "mfa-totp"
+        "mfa-totp",
+        "callInvitations"
       ]
 
     assertModifiedFeatures :: String -> [(Value, String, [Value])] -> App ()

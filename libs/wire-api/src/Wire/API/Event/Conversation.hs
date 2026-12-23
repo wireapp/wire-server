@@ -69,6 +69,8 @@ module Wire.API.Event.Conversation
     _EdSystemConvDelete,
     _EdSystemMemberUpdate,
     _EdSystemAdminlessReminder,
+    _EdCallGuestAdd,
+    _EdCallGuestRemove,
 
     -- * Event data helpers
     SimpleMember (..),
@@ -80,6 +82,8 @@ module Wire.API.Event.Conversation
     OtrMessage (..),
     ConversationReset (..),
     AdminlessReminder (..),
+    CallGuestAdd (..),
+    CallGuestRemove (..),
 
     -- * re-exports
     ConversationReceiptModeUpdate (..),
@@ -110,6 +114,7 @@ import Test.QuickCheck qualified as QC
 import URI.ByteString ()
 import Wire.API.Conversation hiding (AddPermissionUpdate)
 import Wire.API.Conversation qualified as Conv
+import Wire.API.Conversation.CallGuest (CallGuestAdd (..), CallGuestRemove (..))
 import Wire.API.Conversation.CellsState
 import Wire.API.Conversation.Code (ConversationCode (..), ConversationCodeInfo)
 import Wire.API.Conversation.Protocol (ProtocolUpdate (unProtocolUpdate))
@@ -211,6 +216,8 @@ data EventType
   | AddPermissionUpdate
   | ConvHistoryUpdate
   | ConvAdminlessReminder
+  | CallGuestAddEvent
+  | CallGuestRemoveEvent
   deriving stock (Eq, Show, Generic, Enum, Bounded, Ord)
   deriving (Arbitrary) via (GenericUniform EventType)
   deriving (FromJSON, ToJSON, S.ToSchema) via Schema EventType
@@ -244,7 +251,9 @@ instance ToSchema EventType where
           element "conversation.protocol-update" ProtocolUpdate,
           element "conversation.add-permission-update" AddPermissionUpdate,
           element "conversation.history-update" ConvHistoryUpdate,
-          element "conversation.adminless-reminder" ConvAdminlessReminder
+          element "conversation.adminless-reminder" ConvAdminlessReminder,
+          element "conversation.call-guest-add" CallGuestAddEvent,
+          element "conversation.call-guest-remove" CallGuestRemoveEvent
         ]
 
 data EventData
@@ -274,6 +283,8 @@ data EventData
   | EdAddPermissionUpdate Conv.AddPermissionUpdate
   | EdConvHistoryUpdate History
   | EdAdminlessReminder AdminlessReminder
+  | EdCallGuestAdd CallGuestAdd
+  | EdCallGuestRemove CallGuestRemove
   deriving stock (Eq, Show, Generic)
 
 genEventData :: EventType -> QC.Gen EventData
@@ -304,6 +315,8 @@ genEventData = \case
   AddPermissionUpdate -> EdAddPermissionUpdate <$> arbitrary
   ConvHistoryUpdate -> EdConvHistoryUpdate <$> arbitrary
   ConvAdminlessReminder -> EdAdminlessReminder <$> arbitrary
+  CallGuestAddEvent -> EdCallGuestAdd <$> arbitrary
+  CallGuestRemoveEvent -> EdCallGuestRemove <$> arbitrary
 
 eventDataType :: EventData -> EventType
 eventDataType (EdMembersJoin _) = MemberJoin
@@ -332,6 +345,8 @@ eventDataType (EdProtocolUpdate _) = ProtocolUpdate
 eventDataType (EdAddPermissionUpdate _) = AddPermissionUpdate
 eventDataType (EdConvHistoryUpdate _) = ConvHistoryUpdate
 eventDataType (EdAdminlessReminder _) = ConvAdminlessReminder
+eventDataType (EdCallGuestAdd _) = CallGuestAddEvent
+eventDataType (EdCallGuestRemove _) = CallGuestRemoveEvent
 
 createConversationEventData ::
   OwnConversation GroupConvType -> EventData
@@ -368,6 +383,8 @@ isCellsConversationEvent eventType =
     AddPermissionUpdate -> False
     ConvHistoryUpdate -> False
     ConvAdminlessReminder -> False
+    CallGuestAddEvent -> False
+    CallGuestRemoveEvent -> False
 
 --------------------------------------------------------------------------------
 -- Event data helpers
@@ -681,6 +698,8 @@ taggedEventDataSchema =
       AddPermissionUpdate -> tag _EdAddPermissionUpdate (unnamed schema)
       ConvHistoryUpdate -> tag _EdConvHistoryUpdate (unnamed schema)
       ConvAdminlessReminder -> tag _EdAdminlessReminder (unnamed schema)
+      CallGuestAddEvent -> tag _EdCallGuestAdd (unnamed schema)
+      CallGuestRemoveEvent -> tag _EdCallGuestRemove (unnamed schema)
 
 memberLeaveSchema :: ValueSchema NamedSwaggerDoc (EdMemberLeftReason, QualifiedUserIdList)
 memberLeaveSchema =

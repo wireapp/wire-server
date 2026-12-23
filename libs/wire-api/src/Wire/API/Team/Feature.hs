@@ -126,6 +126,9 @@ module Wire.API.Team.Feature
     MeetingsPremiumConfigB (..),
     BackgroundEffectsConfig (..),
     TotpConfig,
+    CallInvitationsConfig,
+    CallInvitationsConfigB (..),
+    callInvitationsMaxGuestsBound,
     Features,
     AllFeatures,
     NpProject (..),
@@ -316,6 +319,7 @@ data FeatureSingleton cfg where
   FeatureSingletonMeetingsPremiumConfig :: FeatureSingleton MeetingsPremiumConfig
   FeatureSingletonBackgroundEffectsConfig :: FeatureSingleton BackgroundEffectsConfig
   FeatureSingletonTotpConfig :: FeatureSingleton TotpConfig
+  FeatureSingletonCallInvitationsConfig :: FeatureSingleton CallInvitationsConfig
 
 type family DeprecatedFeatureName (v :: Version) (cfg :: Type) :: Symbol
 
@@ -2543,6 +2547,68 @@ instance IsFeatureConfig TotpConfig where
   type FeatureSymbol TotpConfig = "mfa-totp"
   featureSingleton = FeatureSingletonTotpConfig
 
+--------------------------------------------------------------------------------
+-- CallInvitationsConfig
+
+-- | Feature flag allowing members of an MLS 1:1 conversation to invite local
+-- users into the conference call of that conversation (call guests), bounded
+-- by the deployment license (entitlement @call_invitations@).
+data CallInvitationsConfigB t f = CallInvitationsConfig
+  { maxGuests :: Wear t f Int
+  }
+  deriving (Generic, BareB)
+
+deriving instance FunctorB (CallInvitationsConfigB Covered)
+
+deriving instance ApplicativeB (CallInvitationsConfigB Covered)
+
+deriving instance TraversableB (CallInvitationsConfigB Covered)
+
+type CallInvitationsConfig = CallInvitationsConfigB Bare Identity
+
+deriving instance Eq CallInvitationsConfig
+
+deriving instance Show CallInvitationsConfig
+
+deriving via (RenderableTypeName CallInvitationsConfig) instance (RenderableSymbol CallInvitationsConfig)
+
+deriving via (BarbieFeature CallInvitationsConfigB) instance (ParseDbFeature CallInvitationsConfig)
+
+deriving via (BarbieFeature CallInvitationsConfigB) instance (ToSchema CallInvitationsConfig)
+
+-- | Inclusive bounds of 'maxGuests'.
+callInvitationsMaxGuestsBound :: (Int, Int)
+callInvitationsMaxGuestsBound = (1, 20)
+
+instance Arbitrary CallInvitationsConfig where
+  arbitrary = CallInvitationsConfig <$> choose callInvitationsMaxGuestsBound
+
+instance Default CallInvitationsConfig where
+  def = CallInvitationsConfig {maxGuests = 3}
+
+instance (Typeable f, FieldF f) => ToSchema (CallInvitationsConfigB Covered f) where
+  schema =
+    object $
+      CallInvitationsConfig
+        <$> (.maxGuests) .= fieldF "maxGuests" (schema `withParser` validateMaxGuests)
+    where
+      validateMaxGuests :: Int -> A.Parser Int
+      validateMaxGuests n = do
+        let (lo, hi) = callInvitationsMaxGuestsBound
+        unless (lo <= n && n <= hi) $
+          fail ("maxGuests must be between " <> show lo <> " and " <> show hi)
+        pure n
+
+instance Default (LockableFeature CallInvitationsConfig) where
+  def = defLockedFeature
+
+instance ToObjectSchema CallInvitationsConfig where
+  objectSchema = fromMaybe def <$> optField "config" schema
+
+instance IsFeatureConfig CallInvitationsConfig where
+  type FeatureSymbol CallInvitationsConfig = "callInvitations"
+  featureSingleton = FeatureSingletonCallInvitationsConfig
+
 -- BackgroundEffects Feature
 
 {-# DEPRECATED BackgroundEffectsConfig "Deprecated (WPB-27912): no longer affects meeting behaviour; kept for API compatibility." #-}
@@ -2674,7 +2740,8 @@ type Features =
     MeetingsConfig,
     MeetingsPremiumConfig,
     BackgroundEffectsConfig,
-    TotpConfig
+    TotpConfig,
+    CallInvitationsConfig
   ]
 
 -- | list of available features as a record

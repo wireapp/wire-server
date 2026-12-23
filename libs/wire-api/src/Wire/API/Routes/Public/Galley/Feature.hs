@@ -106,6 +106,7 @@ type FeatureAPI =
     :<|> FeatureAPIGetPut MeetingsPremiumConfig
     :<|> Deprecated ::> Until 'V17 ::> FeatureAPIGetPut BackgroundEffectsConfig
     :<|> FeatureAPIGetPut TotpConfig
+    :<|> FeatureAPIGetPut CallInvitationsConfig
 
 type VersionedFeatureAPIPut named reqBodyVersion cfg =
   Named

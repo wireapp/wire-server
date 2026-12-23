@@ -43,6 +43,7 @@ import Wire.API.Bot (AddBot, RemoveBot)
 import Wire.API.Conversation hiding (Member)
 import Wire.API.Conversation qualified as Public
 import Wire.API.Conversation.Action
+import Wire.API.Conversation.CallGuest (AddCallGuestsRequest, CallGuestList)
 import Wire.API.Conversation.CellsState (CellsState)
 import Wire.API.Conversation.Code (ConversationCodeInfo, CreateConversationCodeRequest, JoinConversationByCode)
 import Wire.API.Conversation.Pagination (ConversationPage)
@@ -687,6 +688,23 @@ data ConversationSubsystem m a where
     ClientId ->
     Qualified ConvId ->
     SubConvId ->
+    ConversationSubsystem m ()
+  AddCallGuests ::
+    Local UserId ->
+    Qualified ConvId ->
+    SubConvId ->
+    AddCallGuestsRequest ->
+    ConversationSubsystem m CallGuestList
+  ListCallGuests ::
+    Local UserId ->
+    Qualified ConvId ->
+    SubConvId ->
+    ConversationSubsystem m CallGuestList
+  RemoveCallGuest ::
+    Local UserId ->
+    Qualified ConvId ->
+    SubConvId ->
+    Qualified UserId ->
     ConversationSubsystem m ()
   SendConversationActionNotifications ::
     forall tag m.

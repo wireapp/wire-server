@@ -255,6 +255,8 @@ library
     Wire.BudgetStore.Cassandra
     Wire.BudgetStore.DualWrite
     Wire.BudgetStore.Postgres
+    Wire.CallGuestStore
+    Wire.CallGuestStore.Postgres
     Wire.ClientStore
     Wire.ClientStore.Cassandra
     Wire.ClientStore.DynamoDB
@@ -290,6 +292,7 @@ library
     Wire.ConversationSubsystem.Action.Notify
     Wire.ConversationSubsystem.Action.Reset
     Wire.ConversationSubsystem.AdminlessGroups
+    Wire.ConversationSubsystem.CallGuests
     Wire.ConversationSubsystem.Clients
     Wire.ConversationSubsystem.Create
     Wire.ConversationSubsystem.CreateInternal
@@ -301,6 +304,7 @@ library
     Wire.ConversationSubsystem.LegalholdConflicts
     Wire.ConversationSubsystem.Message
     Wire.ConversationSubsystem.MLS
+    Wire.ConversationSubsystem.MLS.CallGuests
     Wire.ConversationSubsystem.MLS.CheckClients
     Wire.ConversationSubsystem.MLS.Commit.Core
     Wire.ConversationSubsystem.MLS.Commit.ExternalCommit
@@ -688,9 +692,11 @@ test-suite wire-subsystems-tests
     Wire.ClientStore.PostgresSpec
     Wire.ClientSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.AdminlessGroupsSpec
+    Wire.ConversationSubsystem.CallGuestsSpec
     Wire.ConversationSubsystem.ClientsSpec
     Wire.ConversationSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.MessageSpec
+    Wire.ConversationSubsystem.MLS.CallGuestPermissionsSpec
     Wire.ConversationSubsystem.MLS.CheckClientsSpec
     Wire.ConversationSubsystem.MLS.KeysSpec
     Wire.ConversationSubsystem.MLS.TargetedMessageSpec
@@ -700,6 +706,7 @@ test-suite wire-subsystems-tests
     Wire.EmailSubsystem.TemplateFixtures
     Wire.EmailSubsystem.TemplateSpec
     Wire.EnterpriseLoginSubsystem.InterpreterSpec
+    Wire.FeaturesConfigSubsystem.CallInvitationsSpec
     Wire.FeaturesConfigSubsystem.MeetingsPremiumSpec
     Wire.FederationAPIAccess.GalleySpec
     Wire.FederationConfigSubsystem.InterpreterSpec
@@ -716,6 +723,7 @@ test-suite wire-subsystems-tests
     Wire.MockInterpreters.BackgroundJobPublisher
     Wire.MockInterpreters.BlockListStore
     Wire.MockInterpreters.BrigAPIAccess
+    Wire.MockInterpreters.CallGuestStore
     Wire.MockInterpreters.ClientStore
     Wire.MockInterpreters.CodeStore
     Wire.MockInterpreters.ConversationStore

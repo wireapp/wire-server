@@ -86,10 +86,12 @@ import Wire.API.Routes.Version
 import Wire.API.Team.LegalHold
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Action
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.CallGuests (ensureCallGuestCommitAllowed, isActiveCallGuest)
 import Wire.ConversationSubsystem.MLS.Commit.Core (getCommitData)
 import Wire.ConversationSubsystem.MLS.Commit.ExternalCommit
 import Wire.ConversationSubsystem.MLS.Commit.InternalCommit
@@ -154,6 +156,7 @@ postMLSMessageFromLocalUser v lusr c conn smsg = do
 
 postMLSTargetedMessagesFromLocalUser ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error MLSProtocolError) r,
     Member (Error FederationError) r,
     Member (FederationAPIAccess FederatorClient) r,
@@ -186,6 +189,7 @@ postMLSTargetedMessagesFromLocalUser lusr client batch = do
 
 postMLSTransientTargetedMessageFromLocalUser ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error MLSProtocolError) r,
     Member (Error FederationError) r,
     Member (FederationAPIAccess FederatorClient) r,
@@ -219,6 +223,7 @@ postMLSTransientTargetedMessageFromLocalUser lusr client batch = do
 
 postMLSTransientMessageFromLocalUser ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error MLSProtocolError) r,
     Member (Error FederationError) r,
     Member (FederationAPIAccess FederatorClient) r,
@@ -257,6 +262,7 @@ postMLSTransientMessageFromLocalUser lusr client raw = do
 
 validateAndPropagateTransientMessage ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error MLSProtocolError) r,
     Member (Error FederationError) r,
     Member BackendNotificationQueueAccess r,
@@ -328,6 +334,7 @@ postTransientMessageToRemoteConv lusr client raw rConvOrSubId = do
 
 validateAndPropagateTransientTargetedMessages ::
   ( Members MLSMessageStaticErrors r,
+    Member CallGuestStore r,
     Member (Error MLSProtocolError) r,
     Member (Error FederationError) r,
     Member BackendNotificationQueueAccess r,
@@ -502,6 +509,7 @@ sendMLSMessageWithDropIfUnsupported path remote action =
 
 validateAndPropagateTargetedMessages ::
   ( Member (Error MLSProtocolError) r,
+    Member CallGuestStore r,
     Member (Error FederationError) r,
     Member BackendNotificationQueueAccess r,
     Member ConversationStore r,
@@ -730,6 +738,13 @@ postMLSCommitBundleToLocalConv qusr c conn bundle ctype lConvOrSubId = do
             getCommitData senderIdentity lConvOrSub bundle.epoch ciphersuite bundle
 
         lift $ do
+          -- call guests of a subconversation have restricted permissions
+          ensureCallGuestCommitAllowed
+            lConvOrSub
+            qusr
+            storedProposals
+            bundle.commit.value.proposals
+
           case convOrSub of
             Conv _ -> do
               let sharedHistoryEnabled = isJust $ historyConfig convOrSub.meta.cnvmHistory
@@ -1141,7 +1156,9 @@ fetchConvOrSub ::
   forall r.
   ( Member ConversationStore r,
     Member (Error ConversationSubsystemError) r,
-    Member (Error MLSProtocolError) r
+    Member (Error MLSProtocolError) r,
+    Member CallGuestStore r,
+    Member Now r
   ) =>
   Qualified UserId ->
   GroupId ->
@@ -1152,7 +1169,7 @@ fetchConvOrSub qusr groupId ctype convOrSubId = for convOrSubId $ \case
   Conv convId -> Conv <$> getMLSConv qusr (Just groupId) ctype (qualifyAs convOrSubId convId)
   SubConv convId sconvId -> do
     let lconv = qualifyAs convOrSubId convId
-    c <- getMLSConv qusr Nothing ctype lconv
+    c <- getMLSParentConv qusr ctype lconv sconvId
     msubconv <- getSubConversation convId sconvId
     subconv <- case msubconv of
       Nothing -> pure $ newSubConversationFromParent lconv sconvId
@@ -1161,6 +1178,30 @@ fetchConvOrSub qusr groupId ctype convOrSubId = for convOrSubId $ \case
           throw (mlsProtocolError "The message group ID does not match the subconversation")
         pure subconv
     pure (SubConv c subconv)
+
+-- | The parent of a subconversation, for one of its members or, when the
+-- subconversation supports call guests, one of its active guests. Access is
+-- decided on the stored conversation, not on the type encoded in the group id.
+getMLSParentConv ::
+  ( Member (Error ConversationSubsystemError) r,
+    Member (Error MLSProtocolError) r,
+    Member ConversationStore r,
+    Member CallGuestStore r,
+    Member Now r
+  ) =>
+  Qualified UserId ->
+  ConvType ->
+  Local ConvId ->
+  SubConvId ->
+  Sem r MLSConversation
+getMLSParentConv qusr ctype lcnv sconvId =
+  getConversation (tUnqualified lcnv) >>= \case
+    Just conv -> do
+      unless (isConvMember lcnv conv qusr) $ do
+        guest <- isActiveCallGuest lcnv conv.metadata.cnvmType sconvId qusr
+        unless guest $ throw ConversationSubsystemErrorConvNotFound
+      mkMLSConversation conv >>= note ConversationSubsystemErrorConvNotFound
+    Nothing -> getMLSConv qusr Nothing ctype lcnv
 
 getMLSConv ::
   ( Member (Error ConversationSubsystemError) r,

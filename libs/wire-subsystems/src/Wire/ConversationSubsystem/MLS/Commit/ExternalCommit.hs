@@ -33,6 +33,7 @@ import Polysemy
 import Polysemy.Error
 import Polysemy.Resource (Resource)
 import Polysemy.State
+import Wire.API.Conversation (ConversationMetadata (..))
 import Wire.API.Conversation.Protocol
 import Wire.API.Error.Galley
 import Wire.API.Federation.Error
@@ -46,6 +47,7 @@ import Wire.API.MLS.SubConversation
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.CallGuests (isActiveCallGuest)
 import Wire.ConversationSubsystem.MLS.Commit.Core
 import Wire.ConversationSubsystem.MLS.IncomingMessage
 import Wire.ConversationSubsystem.MLS.Proposal
@@ -146,11 +148,16 @@ processExternalCommit senderIdentity lConvOrSub ciphersuite ciphersuiteUpdate ep
   let convOrSub = tUnqualified lConvOrSub
       groupId = cnvmlsGroupId convOrSub.mlsMeta
 
-  -- only members can join a subconversation
-  forOf_ _SubConv convOrSub $ \(mlsConv, _) ->
-    unless (isClientMember senderIdentity.client (mcMembers mlsConv)) $
-      lift $
-        throw ConversationSubsystemErrorMLSSubConvClientNotInParent
+  -- only members, and call guests of the subconversation, can join a subconversation
+  forOf_ _SubConv convOrSub $ \(mlsConv, subConv) ->
+    unless (isClientMember senderIdentity.client (mcMembers mlsConv)) . lift $ do
+      guest <-
+        isActiveCallGuest
+          (qualifyAs lConvOrSub mlsConv.mcId)
+          mlsConv.mcMetadata.cnvmType
+          subConv.scSubConvId
+          (cidQualifiedUser senderIdentity.client)
+      unless guest $ throw ConversationSubsystemErrorMLSSubConvClientNotInParent
 
   -- extract update path
   updatePath <-

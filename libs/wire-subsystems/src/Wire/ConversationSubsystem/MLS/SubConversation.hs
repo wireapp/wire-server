@@ -57,14 +57,16 @@ import Wire.API.MLS.Keys (MLSKeysByPurpose, MLSPrivateKeys)
 import Wire.API.MLS.SubConversation
 import Wire.API.Routes.Public.Galley.MLS
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore, deleteCallGuests)
 import Wire.ConversationStore qualified as Conversation
 import Wire.ConversationStore.MLS.Types as Conversation
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.CallGuests (getConversationAsMemberOrCallGuest, isActiveCallGuest)
 import Wire.ConversationSubsystem.MLS.Conversation (mkMLSConversation)
 import Wire.ConversationSubsystem.MLS.Enabled (assertMLSEnabled)
 import Wire.ConversationSubsystem.MLS.GroupInfo (getGroupInfoFromRemoteConv)
 import Wire.ConversationSubsystem.MLS.Removal (createAndSendRemoveProposals)
-import Wire.ConversationSubsystem.MLS.Util (getLocalConvForUser, withCommitLock)
+import Wire.ConversationSubsystem.MLS.Util (withCommitLock)
 import Wire.ConversationSubsystem.Util
 import Wire.ExternalAccess (ExternalAccess)
 import Wire.FederationAPIAccess
@@ -85,7 +87,9 @@ getSubConversation ::
     Member (Error ConversationSubsystemError) r,
     Member (Error FederationError) r,
     Member (FederationAPIAccess FederatorClient) r,
-    Member TeamSubsystem r
+    Member TeamSubsystem r,
+    Member CallGuestStore r,
+    Member Now r
   ) =>
   Local UserId ->
   Qualified ConvId ->
@@ -101,14 +105,16 @@ getSubConversation lusr qconv sconv = do
 getLocalSubConversation ::
   ( Member Conversation.ConversationStore r,
     Member (Error ConversationSubsystemError) r,
-    Member TeamSubsystem r
+    Member TeamSubsystem r,
+    Member CallGuestStore r,
+    Member Now r
   ) =>
   Qualified UserId ->
   Local ConvId ->
   SubConvId ->
   Sem r PublicSubConversation
 getLocalSubConversation qusr lconv sconv = do
-  c <- getConversationAsMember qusr lconv
+  c <- getConversationAsMemberOrCallGuest qusr lconv sconv
 
   unless (Data.convType c == RegularConv || Data.convType c == One2OneConv) $
     throw ConversationSubsystemErrorMLSSubConvUnsupportedConvType
@@ -164,7 +170,9 @@ getSubConversationGroupInfo ::
          FederationAPIAccess FederatorClient,
          Input (Maybe (MLSKeysByPurpose MLSPrivateKeys)),
          Error ConversationSubsystemError,
-         Error ConversationSubsystemError
+         Error ConversationSubsystemError,
+         CallGuestStore,
+         Now
        ]
       r
   ) =>
@@ -182,14 +190,19 @@ getSubConversationGroupInfo lusr qcnvId subconv = do
 
 getSubConversationGroupInfoFromLocalConv ::
   ( Member Conversation.ConversationStore r,
-    Member (Error ConversationSubsystemError) r
+    Member (Error ConversationSubsystemError) r,
+    Member CallGuestStore r,
+    Member Now r
   ) =>
   Qualified UserId ->
   SubConvId ->
   Local ConvId ->
   Sem r GroupInfoData
 getSubConversationGroupInfoFromLocalConv qusr subConvId lcnvId = do
-  void $ getLocalConvForUser qusr lcnvId
+  cnv <- getConversationWithError lcnvId
+  unless (isConvMember lcnvId cnv qusr) $ do
+    guest <- isActiveCallGuest lcnvId cnv.metadata.cnvmType subConvId qusr
+    unless guest $ throw ConversationSubsystemErrorConvNotFound
   Conversation.getSubConversationGroupInfo (tUnqualified lcnvId) subConvId
     >>= note ConversationSubsystemErrorMLSMissingGroupInfo
 
@@ -206,7 +219,8 @@ deleteSubConversation ::
     Member Resource r,
     Member Conversation.MLSCommitLockStore r,
     Member TeamSubsystem r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member CallGuestStore r
   ) =>
   Local UserId ->
   Qualified ConvId ->
@@ -258,7 +272,8 @@ type HasLeaveSubConversationEffects r =
     Member Now r,
     Member ProposalStore r,
     Member Random r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member CallGuestStore r
   )
 
 type LeaveSubConversationStaticErrors =
@@ -307,7 +322,7 @@ leaveLocalSubConversation ::
   Sem r ()
 leaveLocalSubConversation cid lcnv sub = do
   assertMLSEnabled
-  cnv <- getConversationAsMember (cidQualifiedUser cid) lcnv
+  cnv <- getConversationAsMemberOrCallGuest (cidQualifiedUser cid) lcnv sub
   mlsConv <- note ConversationSubsystemErrorConvNotFound =<< mkMLSConversation cnv
   subConv <-
     note ConversationSubsystemErrorConvNotFound
@@ -320,12 +335,9 @@ leaveLocalSubConversation cid lcnv sub = do
   Conversation.planClientRemoval gid (Identity cid)
   let cm = cmRemoveClient cid (scMembers subConv)
   if cmNull cm
-    then do
-      resetLocalSubConversation
-        (cidQualifiedUser cid)
-        lcnv
-        sub
-        $ MLSReset gid epoch
+    then
+      resetLocalSubConversationOf lcnv sub $
+        MLSReset gid epoch
     else
       lowerCodensity $
         createAndSendRemoveProposals
@@ -365,13 +377,16 @@ leaveRemoteSubConversation cid rcnv sub = do
       throw (mlsProtocolError e)
     LeaveSubConversationResponseOk -> pure ()
 
+-- | Reset a subconversation on behalf of a member of the parent, discarding
+-- its call guests. Call guests may not reset.
 resetLocalSubConversation ::
   ( Member Conversation.ConversationStore r,
     Member (Error ConversationSubsystemError) r,
     Member Resource r,
     Member Conversation.MLSCommitLockStore r,
     Member TeamSubsystem r,
-    Member TinyLog r
+    Member TinyLog r,
+    Member CallGuestStore r
   ) =>
   Qualified UserId ->
   Local ConvId ->
@@ -379,9 +394,28 @@ resetLocalSubConversation ::
   MLSReset ->
   Sem r ()
 resetLocalSubConversation qusr lcnvId scnvId reset = do
+  void $ getConversationAsMember qusr lcnvId
+  resetLocalSubConversationOf lcnvId scnvId reset
+
+-- | Reset a subconversation without checking the caller, discarding its call
+-- guests: an invitation covers a single call, and this also happens when the
+-- last client leaves the call. The new group id is minted like that of a new
+-- subconversation (see 'newSubConversationFromParent').
+resetLocalSubConversationOf ::
+  ( Member Conversation.ConversationStore r,
+    Member (Error ConversationSubsystemError) r,
+    Member Resource r,
+    Member Conversation.MLSCommitLockStore r,
+    Member TinyLog r,
+    Member CallGuestStore r
+  ) =>
+  Local ConvId ->
+  SubConvId ->
+  MLSReset ->
+  Sem r ()
+resetLocalSubConversationOf lcnvId scnvId reset = do
   let cnvId = tUnqualified lcnvId
       lConvOrSubId = qualifyAs lcnvId (SubConv cnvId scnvId)
-  cnv <- getConversationAsMember qusr lcnvId
 
   lowerCodensity $ do
     withCommitLock lConvOrSubId reset.groupId reset.epoch
@@ -396,10 +430,11 @@ resetLocalSubConversation qusr lcnvId scnvId reset = do
       let newGid =
             fromRight
               ( Group.newGroupId
-                  cnv.metadata.cnvmType
+                  RegularConv
                   (flip SubConv scnvId <$> tUntagged lcnvId)
               )
               $ nextGenGroupId gid
 
       -- the following overwrites any prior information about the subconversation
       void $ Conversation.upsertSubConversation cnvId scnvId newGid
+  deleteCallGuests cnvId scnvId

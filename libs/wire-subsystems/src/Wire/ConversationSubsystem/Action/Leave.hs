@@ -28,6 +28,7 @@ import Polysemy.TinyLog
 import Wire.API.Conversation.Config (ConversationSubsystemConfig)
 import Wire.API.Federation.Error
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationSubsystem.MLS.Removal
 import Wire.ConversationSubsystem.Util
@@ -49,7 +50,8 @@ leaveConversation ::
     Member ProposalStore r,
     Member Random r,
     Member (Input ConversationSubsystemConfig) r,
-    Member Now r
+    Member Now r,
+    Member CallGuestStore r
   ) =>
   Qualified UserId ->
   Local StoredConversation ->

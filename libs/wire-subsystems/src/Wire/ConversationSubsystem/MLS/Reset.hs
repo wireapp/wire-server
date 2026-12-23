@@ -35,6 +35,7 @@ import Wire.API.MLS.SubConversation
 import Wire.API.Routes.Public.Galley.MLS
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore
 import Wire.ConversationSubsystem.Action
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
@@ -51,6 +52,7 @@ import Wire.TeamSubsystem (TeamSubsystem)
 
 resetMLSConversation ::
   ( Member Now r,
+    Member CallGuestStore r,
     Member (Input (Local ())) r,
     Member (Error ConversationSubsystemError) r,
     Member (Error MLSProtocolError) r,

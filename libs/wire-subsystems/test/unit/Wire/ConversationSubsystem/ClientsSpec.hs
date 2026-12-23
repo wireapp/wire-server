@@ -37,6 +37,7 @@ import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess (..))
 import Wire.ConversationStore (ConversationStore (..))
 import Wire.ConversationSubsystem.Clients (rmClient)
 import Wire.ExternalAccess (ExternalAccess)
+import Wire.MockInterpreters.CallGuestStore (runInMemoryCallGuestStore)
 import Wire.MockInterpreters.TinyLog (noopLogger)
 import Wire.NotificationSubsystem (NotificationSubsystem)
 import Wire.PostgresMigrationOpts (StorageLocation (..), migrationToPostgresqlUnsupported)
@@ -75,6 +76,7 @@ runRmClientTest shouldRemove uid cid =
     . interpretUnused @Now "Now"
     . interpretUnused @ProposalStore "ProposalStore"
     . interpretUnused @Random "Random"
+    . runInMemoryCallGuestStore mempty
     $ replicateM_ 2 (rmClient uid cid)
   where
     testConfig :: ConversationSubsystemConfig

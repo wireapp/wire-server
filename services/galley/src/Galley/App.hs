@@ -104,6 +104,8 @@ import Wire.BoundedQueue.STM
 import Wire.BoundedQueue.STM qualified as Q
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.BrigAPIAccess.Rpc
+import Wire.CallGuestStore (CallGuestStore)
+import Wire.CallGuestStore.Postgres (interpretCallGuestStoreToPostgres)
 import Wire.CodeStore (CodeStore)
 import Wire.CodeStore.Cassandra
 import Wire.CodeStore.DualWrite
@@ -121,7 +123,7 @@ import Wire.ExternalAccess (ExternalAccess)
 import Wire.ExternalAccess.External
 import Wire.FeaturesConfigSubsystem
 import Wire.FeaturesConfigSubsystem.Interpreter
-import Wire.FeaturesConfigSubsystem.Types (ExposeInvitationURLsAllowlist (..), meetingsPremiumExceedsLicense)
+import Wire.FeaturesConfigSubsystem.Types (ExposeInvitationURLsAllowlist (..), callInvitationsExceedsLicense, meetingsPremiumExceedsLicense)
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.FederationAPIAccess.Interpreter
 import Wire.FederationSubsystem
@@ -230,6 +232,7 @@ type GalleyEffects =
      BackendNotificationQueueAccess,
      FireAndForget,
      TeamCollaboratorsStore,
+     CallGuestStore,
      MeetingsStore,
      UserClientIndexStore,
      CodeStore,
@@ -368,7 +371,7 @@ createEnv o l = do
   mgr <- initHttpManager o
   h2mgr <- initHttp2Manager
   codeURIcfg <- validateOptions o
-  warnMeetingsPremiumExceedsLicense o l
+  warnFeatureFlagsExceedLicense o l
   postgres <- initPostgresPool o._postgresqlPool o._postgresql o._postgresqlPassword
   let disableTlsV1 = True
   Env (RequestId defRequestId) o l mgr h2mgr (o ^. O.federator) (o ^. O.brig) cass postgres
@@ -383,22 +386,27 @@ createEnv o l = do
 -- | The license is re-checked per request (it can expire), so a server
 -- config wider than the license is clamped at read time, not rejected here;
 -- this only tells the operator that part of their config has no effect.
-warnMeetingsPremiumExceedsLicense :: Opts -> Logger -> IO ()
-warnMeetingsPremiumExceedsLicense o l = do
+warnFeatureFlagsExceedLicense :: Opts -> Logger -> IO ()
+warnFeatureFlagsExceedLicense o l = do
   lic <-
     runM
       . runLicense
         (Licensing.Domain (domainText (o ^. settings . federationDomain)))
         (o ^. settings . license)
       $ getLicense
-  let serverFeature = o ^. settings . featureFlags . to (featureDefaults @MeetingsPremiumConfig)
-  when (meetingsPremiumExceedsLicense lic serverFeature) $
-    Log.warn l $
-      Log.msg
-        ( "settings.featureFlags.meetingsPremium exceeds the deployment license; \
-          \the license-clamped value is served instead" ::
-            ByteString
-        )
+  let flags = o ^. settings . featureFlags
+      warnExceeds :: ByteString -> IO ()
+      warnExceeds name =
+        Log.warn l $
+          Log.msg
+            ( "settings.featureFlags."
+                <> name
+                <> " exceeds the deployment license; the license-clamped value is served instead"
+            )
+  when (meetingsPremiumExceedsLicense lic (featureDefaults @MeetingsPremiumConfig flags)) $
+    warnExceeds "meetingsPremium"
+  when (callInvitationsExceedsLicense lic (featureDefaults @CallInvitationsConfig flags)) $
+    warnExceeds "callInvitations"
 
 initCassandra :: Opts -> Logger -> IO ClientState
 initCassandra o l =
@@ -653,6 +661,7 @@ evalGalley e =
         . convCodesStoreInterpreter
         . userClientIndexStoreInterpreter
         . interpretMeetingsStoreToPostgres
+        . interpretCallGuestStoreToPostgres
         . interpretTeamCollaboratorsStoreToPostgres
         . interpretFireAndForget
         . BackendNotificationQueueAccess.interpretBackendNotificationQueueAccess backendNotificationQueueAccessEnv

@@ -93,6 +93,7 @@ featureAPI =
     <@> featureAPIGetPut @MeetingsPremiumConfig
     <@> hoistAPI id featureAPIGetPut
     <@> featureAPIGetPut @TotpConfig
+    <@> featureAPIGetPut @CallInvitationsConfig
 
 getAllTeamFeaturesForUser ::
   (Member FeaturesConfigSubsystem r) =>

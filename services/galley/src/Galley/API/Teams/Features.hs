@@ -594,3 +594,17 @@ instance SetFeatureConfig MeetingsPremiumConfig where
 instance SetFeatureConfig BackgroundEffectsConfig
 
 instance SetFeatureConfig TotpConfig
+
+-- | Enabling call invitations requires the license entitlement; a 'maxGuests'
+-- above the license limit is accepted and clamped at read time.
+instance SetFeatureConfig CallInvitationsConfig where
+  type
+    SetFeatureForTeamConstraints CallInvitationsConfig r =
+      ( Member Licensing r,
+        Member (Error TeamFeatureError) r
+      )
+
+  prepareFeature _tid feat = do
+    lic <- getLicense
+    when (feat.status == FeatureStatusEnabled && not (callInvitationsLicensed lic)) $
+      throw CallInvitationsNotLicensed

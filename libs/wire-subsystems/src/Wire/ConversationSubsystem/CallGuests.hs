@@ -1,0 +1,301 @@
+-- This file is part of the Wire Server implementation.
+--
+-- Copyright (C) 2026 Wire Swiss GmbH <opensource@wire.com>
+--
+-- This program is free software: you can redistribute it and/or modify it under
+-- the terms of the GNU Affero General Public License as published by the Free
+-- Software Foundation, either version 3 of the License, or (at your option) any
+-- later version.
+--
+-- This program is distributed in the hope that it will be useful, but WITHOUT
+-- ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+-- FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+-- details.
+--
+-- You should have received a copy of the GNU Affero General Public License along
+-- with this program. If not, see <https://www.gnu.org/licenses/>.
+
+-- | Adding, listing and removing call guests of the conference subconversation
+-- of a local MLS 1:1 conversation. See "Wire.ConversationSubsystem.MLS.CallGuests"
+-- for how guests access the subconversation.
+module Wire.ConversationSubsystem.CallGuests
+  ( addCallGuests,
+    getCallGuestList,
+    removeCallGuest,
+  )
+where
+
+import Control.Monad.Codensity
+import Data.Bifunctor (first)
+import Data.Id
+import Data.Json.Util
+import Data.Map qualified as Map
+import Data.Qualified
+import Data.Set qualified as Set
+import Data.Time.Clock
+import Imports
+import Polysemy
+import Polysemy.Error
+import Polysemy.Input
+import Polysemy.TinyLog (TinyLog)
+import Wire.API.Conversation hiding (Member)
+import Wire.API.Conversation.CallGuest
+import Wire.API.Conversation.Config (ConversationSubsystemConfig)
+import Wire.API.Conversation.Protocol
+import Wire.API.Event.Conversation
+import Wire.API.Federation.Error
+import Wire.API.MLS.Credential
+import Wire.API.MLS.SubConversation
+import Wire.API.Team.Feature
+import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
+import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.CallGuestStore
+import Wire.ConversationStore (ConversationStore)
+import Wire.ConversationStore qualified as ConvStore
+import Wire.ConversationStore.MLS.Types
+import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.CallGuests
+import Wire.ConversationSubsystem.MLS.Conversation (mkMLSConversation)
+import Wire.ConversationSubsystem.MLS.Removal (createAndSendRemoveProposals)
+import Wire.ConversationSubsystem.Util
+import Wire.ExternalAccess (ExternalAccess)
+import Wire.FeaturesConfigSubsystem
+import Wire.NotificationSubsystem
+import Wire.ProposalStore (ProposalStore)
+import Wire.Sem.Now (Now)
+import Wire.Sem.Now qualified as Now
+import Wire.Sem.Random (Random)
+import Wire.StoredConversation
+import Wire.TeamCollaboratorsSubsystem (TeamCollaboratorsSubsystem)
+import Wire.TeamStore (TeamStore)
+import Wire.TeamSubsystem (TeamSubsystem)
+
+-- | Invite local users into the call. The inviter must be a member of the
+-- conversation with call invitations and conference calling enabled; each
+-- invitee must be a local non-member, not yet a guest, and in the inviter's
+-- team or connected to them. The request size and the guest cap are checked
+-- before any lookup of the invitees. Returns all active guests after the
+-- addition. The cap check and the insertion are not atomic: concurrent
+-- invitations can exceed it by the size of the racing requests.
+addCallGuests ::
+  ( Member ConversationStore r,
+    Member (Error ConversationSubsystemError) r,
+    Member TeamSubsystem r,
+    Member TeamStore r,
+    Member TeamCollaboratorsSubsystem r,
+    Member BrigAPIAccess r,
+    Member FeaturesConfigSubsystem r,
+    Member CallGuestStore r,
+    Member Now r,
+    Member NotificationSubsystem r,
+    Member ExternalAccess r
+  ) =>
+  Local UserId ->
+  Qualified ConvId ->
+  SubConvId ->
+  AddCallGuestsRequest ->
+  Sem r CallGuestList
+addCallGuests lusr qcnv sub req = do
+  let invitees = Set.toList (Set.fromList req.qualifiedUsers)
+  when (null invitees || length invitees > snd callInvitationsMaxGuestsBound) $
+    throw ConversationSubsystemErrorInvalidCallGuestOperation
+  lcnv <- ensureLocalCallGuestConv lusr qcnv
+  conv <- getConversationAsMember (tUntagged lusr) lcnv
+  ensureCallGuestsSupported conv sub
+  callInvitations <- getSingleFeatureForUser @_ @CallInvitationsConfig (tUnqualified lusr)
+  conferenceCalling <- getSingleFeatureForUser @_ @ConferenceCallingConfig (tUnqualified lusr)
+  unless
+    ( callInvitations.status == FeatureStatusEnabled
+        && conferenceCalling.status == FeatureStatusEnabled
+    )
+    $ throw ConversationSubsystemErrorCallInvitationsDisabled
+  current <- activeCallGuests (tUnqualified lcnv) sub
+  let currentGuests = Set.fromList (map (.user) current)
+  for_ invitees $ \invitee ->
+    when
+      ( qDomain invitee /= tDomain lusr
+          || isConvMember lcnv conv invitee
+          || qUnqualified invitee `Set.member` currentGuests
+      )
+      $ throw ConversationSubsystemErrorInvalidCallGuestOperation
+  when (length current + length invitees > callInvitations.config.maxGuests) $
+    throw ConversationSubsystemErrorTooManyCallGuests
+  ensureConnectedOrSameTeam lusr invitees
+  now <- Now.get
+  let createdAt = fromUTCTimeMillis (toUTCTimeMillis now)
+      new =
+        [ StoredCallGuest
+            { user = qUnqualified invitee,
+              inviter = tUntagged lusr,
+              createdAt,
+              expiresAt = addUTCTime callGuestTTL createdAt
+            }
+        | invitee <- invitees
+        ]
+      newGuests = map (toCallGuest lcnv) new
+  upsertCallGuests (tUnqualified lcnv) sub new
+  pushCallGuestEvent
+    lusr
+    lcnv
+    sub
+    conv
+    (map (.user) (current <> new))
+    (EdCallGuestAdd (CallGuestAdd sub newGuests))
+  pure (CallGuestList (map (toCallGuest lcnv) current <> newGuests))
+
+-- | The active guests of the call, for members and active guests.
+getCallGuestList ::
+  ( Member ConversationStore r,
+    Member (Error ConversationSubsystemError) r,
+    Member TeamSubsystem r,
+    Member CallGuestStore r,
+    Member Now r
+  ) =>
+  Local UserId ->
+  Qualified ConvId ->
+  SubConvId ->
+  Sem r CallGuestList
+getCallGuestList lusr qcnv sub = do
+  lcnv <- ensureLocalCallGuestConv lusr qcnv
+  conv <- getConversationAsMemberOrCallGuest (tUntagged lusr) lcnv sub
+  ensureCallGuestsSupported conv sub
+  CallGuestList . map (toCallGuest lcnv) <$> activeCallGuests (tUnqualified lcnv) sub
+
+-- | Remove a guest from the call: members may remove any guest, including an
+-- expired one (to clean up its clients), an active guest may remove themself.
+-- The guest's clients get backend remove proposals in the subconversation, to
+-- be committed by the remaining participants.
+removeCallGuest ::
+  ( Member ConversationStore r,
+    Member (Error ConversationSubsystemError) r,
+    Member (Error FederationError) r,
+    Member TeamSubsystem r,
+    Member CallGuestStore r,
+    Member Now r,
+    Member NotificationSubsystem r,
+    Member ExternalAccess r,
+    Member BackendNotificationQueueAccess r,
+    Member ProposalStore r,
+    Member (Input ConversationSubsystemConfig) r,
+    Member Random r,
+    Member TinyLog r
+  ) =>
+  Local UserId ->
+  Qualified ConvId ->
+  SubConvId ->
+  Qualified UserId ->
+  Sem r ()
+removeCallGuest lusr qcnv sub target = do
+  lcnv <- ensureLocalCallGuestConv lusr qcnv
+  conv <-
+    if target == tUntagged lusr
+      then getConversationAsMemberOrCallGuest (tUntagged lusr) lcnv sub
+      else getConversationAsMember (tUntagged lusr) lcnv
+  ensureCallGuestsSupported conv sub
+  stored <- getCallGuests (tUnqualified lcnv) sub
+  unless (qDomain target == tDomain lcnv && any (\g -> g.user == qUnqualified target) stored) $
+    throw ConversationSubsystemErrorInvalidCallGuestOperation
+  current <- activeCallGuests (tUnqualified lcnv) sub
+  deleteCallGuest (tUnqualified lcnv) sub (qUnqualified target)
+  removeGuestClients lusr lcnv conv sub target
+  pushCallGuestEvent
+    lusr
+    lcnv
+    sub
+    conv
+    (qUnqualified target : map (.user) current)
+    (EdCallGuestRemove (CallGuestRemove sub [target]))
+
+-- | Send backend remove proposals for all clients of the guest in the
+-- subconversation to its remaining participants.
+removeGuestClients ::
+  ( Member ConversationStore r,
+    Member (Error FederationError) r,
+    Member CallGuestStore r,
+    Member Now r,
+    Member NotificationSubsystem r,
+    Member ExternalAccess r,
+    Member BackendNotificationQueueAccess r,
+    Member ProposalStore r,
+    Member (Input ConversationSubsystemConfig) r,
+    Member Random r,
+    Member TinyLog r
+  ) =>
+  Local UserId ->
+  Local ConvId ->
+  StoredConversation ->
+  SubConvId ->
+  Qualified UserId ->
+  Sem r ()
+removeGuestClients lusr lcnv conv sub target = do
+  mMlsConv <- mkMLSConversation conv
+  mSubConv <- ConvStore.getSubConversation (tUnqualified lcnv) sub
+  for_ ((,) <$> mMlsConv <*> mSubConv) $ \(mlsConv, subConv) -> do
+    let clients =
+          map (first (mkClientIdentity target))
+            . Map.assocs
+            . fold
+            . cmLookup target
+            $ subConv.scMembers
+    unless (null clients) $ do
+      ConvStore.planClientRemoval subConv.scMLSData.cnvmlsGroupId (map fst clients)
+      lowerCodensity $
+        createAndSendRemoveProposals
+          (qualifyAs lcnv (SubConv mlsConv subConv))
+          (map snd clients)
+          (tUntagged lusr)
+          subConv.scMembers
+
+-- | Push a call guest event of the parent conversation to its local members
+-- and the given guests.
+pushCallGuestEvent ::
+  ( Member Now r,
+    Member NotificationSubsystem r,
+    Member ExternalAccess r
+  ) =>
+  Local UserId ->
+  Local ConvId ->
+  SubConvId ->
+  StoredConversation ->
+  [UserId] ->
+  EventData ->
+  Sem r ()
+pushCallGuestEvent lusr lcnv sub conv guests eventData = do
+  now <- Now.get
+  let event =
+        Event
+          { evtConv = tUntagged lcnv,
+            evtSubConv = Just sub,
+            evtFrom = EventFromUser (tUntagged lusr),
+            evtTime = now,
+            evtTeam = Nothing,
+            evtData = eventData
+          }
+      recipients = Set.toList (Set.fromList (map (.id_) conv.localMembers <> guests))
+  pushConversationEvent Nothing () event (qualifyAs lcnv recipients) []
+
+toCallGuest :: Local x -> StoredCallGuest -> CallGuest
+toCallGuest loc g =
+  CallGuest
+    { qualifiedId = tUntagged (qualifyAs loc g.user),
+      inviter = g.inviter,
+      createdAt = toUTCTimeMillis g.createdAt,
+      expiresAt = toUTCTimeMillis g.expiresAt
+    }
+
+ensureLocalCallGuestConv ::
+  (Member (Error ConversationSubsystemError) r) =>
+  Local UserId ->
+  Qualified ConvId ->
+  Sem r (Local ConvId)
+ensureLocalCallGuestConv lusr =
+  foldQualified lusr pure (const $ throw ConversationSubsystemErrorInvalidCallGuestOperation)
+
+ensureCallGuestsSupported ::
+  (Member (Error ConversationSubsystemError) r) =>
+  StoredConversation ->
+  SubConvId ->
+  Sem r ()
+ensureCallGuestsSupported conv sub =
+  unless (isJust (mlsMetadata conv) && callGuestsSupported conv.metadata.cnvmType sub) $
+    throw ConversationSubsystemErrorInvalidCallGuestOperation

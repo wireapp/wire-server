@@ -23,6 +23,7 @@ import Data.Json.Util
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map qualified as Map
 import Data.Qualified
+import Data.Set qualified as Set
 import Imports
 import Network.AMQP qualified as Q
 import Polysemy
@@ -39,7 +40,9 @@ import Wire.API.MLS.SubConversation
 import Wire.API.Message
 import Wire.API.Push.V2 (RecipientClients (..))
 import Wire.BackendNotificationQueueAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore.MLS.Types
+import Wire.ConversationSubsystem.MLS.CallGuests (callGuestRecipients)
 import Wire.ExternalAccess
 import Wire.NotificationSubsystem
 import Wire.Sem.Now (Now)
@@ -48,14 +51,16 @@ import Wire.StoredConversation
 
 -- | Propagate a message.
 -- The message will not be propagated to the sender client if provided. This is
--- a requirement from Core Crypto and the clients.
+-- a requirement from Core Crypto and the clients. Messages of a subconversation
+-- also reach its active call guests (see "Wire.ConversationSubsystem.MLS.CallGuests").
 propagateMessage ::
   ( Member BackendNotificationQueueAccess r,
     Member (Error FederationError) r,
     Member ExternalAccess r,
     Member Now r,
     Member TinyLog r,
-    Member NotificationSubsystem r
+    Member NotificationSubsystem r,
+    Member CallGuestStore r
   ) =>
   Qualified UserId ->
   Maybe ClientId ->
@@ -74,7 +79,8 @@ propagateTransientMessage ::
     Member ExternalAccess r,
     Member Now r,
     Member TinyLog r,
-    Member NotificationSubsystem r
+    Member NotificationSubsystem r,
+    Member CallGuestStore r
   ) =>
   Qualified UserId ->
   Maybe ClientId ->
@@ -92,7 +98,8 @@ propagateMLSData ::
     Member ExternalAccess r,
     Member Now r,
     Member TinyLog r,
-    Member NotificationSubsystem r
+    Member NotificationSubsystem r,
+    Member CallGuestStore r
   ) =>
   Qualified UserId ->
   Maybe ClientId ->
@@ -129,8 +136,10 @@ propagateMLSData qusr mSenderClient lConvOrSub con eventData metadata rawMessage
             evtData = eventData
           }
 
+  guests <- callGuestRecipients (tUnqualified lConvOrSub)
+  let localUsers = Set.toList (Set.fromList (map (.id_) lmems <> guests))
   runMessagePush lConvOrSub (Just qcnv) $
-    newMessagePush botMap con mm (lmems >>= toList . localMemberRecipient mlsConv) e
+    newMessagePush botMap con mm (localUsers >>= toList . localUserRecipient mlsConv) e
 
   -- send to remotes
   void $
@@ -156,10 +165,9 @@ propagateMLSData qusr mSenderClient lConvOrSub con eventData metadata rawMessage
   where
     cmWithoutSender = maybe cm (flip cmRemoveClient cm . mkClientIdentity qusr) mSenderClient
 
-    localMemberRecipient :: Local x -> LocalMember -> Maybe Recipient
-    localMemberRecipient loc lm = do
+    localUserRecipient :: Local x -> UserId -> Maybe Recipient
+    localUserRecipient loc localUserId = do
       let localUserQId = tUntagged (qualifyAs loc localUserId)
-          localUserId = lm.id_
       clients <- nonEmpty $ cmLookupClients localUserQId cmWithoutSender
       pure $ Recipient localUserId (RecipientClientsSome clients)
 

@@ -63,9 +63,11 @@ import Wire.API.MLS.Validation.Error (toText)
 import Wire.API.Message
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess
+import Wire.CallGuestStore (CallGuestStore)
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.CallGuests (ensureCallGuestProposalAllowed)
 import Wire.ConversationSubsystem.MLS.IncomingMessage
 import Wire.ExternalAccess
 import Wire.FederationAPIAccess (FederationAPIAccess)
@@ -140,7 +142,8 @@ type HasProposalEffects r =
     Member ProposalStore r,
     Member TeamStore r,
     Member TinyLog r,
-    Member TeamCollaboratorsSubsystem r
+    Member TeamCollaboratorsSubsystem r,
+    Member CallGuestStore r
   )
 
 -- | Dereference a commit proposal, looking up refs in a prefetched list of
@@ -243,6 +246,10 @@ processProposal qusr lConvOrSub groupId epoch pub prop = do
   let mlsMeta = (tUnqualified lConvOrSub).mlsMeta
   -- Check if the group ID matches that of a conversation
   unless (groupId == cnvmlsGroupId mlsMeta) $ throw ConversationSubsystemErrorConvNotFound
+
+  -- call guests of a subconversation can only propose changes of their own
+  -- clients
+  ensureCallGuestProposalAllowed lConvOrSub qusr prop
 
   -- Proposals from existing members are not authorized independently of the
   -- commit that applies them. They must therefore only be submitted as part
