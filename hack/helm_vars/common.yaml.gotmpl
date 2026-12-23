@@ -16,7 +16,8 @@ dynBackendDomain3: dynamic-backend-3.{{ requiredEnv "NAMESPACE_1" }}.svc.cluster
 {{- /* Stores without a Cassandra -> Postgres data migration reject migration-to-postgresql at startup; keep them on cassandra for that setting. */ -}}
 {{- $noDataMigrationStore := ternary "cassandra" $preferredStore (eq $preferredStore "migration-to-postgresql") }}
 conversationStore: {{ $preferredStore }}
-conversationCodesStore: migration-to-postgresql # WPB-29361: meeting join codes are Postgres-only and links are mandatory; dual-write keeps guest codes on Cassandra
+{{- /* WPB-29361: meeting join codes are Postgres-only and links are mandatory, so the codes store needs Postgres: use it alone when it is the preferred store, otherwise dual-write (guest codes stay on Cassandra). */}}
+conversationCodesStore: {{ ternary "postgresql" "migration-to-postgresql" (eq $preferredStore "postgresql") }}
 teamFeaturesStore: {{ $preferredStore }}
 teamStoreStore: {{ $noDataMigrationStore }} # galley and background-worker reject migration-to-postgresql for the team store (no data migration)
 domainRegistration: {{ $preferredStore }}
