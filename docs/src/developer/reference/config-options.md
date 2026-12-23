@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      providerService: cassandra
 background-worker:
   config:
     migrateConversations: false
@@ -2584,6 +2585,7 @@ The current settings and their background-worker flags are:
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `proposals` -> none. Covers the pending MLS proposals used by Galley and background-worker. Data migration is not supported: only `cassandra` and `postgresql` are accepted, and Galley and background-worker refuse to start with `migration-to-postgresql`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `providerService` -> none (there is no data migration: `migration-to-postgresql` behaves like `cassandra`, and `postgresql` only sees provider services created after the switch)
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2637,6 +2639,7 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          proposals: cassandra
+         providerService: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2729,6 +2732,7 @@ them with the expected schema.
          scimExternalIds: postgresql
          scimUserMeta: postgresql
          proposals: cassandra
+         providerService: postgresql
    background-worker:
      config:
        migrateConversations: false

@@ -78,6 +78,7 @@ postgresMigration:
   scimExternalIds: cassandra
   scimUserMeta: cassandra
   proposals: postgresql
+  providerService: cassandra
 
 settings:
   httpPoolSize: 1024

@@ -40,7 +40,7 @@ import Crypto.KDF.Argon2 qualified as Argon2
 import Data.Aeson as A
 import Data.ByteString.Char8 qualified as BS8
 import Data.Code qualified as Code
-import Data.Misc (PlainTextPassword8, fromPlainTextPassword)
+import Data.Misc (Fingerprint, PlainTextPassword8, Rsa, fromPlainTextPassword)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Vector (Vector)
 import Imports
@@ -58,6 +58,8 @@ import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2Hashed
 import Wire.API.Password.Scrypt (encodeScryptPassword)
 import Wire.API.PostgresMarshall
 import Wire.API.Properties qualified as Property
+import Wire.API.Provider.Service (ServiceKey, ServiceToken)
+import Wire.API.Provider.Service.Tag (ServiceTag)
 import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
 import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
@@ -67,6 +69,7 @@ import Wire.API.User.Auth (CookieId, CookieLabel, CookieType)
 import Wire.API.User.Client
 import Wire.API.User.Client.Prekey (PrekeyId)
 import Wire.API.User.Password (PasswordResetCode, PasswordResetKey)
+import Wire.API.User.Profile (Asset)
 import Wire.API.User.Scim
 import Wire.Arbitrary qualified as Arbitrary ()
 
@@ -106,7 +109,12 @@ tests =
       testRoundTrip @Int32 @ScimUserCreationStatus,
       testRoundTrip @ByteString @ProposalRef,
       testRoundTrip @Int32 @ProposalOrigin,
-      testRoundTrip @ByteString @(RawMLS Proposal)
+      testRoundTrip @ByteString @(RawMLS Proposal),
+      testRoundTrip @ByteString @(Fingerprint Rsa),
+      testRoundTrip @Text @ServiceToken,
+      testRoundTrip @Int64 @ServiceTag,
+      testRoundTrip @A.Value @[ServiceKey],
+      testRoundTrip @A.Value @[Asset]
     ]
 
 testRoundTrip ::
