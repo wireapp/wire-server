@@ -104,7 +104,6 @@ tests =
       testRoundTrip @ByteString @KeyPackageRef,
       testRoundTrip @ByteString @KeyPackageData,
       testRoundTrip @Int32 @ScimUserCreationStatus,
-      testRoundTrip @ByteString @KeyPackageData,
       testRoundTrip @ByteString @ProposalRef,
       testRoundTrip @Int32 @ProposalOrigin,
       testRoundTrip @ByteString @(RawMLS Proposal)
