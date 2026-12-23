@@ -311,17 +311,21 @@ argPattern t i = "(" <> argPattern0 t i <> ")"
 where_ :: [QueryFragment] -> QueryFragment
 where_ frags = literal "where" <> foldr (joinFragments " and ") mempty frags
 
+-- | Case-insensitive literal substring match (@field ILIKE '%pat%'@). @pat@ is
+-- escaped with 'escapeLike', so @%@ and @_@ in it match literally instead of as
+-- wildcards.
 like :: Text -> Text -> QueryFragment
-like field pat = paramLiteral
-  (const (fuzzy pat) >$< Enc.param (Enc.nonNullable Enc.text))
-  $ \i ->
-    field <> " ilike " <> argPattern "text" i
+like field = ilike field . fuzzy . escapeLike
 
 -- | Case-insensitive equality: @ilike@ with the value's pattern characters
 -- escaped, so it matches literally.
 eqCaseInsensitive :: Text -> Text -> QueryFragment
-eqCaseInsensitive field value = paramLiteral
-  (const (escapeLike value) >$< Enc.param (Enc.nonNullable Enc.text))
+eqCaseInsensitive field = ilike field . escapeLike
+
+-- | @field ILIKE pat@; @pat@ is passed through unescaped.
+ilike :: Text -> Text -> QueryFragment
+ilike field pat = paramLiteral
+  (const pat >$< Enc.param (Enc.nonNullable Enc.text))
   $ \i ->
     field <> " ilike " <> argPattern "text" i
 
