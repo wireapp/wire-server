@@ -25,7 +25,9 @@ import Data.Json.Util
 import Data.Range (Range, fromRange)
 import Data.Text qualified as Text
 import Imports
+import Network.HTTP.Types.Status (internalServerError500)
 import Network.URI
+import Network.Wai.Utilities.Error qualified as Wai
 import Polysemy
 import Polysemy.Error
 import Polysemy.Input
@@ -249,21 +251,18 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
               Left err -> counterexample ("Left: " <> show err) False
               Right (found, want) -> found === want
 
-    prop "eq filters out non-matching groups from a legacy brig that ignores nameEquals" $
+    prop "eq fails if a legacy brig ignores nameEquals and returns non-matching groups" $
       \(team :: UGS.ArbitraryTeam) ((fromRange -> name) :: Range 1 3996 Text) ->
         let mkGroup groupName = Group.Group {schemas = [], displayName = groupName, members = []}
-            eqFilter = displayNameFilter Scim.OpEq name
             have =
               runDependencies (UGS.allUsers team) (UGS.galleyTeam team) . withLegacyBrig $ do
-                target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
-                _decoy <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
-                _unrelated <- scimCreateUserGroup team.tid (mkGroup ("x-" <> name))
-                found :: Scim.ListResponse (SCG.StoredGroup SparTag) <-
-                  scimGetUserGroups team.tid (Just eqFilter) Nothing Nothing
-                pure (((.thing.id) <$> found.resources, found.itemsPerPage), ([target.thing.id], 1))
-         in case have of
-              Left err -> counterexample ("Left: " <> show err) False
-              Right (found, want) -> found === want
+                _target :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup name)
+                _decoy :: SCG.StoredGroup SparTag <- scimCreateUserGroup team.tid (mkGroup (name <> "-old"))
+                scimGetUserGroups team.tid (Just (displayNameFilter Scim.OpEq name)) Nothing Nothing
+            want =
+              ScimSubsystemInternal $
+                Wai.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"
+         in void have === Left want
 
     prop "rejects unsupported filters with ScimSubsystemInvalidFilter" $
       \(team :: UGS.ArbitraryTeam) (name :: Text) ->

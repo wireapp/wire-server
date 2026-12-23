@@ -28,7 +28,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Vector qualified as V
 import Imports
-import Network.HTTP.Types.Status (notFound404)
+import Network.HTTP.Types.Status (internalServerError500, notFound404)
 import Network.URI (parseURI)
 import Network.Wai.Utilities.Error qualified as Error
 import Polysemy
@@ -142,15 +142,18 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
     either (throw . ScimSubsystemInvalidFilter) pure $
       traverse scimFilterToNameFilter mbFilter
   UserGroupPage {page, total} :: UserGroupPageWithMembers <- BrigAPI.getGroupsInternal tid mbNameFilter (Just ManagedByScim) startIndex mbCount'
-  ScimSubsystemConfig scimBaseUri <- input
-  -- FUTUREWORK: remove once no brig predates `nameEquals`. During a rolling
-  -- deploy an old brig ignores the unknown query param and returns all SCIM
-  -- groups; never return a group that does not match an `eq` filter.
-  -- (`totalResults` and paging are still off against such a brig.)
+  -- FUTUREWORK: remove once no brig deployment predates `nameEquals`. Old
+  -- brigs ignore this filter parameter, leading to too many results. The
+  -- failure is temporary (upgrades only), except for non-ASCII names where
+  -- `toLower` and `ILIKE` differ.
   let matchesNameFilter g = case mbNameFilter of
         Just (GroupNameEquals n) -> Text.toLower (userGroupNameToText g.name) == Text.toLower n
         _ -> True
-      page' = map (toStoredGroup scimBaseUri) (filter matchesNameFilter page)
+  unless (all matchesNameFilter page) $
+    throw . ScimSubsystemInternal $
+      Error.mkError internalServerError500 "server-error" "Group name filter was not applied, please retry"
+  ScimSubsystemConfig scimBaseUri <- input
+  let page' = map (toStoredGroup scimBaseUri) page
   pure $
     Scim.ListResponse
       { schemas = [Scim.ListResponse20],
