@@ -58,6 +58,7 @@ module Wire.Postgres
     mkClause,
     clause,
     clause1,
+    eqCaseInsensitive,
     orderBy,
     limit,
     offset,
@@ -315,6 +316,14 @@ like field pat = paramLiteral
   (const (fuzzy pat) >$< Enc.param (Enc.nonNullable Enc.text))
   $ \i ->
     field <> " ilike " <> argPattern "text" i
+
+-- | Case-insensitive equality. Both sides are lowercased by Postgres, so they
+-- use the same (collation-dependent) case mapping.
+eqCaseInsensitive :: Text -> Text -> QueryFragment
+eqCaseInsensitive field value = paramLiteral
+  (const value >$< Enc.param (Enc.nonNullable Enc.text))
+  $ \i ->
+    "lower(" <> field <> ") = lower" <> argPattern "text" i
 
 -- | A portion of a WHERE clause with multiple values. The monoidal operation
 -- of this type can be used to combine values into one clause. For example:
