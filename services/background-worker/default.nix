@@ -21,6 +21,7 @@
 , extra
 , federator
 , galley-types
+, hasql
 , hasql-resource-pool
 , HsOpenSSL
 , hspec
@@ -83,6 +84,7 @@ mkDerivation {
     extended
     extra
     galley-types
+    hasql
     hasql-resource-pool
     HsOpenSSL
     http-client
@@ -128,11 +130,14 @@ mkDerivation {
     data-default
     extended
     federator
+    hasql
+    hasql-resource-pool
     hspec
     http-client
     http-media
     http-types
     imports
+    polysemy
     prometheus-client
     QuickCheck
     servant
