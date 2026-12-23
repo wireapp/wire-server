@@ -49,9 +49,9 @@ nonTransactionMigrations =
       "20260708100000-meetings-end-time-nonrecurring-index.sql",
       "20261020124413-create-scim-user-index.sql",
       "20261022130000-create-pending-scim-user-index.sql",
-      "20261217100701-user-search-name-normalized-index.sql",
-      "20261217100702-user-search-handle-index.sql",
-      "20261217100703-user-search-team-index.sql"
+      "20261223100801-user-search-name-normalized-index.sql",
+      "20261223100802-user-search-handle-index.sql",
+      "20261223100803-user-search-team-index.sql"
     ]
 
 data PostgresMigrationError

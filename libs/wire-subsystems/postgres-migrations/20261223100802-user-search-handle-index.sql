@@ -15,10 +15,10 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- Index on wire_user.team; companion to
--- 20261217100700-user-search-postgres.sql.  Runs outside a transaction
+-- Prefix-search index on lower(handle); companion to
+-- 20261223100800-user-search-postgres.sql.  Runs outside a transaction
 -- (CREATE INDEX CONCURRENTLY); see
 -- 'Wire.PostgresMigrations.nonTransactionMigrations'.  One statement per file:
 -- statements within a single script run in one implicit transaction, which
 -- CREATE INDEX CONCURRENTLY forbids.
-CREATE INDEX CONCURRENTLY IF NOT EXISTS wire_user_team_idx ON wire_user (team);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS wire_user_lower_handle_pattern_idx ON wire_user (lower(handle) text_pattern_ops);
