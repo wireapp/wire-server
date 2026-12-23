@@ -223,6 +223,13 @@ spec = UGS.timeoutHook $ describe "ScimSubsystem.Interpreter" $ do
     prop "rejects the User schema" $ \(name :: Text) ->
       isLeft . scimFilterToNameFilter $
         Scim.FilterAttrCompare (Scim.AttrPath (Just Scim.User20) "displayName" Nothing) Scim.OpEq (Scim.ValString name)
+    prop "rejects sub-attributes of displayName" $ \(name :: Text) ->
+      forAll (elements [Scim.OpCo, Scim.OpEq]) $ \compareOp ->
+        isLeft . scimFilterToNameFilter $
+          Scim.FilterAttrCompare
+            (Scim.AttrPath Nothing "displayName" (Just (Scim.SubAttr "value")))
+            compareOp
+            (Scim.ValString name)
 
   describe "scimGetUserGroups" $ do
     -- 3996: leave room for the decoy suffix within the 4000-char name limit
