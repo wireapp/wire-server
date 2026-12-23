@@ -1,0 +1,1 @@
+CI: use the `postgresql` conversation codes store when PostgreSQL is the preferred store, instead of always using `migration-to-postgresql`
