@@ -1,0 +1,1 @@
+Improve validation of clients added to MLS conversations by commits. Adding a client for an existing member on a remote backend that cannot be reached now fails with 533 `unreachable_backends`.
