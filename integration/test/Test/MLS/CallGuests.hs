@@ -65,9 +65,9 @@ testCallGuests = withCallInvitationsBackend 1 $ \dom -> do
   setTeamFeatureStatus dom tid "callInvitations" "enabled" >>= assertStatus 200
 
   -- only the conference subconversation accepts guests
-  addCallGuests alice convId "other" [charlie] >>= assertLabel 400 "invalid-op"
+  addCallGuests alice convId "other" [charlie] >>= assertLabel 400 "invalid-call-guest-op"
   -- members cannot be invited
-  addCallGuests alice convId "conference" [bob] >>= assertLabel 400 "invalid-op"
+  addCallGuests alice convId "conference" [bob] >>= assertLabel 400 "invalid-call-guest-op"
 
   withWebSocket charlie1 $ \ws -> do
     bindResponse (addCallGuests alice convId "conference" [charlie]) $ \resp -> do
@@ -113,7 +113,7 @@ testCallGuests = withCallInvitationsBackend 1 $ \dom -> do
     msg %. "message.content.sender.External" `shouldMatchInt` 0
 
   getCallGuests charlie convId "conference" >>= assertStatus 403
-  removeCallGuest alice convId "conference" charlie >>= assertLabel 400 "invalid-op"
+  removeCallGuest alice convId "conference" charlie >>= assertLabel 400 "invalid-call-guest-op"
 
 -- | A guest may leave the guest list on their own.
 testCallGuestRemovesSelf :: (HasCallStack) => App ()

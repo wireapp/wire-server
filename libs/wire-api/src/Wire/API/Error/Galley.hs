@@ -400,7 +400,7 @@ type instance MapError 'CallInvitationsDisabled = 'StaticError 403 "call-invitat
 
 type instance MapError 'TooManyCallGuests = 'StaticError 409 "too-many-call-guests" "Maximum number of call guests reached"
 
-type instance MapError 'InvalidCallGuestOperation = 'StaticError 400 "invalid-op" "Invalid call guest operation"
+type instance MapError 'InvalidCallGuestOperation = 'StaticError 400 "invalid-call-guest-op" "Invalid call guest operation"
 
 type instance MapError 'CallGuestForbidden = 'StaticError 403 "call-guest-forbidden" "Call guests are not allowed to perform this operation"
 
