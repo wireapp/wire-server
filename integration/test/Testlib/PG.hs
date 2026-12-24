@@ -17,7 +17,7 @@
 
 -- | Helpers for executing raw SQL against the galley Postgres database from
 -- integration tests (via the @psql@ binary).
-module Testlib.PG (execSql, tableExists, withPostgresConnection) where
+module Testlib.PG (execSql, execSqlExpectingError, tableExists, withPostgresConnection) where
 
 -- Imports only low-level Testlib modules (not "Testlib.Prelude") so that
 -- "Testlib.ModService" can use this module without an import cycle.
@@ -28,6 +28,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (Value (..), eitherDecode)
 import qualified Data.ByteString.Lazy as BS
 import Data.Char (isAsciiLower, isDigit)
+import Data.List (isInfixOf)
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -109,6 +110,24 @@ tableExists resource table = do
   where
     isPlainIdentifier t =
       not (T.null t) && T.all (\c -> isAsciiLower c || isDigit c || c == '_') t
+
+-- | Run a statement that must fail with an error mentioning the given text
+-- (e.g. a constraint name), so tests can assert on expected database errors.
+execSqlExpectingError :: (HasCallStack) => BackendResource -> String -> Text -> App ()
+execSqlExpectingError resource needle sql = do
+  cp <- psqlProcess resource [] sql
+  (exitCode, _out, err) <- liftIO $ readCreateProcessWithExitCode cp ""
+  case exitCode of
+    ExitSuccess -> failApp $ "statement unexpectedly succeeded: " <> T.unpack sql
+    ExitFailure code ->
+      unless (needle `isInfixOf` err) $
+        failApp $
+          "expected "
+            <> show needle
+            <> " in the error of psql (exit "
+            <> show code
+            <> "): "
+            <> err
 
 -- | The @psql@ process for running @sql@ against the backend's database, with
 -- the given extra command line flags.
