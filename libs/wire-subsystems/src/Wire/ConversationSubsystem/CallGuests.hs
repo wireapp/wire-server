@@ -133,7 +133,9 @@ addCallGuests lusr qcnv sub req = do
         | invitee <- invitees
         ]
       newGuests = map (toCallGuest lcnv) new
-  upsertCallGuests (tUnqualified lcnv) sub now new
+  -- expired guests whose clients are still in the call stay removable
+  inCall <- maybe [] (callUsers lcnv) <$> ConvStore.getSubConversation (tUnqualified lcnv) sub
+  upsertCallGuests (tUnqualified lcnv) sub now inCall new
   pushCallGuestEvent
     lusr
     lcnv
@@ -273,6 +275,14 @@ pushCallGuestEvent lusr lcnv sub conv guests eventData = do
           }
       recipients = Set.toList (Set.fromList (map (.id_) conv.localMembers <> guests))
   pushConversationEvent Nothing () event (qualifyAs lcnv recipients) []
+
+-- | The local users with clients in the subconversation.
+callUsers :: Local x -> SubConversation -> [UserId]
+callUsers loc subConv =
+  [ qUnqualified u
+  | u <- Map.keys subConv.scMembers.unClientMap,
+    qDomain u == tDomain loc
+  ]
 
 toCallGuest :: Local x -> StoredCallGuest -> CallGuest
 toCallGuest loc g =

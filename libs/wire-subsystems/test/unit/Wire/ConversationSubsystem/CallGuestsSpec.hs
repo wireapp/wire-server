@@ -165,6 +165,17 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
         push <- singlePush outcome
         recipientUsers push `shouldBe` Set.fromList (map tUnqualified [alice, bob, charlie])
 
+    it "keeps expired guests whose clients are still in the call" $ do
+      let world =
+            defaultWorld
+              { initialGuests = storedGuests [expiredGuest charlie],
+                subConvs = Map.singleton (tUnqualified one2OneId, conferenceSubConvId) conferenceSubConv
+              }
+      runAdd world alice [erin] `shouldSucceedWith` \outcome -> do
+        list <- either (const (expectationFailure "expected success" $> CallGuestList [])) pure outcome.result
+        map (.qualifiedId) list.guests `shouldBe` [tUntagged erin]
+        guestUsers outcome `shouldBe` Set.fromList (map tUnqualified [charlie, erin])
+
   describe "getCallGuestList" $ do
     let world = defaultWorld {initialGuests = storedGuests [activeGuest charlie, expiredGuest erin]}
     it "lists the active guests for members" $

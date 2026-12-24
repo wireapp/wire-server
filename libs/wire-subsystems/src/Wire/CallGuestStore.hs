@@ -46,9 +46,11 @@ data StoredCallGuest = StoredCallGuest
 
 -- | Call guests per subconversation. 'UpsertCallGuests' overwrites existing
 -- rows of the same users and may purge rows of the subconversation that
--- expired at the given time; 'GetCallGuests' returns expired rows too.
+-- expired at the given time, except those of the given users (guests whose
+-- clients are still in the call, so that members can still remove them);
+-- 'GetCallGuests' returns expired rows too.
 data CallGuestStore m a where
-  UpsertCallGuests :: ConvId -> SubConvId -> UTCTime -> [StoredCallGuest] -> CallGuestStore m ()
+  UpsertCallGuests :: ConvId -> SubConvId -> UTCTime -> [UserId] -> [StoredCallGuest] -> CallGuestStore m ()
   GetCallGuests :: ConvId -> SubConvId -> CallGuestStore m [StoredCallGuest]
   DeleteCallGuest :: ConvId -> SubConvId -> UserId -> CallGuestStore m ()
   DeleteCallGuests :: ConvId -> SubConvId -> CallGuestStore m ()

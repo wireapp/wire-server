@@ -41,7 +41,7 @@ interpretCallGuestStoreToPostgres ::
   InterpreterFor CallGuestStore r
 interpretCallGuestStoreToPostgres =
   interpret $ \case
-    UpsertCallGuests cid sub now guests -> upsertCallGuestsImpl cid sub now guests
+    UpsertCallGuests cid sub now keep guests -> upsertCallGuestsImpl cid sub now keep guests
     GetCallGuests cid sub -> getCallGuestsImpl cid sub
     DeleteCallGuest cid sub uid -> deleteCallGuestImpl cid sub uid
     DeleteCallGuests cid sub -> deleteCallGuestsImpl cid sub
@@ -53,20 +53,22 @@ upsertCallGuestsImpl ::
   ConvId ->
   SubConvId ->
   UTCTime ->
+  [UserId] ->
   [StoredCallGuest] ->
   Sem r ()
-upsertCallGuestsImpl cid sub now guests =
+upsertCallGuestsImpl cid sub now keep guests =
   unless (null guests) $ do
-    runStatement (cid, sub, now) purgeExpiredStatement
+    runStatement (cid, sub, now, keep) purgeExpiredStatement
     runStatement (cid, sub, guests) upsertStatement
   where
-    purgeExpiredStatement :: Statement (ConvId, SubConvId, UTCTime) ()
+    purgeExpiredStatement :: Statement (ConvId, SubConvId, UTCTime, [UserId]) ()
     purgeExpiredStatement =
       lmap
-        (\(c, s, t) -> (toUUID c, unSubConvId s, t))
+        (\(c, s, t, us) -> (toUUID c, unSubConvId s, t, V.fromList (map toUUID us)))
         $ [resultlessStatement|
           delete from subconversation_guests
           where conv = ($1 :: uuid) and subconv = ($2 :: text) and expires_at <= ($3 :: timestamptz)
+            and not (user_id = any ($4 :: uuid[]))
           |]
     upsertStatement :: Statement (ConvId, SubConvId, [StoredCallGuest]) ()
     upsertStatement =
