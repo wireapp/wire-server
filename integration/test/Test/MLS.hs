@@ -734,6 +734,68 @@ testRejectUnregisteredClientOfNewUser = do
     resp.status `shouldMatchInt` 409
     resp.json %. "label" `shouldMatch` "mls-client-mismatch"
 
+testAddClientSignatureKeyValidationExistingUser :: (HasCallStack) => App ()
+testAddClientSignatureKeyValidationExistingUser = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  alice1 <- createMLSClient def alice
+  bob1 <- createMLSClient def bob
+  void $ uploadNewKeyPackage def bob1
+  bob2 <- createWireClient bob def
+
+  convId <- createNewGroup def alice1
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  (kp, _) <- generateKeyPackage bob2 def
+  commit <- createAddCommitWithKeyPackages alice1 convId [(bob2, kp)] Nothing
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
+testAddClientSignatureKeyValidationNewUser :: (HasCallStack) => App ()
+testAddClientSignatureKeyValidationNewUser = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
+  alice1 <- createMLSClient def alice
+  bob1 <- createWireClient bob def
+  convId <- createNewGroup def alice1
+
+  (kp, _) <- generateKeyPackage bob1 def
+  commit <- createAddCommitWithKeyPackages alice1 convId [(bob1, kp)] Nothing
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
+testAddClientSignatureKeyValidationMixed :: (HasCallStack) => App ()
+testAddClientSignatureKeyValidationMixed = do
+  (alice, tid, _) <- createTeam OwnDomain 1
+  bob <- randomUser OwnDomain def
+  connectUsers [alice, bob]
+
+  convId <- do
+    convId <-
+      postConversation alice defProteus {qualifiedUsers = [bob], team = Just tid}
+        >>= getJSON 201
+        >>= objConvId
+
+    bindResponse (putConversationProtocol bob convId "mixed") $ \resp -> do
+      resp.status `shouldMatchInt` 200
+
+    bindResponse (getConversation alice (convIdToQidObject convId)) $ \resp -> do
+      resp.status `shouldMatchInt` 200
+      objConvId resp.json
+
+  alice1 <- createMLSClient def alice
+  bob1 <- createWireClient bob def
+  createGroup def alice1 convId
+
+  (kp, _) <- generateKeyPackage bob1 def
+  commit <- createAddCommitWithKeyPackages alice1 convId [(bob1, kp)] Nothing
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
 -- | Create an MLS client whose identity claims to belong to the given user,
 -- but which is not registered in Brig.
 createFakeMLSClient :: (MakesValue u, HasCallStack) => u -> App ClientIdentity
