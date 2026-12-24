@@ -17,6 +17,7 @@
 
 module Test.MLS.CallGuests where
 
+import API.Brig (putConnection)
 import API.Galley
 import API.GalleyInternal (setTeamFeatureLockStatus, setTeamFeatureStatus)
 import Control.Lens (Traversal', has, (%~))
@@ -130,6 +131,24 @@ testCallGuestRemovesSelf = withCallInvitationsBackend 3 $ \dom -> do
   bindResponse (getCallGuests alice convId "conference") $ \resp -> do
     resp.status `shouldMatchInt` 200
     resp.json %. "guests" `shouldMatch` ([] :: [Value])
+
+-- | A member cannot invite into the call someone the other member has
+-- blocked, even when the inviter is connected to them.
+testCallGuestBlockedByOtherMember :: (HasCallStack) => App ()
+testCallGuestBlockedByOtherMember = withCallInvitationsBackend 3 $ \dom -> do
+  [alice, bob, charlie] <- replicateM 3 (randomUser dom def)
+  connectTwoUsers alice bob
+  connectTwoUsers alice charlie
+  connectTwoUsers bob charlie
+  putConnection bob charlie "blocked" >>= assertSuccess
+  [alice1, bob1] <- traverse (createMLSClient def) [alice, bob]
+  void $ uploadNewKeyPackage def bob1
+  one2OneConv <- getMLSOne2OneConversation alice bob >>= getJSON 200
+  convId <- objConvId (one2OneConv %. "conversation")
+  resetOne2OneGroup def alice1 one2OneConv
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  addCallGuests alice convId "conference" [charlie] >>= assertLabel 403 "not-connected"
 
 -- | Call guests have fewer powers than members inside the call: they cannot
 -- create it, add or remove other participants' clients, or propose changes of

@@ -39,6 +39,7 @@ import Polysemy
 import Polysemy.Error
 import Polysemy.Input
 import Polysemy.TinyLog (TinyLog)
+import Wire.API.Connection (Relation (Blocked))
 import Wire.API.Conversation hiding (Member)
 import Wire.API.Conversation.CallGuest
 import Wire.API.Conversation.Config (ConversationSubsystemConfig)
@@ -49,7 +50,7 @@ import Wire.API.MLS.Credential
 import Wire.API.MLS.SubConversation
 import Wire.API.Team.Feature
 import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
-import Wire.BrigAPIAccess (BrigAPIAccess)
+import Wire.BrigAPIAccess (BrigAPIAccess, getConnectionsUnqualifiedBidi)
 import Wire.CallGuestStore
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationStore qualified as ConvStore
@@ -73,8 +74,9 @@ import Wire.TeamSubsystem (TeamSubsystem)
 
 -- | Invite local users into the call. The inviter must be a member of the
 -- conversation with call invitations and conference calling enabled; each
--- invitee must be a local non-member, not yet a guest, and in the inviter's
--- team or connected to them. The request size and the guest cap are checked
+-- invitee must be a local non-member, not yet a guest, in the inviter's team
+-- or connected to them, and must not have blocked, or be blocked by, the
+-- other member of the conversation. The request size and the guest cap are checked
 -- before any lookup of the invitees. Returns all active guests after the
 -- addition. The cap check and the insertion are not atomic: concurrent
 -- invitations can exceed it by the size of the racing requests.
@@ -122,6 +124,7 @@ addCallGuests lusr qcnv sub req = do
   when (length current + length invitees > callInvitations.config.maxGuests) $
     throw ConversationSubsystemErrorTooManyCallGuests
   ensureConnectedOrSameTeam lusr invitees
+  ensureNotBlockedByOtherMembers lusr conv (map qUnqualified invitees)
   now <- Now.get
   let createdAt = fromUTCTimeMillis (toUTCTimeMillis now)
       new =
@@ -282,6 +285,24 @@ removeGuestClients lusr lcnv conv sub target = do
           (map snd clients)
           (tUntagged lusr)
           subConv.scMembers
+
+-- | Reject invitees who have blocked another local member of the
+-- conversation, or whom such a member has blocked: that member did not choose
+-- the guests of the call.
+ensureNotBlockedByOtherMembers ::
+  ( Member BrigAPIAccess r,
+    Member (Error ConversationSubsystemError) r
+  ) =>
+  Local UserId ->
+  StoredConversation ->
+  [UserId] ->
+  Sem r ()
+ensureNotBlockedByOtherMembers lusr conv invitees = do
+  let others = filter (/= tUnqualified lusr) (map (.id_) conv.localMembers)
+  unless (null others || null invitees) $ do
+    (blockedBy, blocking) <- getConnectionsUnqualifiedBidi others invitees (Just Blocked) (Just Blocked)
+    unless (null blockedBy && null blocking) $
+      throw ConversationSubsystemErrorNotConnected
 
 -- | Push a call guest event of the parent conversation to its local members
 -- and the given guests.

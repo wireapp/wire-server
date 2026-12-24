@@ -37,7 +37,7 @@ import Polysemy.TinyLog (TinyLog)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (chooseInt, forAll)
-import Wire.API.Connection (Relation (Accepted))
+import Wire.API.Connection (Relation (Accepted, Blocked))
 import Wire.API.Conversation hiding (Member)
 import Wire.API.Conversation.CallGuest
 import Wire.API.Conversation.Config (ConversationSubsystemConfig (..))
@@ -117,6 +117,10 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
 
     it "accepts invitees connected to the inviter" $
       runAdd defaultWorld alice [erin] `shouldSucceedWith` \_ -> pure ()
+
+    it "rejects invitees blocked by the other member" $
+      runAdd defaultWorld alice [frank]
+        `shouldFailWith` NotConnected
 
     it "rejects members of the conversation" $
       runAdd defaultWorld alice [bob]
@@ -416,12 +420,13 @@ interpretTeamCollaborators = interpret $ \case
 
 interpretBrig :: InterpreterFor BrigAPIAccess r
 interpretBrig = interpret $ \case
-  GetConnectionsUnqualified froms mtos _ ->
+  GetConnectionsUnqualified froms mtos mrel ->
     pure
-      [ ConnectionStatus {csFrom = f, csTo = t, csStatus = Accepted}
+      [ ConnectionStatus {csFrom = f, csTo = t, csStatus = rel}
       | f <- froms,
         t <- fromMaybe [] mtos,
-        Set.member (f, t) connections || Set.member (t, f) connections
+        rel <- toList (relation f t),
+        maybe True (== rel) mrel
       ]
   _ -> error "unexpected BrigAPIAccess call"
 
@@ -463,13 +468,15 @@ qualified :: Local a -> Qualified a
 qualified = tUntagged
 
 -- | Alice and Bob have a 1:1 conversation. Charlie is in Alice's team, Erin
--- is connected to Alice, Dave is a stranger.
-alice, bob, charlie, dave, erin :: Local UserId
+-- is connected to Alice, Dave is a stranger, Frank is connected to Alice but
+-- blocked by Bob.
+alice, bob, charlie, dave, erin, frank :: Local UserId
 alice = mkUser 1
 bob = mkUser 2
 charlie = mkUser 3
 dave = mkUser 4
 erin = mkUser 5
+frank = mkUser 6
 
 charlieClient :: ClientIdentity
 charlieClient = mkClientIdentity (tUntagged charlie) (ClientId 3)
@@ -477,11 +484,30 @@ charlieClient = mkClientIdentity (tUntagged charlie) (ClientId 3)
 aliceClient :: ClientIdentity
 aliceClient = mkClientIdentity (tUntagged alice) (ClientId 1)
 
+-- | The relation between two users, the same in both directions.
+relation :: UserId -> UserId -> Maybe Relation
+relation u v
+  | pair `Set.member` blocked = Just Blocked
+  | pair `Set.member` connections = Just Accepted
+  | otherwise = Nothing
+  where
+    pair = (min u v, max u v)
+
 userTeams :: Map UserId TeamId
 userTeams = Map.fromList [(tUnqualified alice, mkId 50), (tUnqualified charlie, mkId 50)]
 
+-- | Unordered pairs, smaller id first.
 connections :: Set (UserId, UserId)
-connections = Set.fromList [(tUnqualified alice, tUnqualified bob), (tUnqualified alice, tUnqualified erin)]
+connections =
+  Set.fromList
+    [ (tUnqualified alice, tUnqualified bob),
+      (tUnqualified alice, tUnqualified erin),
+      (tUnqualified alice, tUnqualified frank)
+    ]
+
+-- | Unordered pairs, smaller id first.
+blocked :: Set (UserId, UserId)
+blocked = Set.fromList [(tUnqualified bob, tUnqualified frank)]
 
 one2OneId :: Local ConvId
 one2OneId = toLocalUnsafe localDomain (mkId 10)
