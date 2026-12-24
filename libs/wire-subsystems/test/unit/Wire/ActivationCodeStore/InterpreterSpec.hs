@@ -100,6 +100,19 @@ spec = do
                 r <- verifyActivationCode a.activationKey a.activationCode
                 (r,) <$> lookupActivationCode key
        in result === Nothing .&&. stored === Nothing
+    prop "checking a wrong code with no retries left deletes the key in the store" $ \email config ->
+      let key = mkEmailKey email
+          (checks, stored) =
+            runNoFederationStack def mempty config $ do
+              a <- newActivationCode key undefined Nothing
+              cs <-
+                replicateM (fromIntegral maxAttempts + 2) $
+                  checkActivationCode a.activationKey (bumpCode a.activationCode)
+              (cs,) <$> lookupActivationCode key
+       in checks
+            === replicate (fromIntegral maxAttempts) ActivationCodeMismatch
+              <> [ActivationRetriesExhausted, ActivationKeyNotFound]
+            .&&. stored === Nothing
   where
     -- a code that is different from the given one
     bumpCode :: ActivationCode -> ActivationCode

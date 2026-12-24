@@ -42,25 +42,21 @@ makeSem ''ActivationCodeVerificationStore
 
 -- | Verify an activation code against the stored value.  On a match,
 -- return the reconstructed scope.  A mismatch consumes one retry (see
--- 'CheckActivationCode'); once the retries are exhausted, the row is deleted.
--- 'Nothing' for any non-matching outcome.
+-- 'CheckActivationCode'); once the retries are exhausted, the store deletes
+-- the row. 'Nothing' for any non-matching outcome.
 interpretActivationCodeVerificationStore ::
   (Member ActivationCodeStore r) =>
   InterpreterFor ActivationCodeVerificationStore r
 interpretActivationCodeVerificationStore = interpret $ \case
   VerifyActivationCode key code ->
-    checkActivationCode key code >>= \case
-      ActivationCodeMatches row -> pure (mkActivationScope row.keyType row.keyText row.user)
-      ActivationCodeMismatch -> pure Nothing
-      ActivationRetriesExhausted -> deleteActivationKey key $> Nothing
-      ActivationKeyNotFound -> pure Nothing
+    checkActivationCode key code <&> \case
+      ActivationCodeMatches row -> mkActivationScope row
+      ActivationCodeMismatch -> Nothing
+      ActivationRetriesExhausted -> Nothing
+      ActivationKeyNotFound -> Nothing
 
--- | Reconstruct an activation scope from the stored key type/text.
--- Returns 'Just' if the key type is @"email"@ and the text parses as an
--- email address; 'Nothing' otherwise.
-mkActivationScope :: Text -> Text -> Maybe UserId -> Maybe (EmailKey, Maybe UserId)
-mkActivationScope "email" keyText mUser =
-  case emailAddressText keyText of
-    Just e -> Just (mkEmailKey e, mUser)
-    Nothing -> Nothing
-mkActivationScope _ _ _ = Nothing
+-- | Reconstruct an activation scope from the stored email address text;
+-- 'Nothing' if it does not parse as an email address.
+mkActivationScope :: ActivationKeyRow -> Maybe (EmailKey, Maybe UserId)
+mkActivationScope row =
+  emailAddressText row.keyText <&> \e -> (mkEmailKey e, row.user)

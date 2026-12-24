@@ -34,7 +34,6 @@ interpretActivationCodeStoreToCassandra casClient =
         retry x5 . write keyInsert $ params LocalQuorum (key, "email", keyText, code, uid, maxAttempts, round timeout)
       DeleteActivationCode key -> retry x5 . write keyDelete $ params LocalQuorum (Identity key)
       CheckActivationCode key code -> checkActivationCodeImpl key code
-      DeleteActivationKey key -> retry x5 . write keyDelete $ params LocalQuorum (Identity key)
   where
     lookupCode :: PrepQuery R (Identity ActivationKey) (Maybe UserId, ActivationCode)
     lookupCode =
@@ -45,7 +44,9 @@ interpretActivationCodeStoreToCassandra casClient =
 -- | Check a code against the row of an opaque 'ActivationKey'. Expired rows
 -- are dropped by Cassandra's TTL, so no expiry filter is needed. A mismatch
 -- rewrites the row with one retry less, keeping the remaining TTL read along
--- with the row.
+-- with the row; a mismatch with no retries left deletes the row. Rows whose
+-- @key_type@ is not @"email"@ (left over from phone identities) are treated
+-- as absent.
 checkActivationCodeImpl ::
   (MonadClient m) =>
   ActivationKey ->
@@ -54,13 +55,15 @@ checkActivationCodeImpl ::
 checkActivationCodeImpl key code = do
   s <- retry x1 . query1 keySelect $ params LocalQuorum (Identity key)
   case s of
-    Nothing -> pure ActivationKeyNotFound
-    Just (ttl, Ascii t, k, c, u, r)
-      | c == code -> pure $ ActivationCodeMatches (ActivationKeyRow t k u)
+    Just (ttl, Ascii t@"email", k, c, u, r)
+      | c == code -> pure $ ActivationCodeMatches ActivationKeyRow {keyText = k, user = u}
       | r >= 1 -> do
           retry x5 . write keyInsert $ params LocalQuorum (key, t, k, c, u, r - 1, ttl)
           pure ActivationCodeMismatch
-      | otherwise -> pure ActivationRetriesExhausted
+      | otherwise -> do
+          retry x5 . write keyDelete $ params LocalQuorum (Identity key)
+          pure ActivationRetriesExhausted
+    _ -> pure ActivationKeyNotFound
 
 ------
 -- CQL queries

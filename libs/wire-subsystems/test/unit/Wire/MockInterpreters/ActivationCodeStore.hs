@@ -60,9 +60,10 @@ inMemoryActivationCodeStoreInterpreter =
       case m !? fromActivationKey key of
         Nothing -> pure ActivationKeyNotFound
         Just (keyText, uid, c, retries)
-          | c == code -> pure $ ActivationCodeMatches (ActivationKeyRow "email" keyText uid)
+          | c == code -> pure $ ActivationCodeMatches ActivationKeyRow {keyText, user = uid}
           | retries >= 1 -> do
               put (insert (fromActivationKey key) (keyText, uid, c, retries - 1) m)
               pure ActivationCodeMismatch
-          | otherwise -> pure ActivationRetriesExhausted
-    DeleteActivationKey key -> modify (delete (fromActivationKey key))
+          | otherwise -> do
+              put (delete (fromActivationKey key) m)
+              pure ActivationRetriesExhausted

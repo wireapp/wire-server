@@ -1871,7 +1871,6 @@ ALTER TABLE arbiter.schema_migrations OWNER TO "wire-server";
 
 CREATE TABLE public.activation_keys (
     key text NOT NULL,
-    key_type text NOT NULL,
     key_text text NOT NULL,
     code text NOT NULL,
     user_id uuid,

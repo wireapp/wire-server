@@ -279,7 +279,8 @@ newEnv opts = do
         Opt.validateMlsKeyPackagesStorage opts.postgresMigration.mlsKeyPackages,
         migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.clients" opts.postgresMigration.clients,
         migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.federationDomainConfig" opts.postgresMigration.federationDomainConfig,
-        migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.userKey" opts.postgresMigration.userKey
+        migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.userKey" opts.postgresMigration.userKey,
+        migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.activationKeys" opts.postgresMigration.activationKeys
       ]
   Just md5 <- getDigestByName "MD5"
   Just sha256 <- getDigestByName "SHA256"

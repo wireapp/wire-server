@@ -37,7 +37,6 @@ module Wire.ActivationCodeStore
     newActivationCode,
     deleteActivationCode,
     checkActivationCode,
-    deleteActivationKey,
     ActivationKeyRow (..),
     ActivationCodeCheck (..),
     mkActivationKey,
@@ -60,11 +59,10 @@ import Wire.API.User.EmailAddress
 import Wire.Sem.Random
 import Wire.UserKeyStore
 
--- | What an activation key row is about: the activation target (as stored
--- key type and text) and the associated user, if any.
+-- | What an activation key row is about: the activation target (the stored
+-- email address text) and the associated user, if any.
 data ActivationKeyRow = ActivationKeyRow
-  { keyType :: Text,
-    keyText :: Text,
+  { keyText :: Text,
     user :: Maybe UserId
   }
   deriving (Eq, Show)
@@ -77,8 +75,8 @@ data ActivationCodeCheck
     ActivationCodeMatches ActivationKeyRow
   | -- | The code does not match; one retry has been consumed.
     ActivationCodeMismatch
-  | -- | The code does not match and no retries were left; the row should be
-    -- deleted with 'DeleteActivationKey'.
+  | -- | The code does not match and no retries were left; the row has been
+    -- deleted.
     ActivationRetriesExhausted
   deriving (Eq, Show)
 
@@ -108,20 +106,15 @@ data ActivationCodeStore :: Effect where
     ActivationCodeStore m ()
   -- | Check a code against the (unexpired) row of an opaque 'ActivationKey'.
   -- A mismatch consumes one retry, preserving the expiry; a mismatch with no
-  -- retries left yields 'ActivationRetriesExhausted'.
+  -- retries left deletes the row and yields 'ActivationRetriesExhausted'.
   --
-  -- The Postgres interpreter compares and consumes the retry in a single
-  -- statement, so concurrent attempts cannot exceed the retry limit. The
-  -- Cassandra interpreter reads, then writes, so concurrent attempts may be
-  -- checked against the same retry count.
+  -- The Postgres interpreter consumes the retry and deletes an exhausted row
+  -- in one transaction. The Cassandra interpreter reads, then writes, so
+  -- concurrent attempts may be checked against the same retry count.
   CheckActivationCode ::
     ActivationKey ->
     ActivationCode ->
     ActivationCodeStore m ActivationCodeCheck
-  -- | Delete the row for an opaque 'ActivationKey' (brute-force exhaustion).
-  DeleteActivationKey ::
-    ActivationKey ->
-    ActivationCodeStore m ()
 
 --------------------------------------------------------------------------------
 -- Smart constructors
@@ -160,12 +153,6 @@ checkActivationCode ::
   ActivationCode ->
   Sem r ActivationCodeCheck
 checkActivationCode key code = send (CheckActivationCode key code)
-
-deleteActivationKey ::
-  (Member ActivationCodeStore r) =>
-  ActivationKey ->
-  Sem r ()
-deleteActivationKey key = send (DeleteActivationKey key)
 
 --------------------------------------------------------------------------------
 -- Shared utilities (used by the smart constructors and by brig)

@@ -2523,6 +2523,13 @@ in Cassandra.
   migration is available. Migrating pending MLS proposals is not supported:
   Galley and background-worker reject `migration-to-postgresql` for `proposals`
   at startup.
+- **New installations.** Set `galley.config.postgresMigration.activationKeys`
+  to `postgresql` from the start to store activation codes in PostgreSQL.
+- **Existing Cassandra installations.** Activation codes are short-lived, so
+  `galley.config.postgresMigration.activationKeys` can be switched from
+  `cassandra` to `postgresql` directly. Codes pending at the switch are lost:
+  affected users have to request a new activation code. Brig rejects
+  `migration-to-postgresql` for `activationKeys` at startup.
 
 `spar` reads the same `galley.config.postgresMigration` block as `brig`,
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
@@ -2585,6 +2592,7 @@ The current settings and their background-worker flags are:
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `proposals` -> none. Covers the pending MLS proposals used by Galley and background-worker. Data migration is not supported: only `cassandra` and `postgresql` are accepted, and Galley and background-worker refuse to start with `migration-to-postgresql`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `activationKeys` -> none. Covers Brig's activation codes (table `activation_keys`). Data migration is not supported: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Pending activation codes are not carried over when switching from `cassandra` to `postgresql`; affected users have to request a new code. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,

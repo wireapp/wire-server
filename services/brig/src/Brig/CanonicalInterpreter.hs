@@ -449,9 +449,8 @@ runBrigToIO e (AppT ma) = do
         MigrationToPostgresql -> interpretDomainRegistrationStoreToCassandraAndPostgres e.casClient
       activationCodeStoreInterpreter = case e.postgresMigration.activationKeys of
         CassandraStorage -> interpretActivationCodeStoreToCassandra e.casClient
-        -- There is no data migration for activation keys:
-        -- 'MigrationToPostgresql' keeps using Cassandra only.
-        MigrationToPostgresql -> interpretActivationCodeStoreToCassandra e.casClient
+        MigrationToPostgresql ->
+          error "brig.yaml: postgresMigration.activationKeys: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
         PostgresqlStorage ->
           runInputConst e.hasqlPool
             . mapError postgresUsageErrorToHttpError
