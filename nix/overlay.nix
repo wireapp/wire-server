@@ -44,6 +44,20 @@ self: super: {
 
   rabbitmqadmin = super.callPackage ./pkgs/rabbitmqadmin { };
 
+  # kind 0.33 (nixos-26.05 has 0.31). Node images from kind 0.32 on ship
+  # containerd 2.3, which `kind load` of older kind versions cannot handle, and
+  # the containerd 2.2.0 of the kind 0.31 node images cannot start our images
+  # (see hack/kind/cluster.yaml). Remove once nixpkgs catches up.
+  kind = super.kind.overrideAttrs (finalAttrs: _: {
+    version = "0.33.0";
+    src = super.fetchFromGitHub {
+      owner = "kubernetes-sigs";
+      repo = "kind";
+      rev = "v${finalAttrs.version}";
+      hash = "sha256-exqO/KERw/SOv3dywcrm/DSHY37dfTOhQezg6Nroew0=";
+    };
+  });
+
   # haskell-language-server 2.15 (nixos-26.05 has 2.13), built from the Hackage
   # versions below. The pins live in a private extension of the package set, so
   # they affect only HLS and its dependencies. Remove once nixpkgs catches up.

@@ -35,34 +35,52 @@ environments:
       - cassandraHost: k8ssandra-cluster-datacenter-1-service
       - useK8ssandraSSL:
           enabled: true
+      # Elasticsearch 6.8 is the primary search cluster here on purpose, the
+      # reverse of "default": as long as wire-server supports both
+      # Elasticsearch 6.8 and OpenSearch 1.3 (since chart release 5.12.0), the
+      # two CI environments together run brig's search tests against each
+      # engine as primary. This is unrelated to Cassandra TLS. Switch to
+      # OpenSearch only when Elasticsearch 6.8 support is dropped.
       - elasticsearch:
           host: elasticsearch-ephemeral
           additionalHost: opensearch-cluster-master
           caSecretName: elasticsearch-ephemeral-certificate
+  # The kind profiles mirror "default" and "default-ssl" for a local kind
+  # cluster (see `make kind-cluster`). KIND_PROFILE selects the size:
+  # - full: the same services and sizing as CI.
+  # - lean (default): fits a 16 GB workstation. Runs OpenSearch only (no second
+  #   search cluster for the brig index migration test), no ingress-nginx
+  #   controller in envoy mode, and a smaller Cassandra heap.
+  # Neither profile deploys the legacy wire-federation-v<N> backends of the
+  # CI cluster, so the tests against them are disabled.
   kind:
     values:
       - ./helm_vars/common.yaml.gotmpl
-      - imagePullPolicy: Never
+      - imagePullPolicy: IfNotPresent
       - storageClass: standard
       - cassandraHost: cassandra-ephemeral
       - useK8ssandraSSL:
           enabled: false
+      - enabledLegacyFederationVersions: []
+      - lean: {{ ne (env "KIND_PROFILE") "full" }}
       - elasticsearch:
-          host: elasticsearch-ephemeral
-          additionalHost: opensearch-cluster-master
-          caSecretName: elasticsearch-ephemeral-certificate
+          host: opensearch-cluster-master
+          additionalHost: {{ if eq (env "KIND_PROFILE") "full" }}elasticsearch-ephemeral{{ else }}opensearch-cluster-master{{ end }}
+          caSecretName: opensearch-ephemeral-certificate
   kind-ssl:
     values:
       - ./helm_vars/common.yaml.gotmpl
-      - imagePullPolicy: Never
+      - imagePullPolicy: IfNotPresent
       - storageClass: standard
       - cassandraHost: k8ssandra-cluster-datacenter-1-service
       - useK8ssandraSSL:
           enabled: true
+      - enabledLegacyFederationVersions: []
+      - lean: {{ ne (env "KIND_PROFILE") "full" }}
       - elasticsearch:
-          host: elasticsearch-ephemeral
+          host: {{ if eq (env "KIND_PROFILE") "full" }}elasticsearch-ephemeral{{ else }}opensearch-cluster-master{{ end }}
           additionalHost: opensearch-cluster-master
-          caSecretName: elasticsearch-ephemeral-certificate
+          caSecretName: {{ if eq (env "KIND_PROFILE") "full" }}elasticsearch-ephemeral-certificate{{ else }}opensearch-ephemeral-certificate{{ end }}
 ---
 {{- $wireCharts := readFile "./helm_vars/wire-charts.yaml" | fromYaml }}
 repositories:
@@ -118,6 +136,10 @@ templates:
 {{- end }}
 
 {{- $chartsDir := env "INTEGRATION_PUBLISHED_CHARTS_DIR" | default "../.local/charts" }}
+{{- $lean := .Values | get "lean" false }}
+{{- /* In the lean SSL profile the services use k8ssandra only; skip the unused
+       cassandra-ephemeral and let wire-server wait for k8ssandra instead. */}}
+{{- $leanSSL := and $lean .Values.useK8ssandraSSL.enabled }}
 releases:
   - name: 'fake-aws-s3'
     namespace: '{{ .Values.namespace1 }}'
@@ -183,11 +205,18 @@ releases:
     needs:
       - certs
 
+  {{- if not $leanSSL }}
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     inherit:
       - template: cassandra-ephemeral
+    {{- if $lean }}
+    values:
+      - './helm_vars/cassandra-ephemeral/lean.yaml'
+    {{- end }}
+  {{- end }}
 
+  {{- if not $lean }}
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     inherit:
@@ -198,7 +227,9 @@ releases:
           issuerRef:
             name: elasticsearch
             kind: Issuer
+  {{- end }}
 
+  {{- if not $lean }}
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
     inherit:
@@ -209,6 +240,7 @@ releases:
           issuerRef:
             name: elasticsearch
             kind: Issuer
+  {{- end }}
 
   - name: 'redis-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
@@ -220,10 +252,16 @@ releases:
     needs:
       - certs
 
+  {{- if not $leanSSL }}
   - name: 'cassandra-ephemeral'
     namespace: '{{ .Values.namespace2 }}'
     inherit:
       - template: cassandra-ephemeral
+    {{- if $lean }}
+    values:
+      - './helm_vars/cassandra-ephemeral/lean.yaml'
+    {{- end }}
+  {{- end }}
 
   - name: "postgresql"
     namespace: "{{ .Values.namespace1 }}"
@@ -340,19 +378,23 @@ releases:
       - image:
           repository: rabbitmq
 
+  {{- if or (not $lean) (eq (env "WIRE_INGRESS_MODE") "nginx") }}
   - name: 'ingress'
     namespace: '{{ .Values.namespace1 }}'
     inherit:
       - template: ingress-nginx-controller
     values:
       - './helm_vars/ingress-nginx-controller/values.yaml.gotmpl'
+  {{- end }}
 
+  {{- if or (not $lean) (eq (env "WIRE_INGRESS_MODE") "nginx") }}
   - name: 'ingress'
     namespace: '{{ .Values.namespace2 }}'
     inherit:
       - template: ingress-nginx-controller
     values:
       - './helm_vars/ingress-nginx-controller/values.yaml.gotmpl'
+  {{- end }}
 
   {{- if eq (env "WIRE_INGRESS_MODE") "nginx" }}
   - name: 'ingress-svc'
@@ -431,7 +473,7 @@ releases:
       - name: brig.config.wireServerEnterprise.enabled
         value: true
     needs:
-      - 'cassandra-ephemeral'
+      - '{{ if $leanSSL }}k8ssandra-test-cluster{{ else }}cassandra-ephemeral{{ end }}'
       - 'redis-ephemeral'
       - 'postgresql'
 
@@ -449,7 +491,7 @@ releases:
       - name: cargohold.config.settings.federationDomain
         value: {{ .Values.federationDomain2 }}
     needs:
-      - 'cassandra-ephemeral'
+      - '{{ if $leanSSL }}k8ssandra-test-cluster{{ else }}cassandra-ephemeral{{ end }}'
       - 'redis-ephemeral'
       - 'postgresql'
 
