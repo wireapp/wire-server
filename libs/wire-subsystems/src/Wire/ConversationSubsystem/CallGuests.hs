@@ -75,12 +75,12 @@ import Wire.TeamSubsystem (TeamSubsystem)
 -- | Invite local users into the call. The inviter must be a member of the
 -- conversation with call invitations and conference calling enabled, and the
 -- other local member must have call invitations enabled too; each
--- invitee must be a local non-member, not yet a guest, in the inviter's team
--- or connected to them, and must not have blocked, or be blocked by, the
--- other member of the conversation. The request size and the guest cap are checked
--- before any lookup of the invitees; the store checks the cap again,
--- atomically, when it inserts them. Returns all active guests after the
--- addition.
+-- invitee must be a local non-member, in the inviter's team or connected to
+-- them, and must not have blocked, or be blocked by, the other member of the
+-- conversation. Inviting an active guest again extends their invitation. The
+-- request size and the guest cap are checked before any lookup of the
+-- invitees; the store checks the cap again, atomically, when it inserts them.
+-- Returns all active guests after the addition.
 addCallGuests ::
   ( Member ConversationStore r,
     Member (Error ConversationSubsystemError) r,
@@ -123,13 +123,11 @@ addCallGuests lusr qcnv sub req = do
   current <- activeCallGuests (tUnqualified lcnv) sub
   let currentGuests = Set.fromList (map (.user) current)
   for_ invitees $ \invitee ->
-    when
-      ( qDomain invitee /= tDomain lusr
-          || isConvMember lcnv conv invitee
-          || qUnqualified invitee `Set.member` currentGuests
-      )
-      $ throw ConversationSubsystemErrorInvalidCallGuestOperation
-  when (length current + length invitees > callInvitations.config.maxGuests) $
+    when (qDomain invitee /= tDomain lusr || isConvMember lcnv conv invitee) $
+      throw ConversationSubsystemErrorInvalidCallGuestOperation
+  -- active guests invited again only get a new expiry
+  let newcomers = filter (\invitee -> qUnqualified invitee `Set.notMember` currentGuests) invitees
+  when (length current + length newcomers > callInvitations.config.maxGuests) $
     throw ConversationSubsystemErrorTooManyCallGuests
   ensureConnectedOrSameTeam lusr invitees
   ensureNotBlockedByOtherMembers lusr conv (map qUnqualified invitees)

@@ -694,6 +694,7 @@ enabled for the inviter.
 
 Guest invitations expire after 2 hours and are deleted when the call's
 subconversation is reset or deleted (e.g. when the last participant leaves).
+Inviting an active guest again extends their invitation by 2 hours.
 
 The lock status for individual teams can be changed via the internal API (`PUT /i/teams/:tid/features/callInvitations/(un)?locked`).
 

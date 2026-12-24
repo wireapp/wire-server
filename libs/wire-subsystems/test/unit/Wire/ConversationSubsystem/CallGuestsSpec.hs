@@ -136,9 +136,14 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
         (addCallGuests alice (qualified one2OneId) conferenceSubConvId (AddCallGuestsRequest [Qualified (tUnqualified charlie) remoteDomain]))
         `shouldFailWith` InvalidCallGuestOperation
 
-    it "rejects users who are already active guests" $
-      runAdd (defaultWorld {initialGuests = storedGuests [activeGuest charlie]}) alice [charlie]
-        `shouldFailWith` InvalidCallGuestOperation
+    it "extends the invitation of an active guest without counting them twice" $ do
+      let world = defaultWorld {guestCap = 1, initialGuests = storedGuests [activeGuest charlie]}
+      runAdd world alice [charlie] `shouldSucceedWith` \outcome -> do
+        list <- either (const (expectationFailure "expected success" $> CallGuestList [])) pure outcome.result
+        map (.qualifiedId) list.guests `shouldBe` [tUntagged charlie]
+        let stored = Map.findWithDefault mempty (tUnqualified one2OneId, conferenceSubConvId) outcome.finalGuests
+        fmap (.expiresAt) (Map.lookup (tUnqualified charlie) stored)
+          `shouldBe` Just (addUTCTime (2 * 60 * 60) defaultTime)
 
     it "enforces the maximum number of guests" $
       runAdd (defaultWorld {guestCap = 1, initialGuests = storedGuests [activeGuest charlie]}) alice [erin]
