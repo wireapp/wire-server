@@ -78,9 +78,9 @@ import Wire.TeamSubsystem (TeamSubsystem)
 -- invitee must be a local non-member, not yet a guest, in the inviter's team
 -- or connected to them, and must not have blocked, or be blocked by, the
 -- other member of the conversation. The request size and the guest cap are checked
--- before any lookup of the invitees. Returns all active guests after the
--- addition. The cap check and the insertion are not atomic: concurrent
--- invitations can exceed it by the size of the racing requests.
+-- before any lookup of the invitees; the store checks the cap again,
+-- atomically, when it inserts them. Returns all active guests after the
+-- addition.
 addCallGuests ::
   ( Member ConversationStore r,
     Member (Error ConversationSubsystemError) r,
@@ -101,6 +101,8 @@ addCallGuests ::
   Sem r CallGuestList
 addCallGuests lusr qcnv sub req = do
   let invitees = Set.toList (Set.fromList req.qualifiedUsers)
+  -- the upper bound of every team's cap, checked before any lookup; the cap
+  -- of the inviter's team is checked below
   when (null invitees || length invitees > snd callInvitationsMaxGuestsBound) $
     throw ConversationSubsystemErrorInvalidCallGuestOperation
   lcnv <- ensureLocalCallGuestConv lusr qcnv
@@ -145,15 +147,17 @@ addCallGuests lusr qcnv sub req = do
       newGuests = map (toCallGuest lcnv) new
   -- expired guests whose clients are still in the call stay removable
   inCall <- maybe [] (callUsers lcnv) <$> ConvStore.getSubConversation (tUnqualified lcnv) sub
-  upsertCallGuests (tUnqualified lcnv) sub now inCall new
+  added <- upsertCallGuests (tUnqualified lcnv) sub now callInvitations.config.maxGuests inCall new
+  unless added $ throw ConversationSubsystemErrorTooManyCallGuests
+  guests <- activeCallGuests (tUnqualified lcnv) sub
   pushCallGuestEvent
     lusr
     lcnv
     sub
     conv
-    (map (.user) (current <> new))
+    (map (.user) guests)
     (EdCallGuestAdd (CallGuestAdd sub newGuests))
-  pure (CallGuestList (map (toCallGuest lcnv) current <> newGuests))
+  pure (CallGuestList (map (toCallGuest lcnv) guests))
 
 -- | The active guests of the call, for members and active guests.
 getCallGuestList ::
@@ -369,5 +373,9 @@ ensureCallGuestsSupported ::
   SubConvId ->
   Sem r ()
 ensureCallGuestsSupported conv sub =
-  unless (isJust (mlsMetadata conv) && callGuestsSupported conv.metadata.cnvmType sub) $
+  unless (fullMLS && callGuestsSupported conv.metadata.cnvmType sub) $
     throw ConversationSubsystemErrorInvalidCallGuestOperation
+  where
+    fullMLS = case mlsMetadata conv of
+      Just (_, MLSMigrationMLS) -> True
+      _ -> False

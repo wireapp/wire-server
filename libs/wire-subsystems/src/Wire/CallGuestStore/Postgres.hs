@@ -31,6 +31,8 @@ import Data.UUID (UUID)
 import Data.Vector qualified as V
 import Hasql.Statement
 import Hasql.TH
+import Hasql.Transaction qualified as Tx
+import Hasql.Transaction.Sessions qualified as Tx (IsolationLevel (..), Mode (..))
 import Imports
 import Polysemy
 import Wire.API.MLS.SubConversation
@@ -43,7 +45,7 @@ interpretCallGuestStoreToPostgres ::
   InterpreterFor CallGuestStore r
 interpretCallGuestStoreToPostgres =
   interpret $ \case
-    UpsertCallGuests cid sub now keep guests -> upsertCallGuestsImpl cid sub now keep guests
+    UpsertCallGuests cid sub now cap keep guests -> upsertCallGuestsImpl cid sub now cap keep guests
     GetCallGuests cid sub -> getCallGuestsImpl cid sub
     DeleteCallGuest cid sub uid -> deleteCallGuestImpl cid sub uid
     DeleteCallGuests cid sub -> deleteCallGuestsImpl cid sub
@@ -56,14 +58,40 @@ upsertCallGuestsImpl ::
   ConvId ->
   SubConvId ->
   UTCTime ->
+  Int ->
   [UserId] ->
   [StoredCallGuest] ->
-  Sem r ()
-upsertCallGuestsImpl cid sub now keep guests =
-  unless (null guests) $ do
-    runStatement (cid, sub, now, keep) purgeExpiredStatement
-    runStatement (cid, sub, guests) upsertStatement
+  Sem r Bool
+upsertCallGuestsImpl cid sub now cap keep guests
+  | null guests = pure True
+  | otherwise =
+      runTransactionWithRetry Tx.ReadCommitted Tx.Write $ do
+        -- serialise the invitations of the subconversation until the commit,
+        -- so that concurrent ones cannot exceed the cap together
+        void $ Tx.statement (cid, sub) lockStatement
+        Tx.statement (cid, sub, now, keep) purgeExpiredStatement
+        active <- Tx.statement (cid, sub, now, map (.user) guests) countActiveStatement
+        if fromIntegral active + length guests > cap
+          then pure False
+          else Tx.statement (cid, sub, guests) upsertStatement $> True
   where
+    lockStatement :: Statement (ConvId, SubConvId) Int64
+    lockStatement =
+      lmap
+        (bimap toUUID unSubConvId)
+        $ [singletonStatement|
+          select count(*) :: int8
+          from (select pg_advisory_xact_lock(hashtextextended(($1 :: uuid) :: text || '/' || ($2 :: text), 0))) as lock
+          |]
+    countActiveStatement :: Statement (ConvId, SubConvId, UTCTime, [UserId]) Int64
+    countActiveStatement =
+      lmap
+        (\(c, s, t, us) -> (toUUID c, unSubConvId s, t, V.fromList (map toUUID us)))
+        $ [singletonStatement|
+          select count(*) :: int8 from subconversation_guests
+          where conv = ($1 :: uuid) and subconv = ($2 :: text) and expires_at > ($3 :: timestamptz)
+            and not (user_id = any ($4 :: uuid[]))
+          |]
     purgeExpiredStatement :: Statement (ConvId, SubConvId, UTCTime, [UserId]) ()
     purgeExpiredStatement =
       lmap

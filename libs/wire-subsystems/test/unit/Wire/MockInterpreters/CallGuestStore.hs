@@ -42,10 +42,15 @@ inMemoryCallGuestStoreInterpreter ::
   (Member (State CallGuestStoreState) r) =>
   InterpreterFor CallGuestStore r
 inMemoryCallGuestStoreInterpreter = interpret $ \case
-  UpsertCallGuests cid sub now keep guests ->
+  UpsertCallGuests cid sub now cap keep guests -> do
     let new = Map.fromList [(g.user, g) | g <- guests]
         kept g = g.expiresAt > now || g.user `elem` keep
-     in modify $ Map.insertWith Map.union (cid, sub) new . Map.adjust (Map.filter kept) (cid, sub)
+        others g = g.expiresAt > now && Map.notMember g.user new
+    modify $ Map.adjust (Map.filter kept) (cid, sub)
+    active <- gets $ maybe 0 (Map.size . Map.filter others) . Map.lookup (cid, sub)
+    let fits = active + Map.size new <= cap
+    when fits $ modify $ Map.insertWith Map.union (cid, sub) new
+    pure fits
   GetCallGuests cid sub ->
     gets $ maybe [] Map.elems . Map.lookup (cid, sub)
   DeleteCallGuest cid sub uid ->
