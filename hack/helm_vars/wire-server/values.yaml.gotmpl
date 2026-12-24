@@ -674,6 +674,13 @@ spar:
   {{- end }}
 
 federator:
+  # Retry DNS inside the Federator five-second connection deadline.
+  dnsConfig:
+    options:
+      - name: timeout
+        value: "1"
+      - name: attempts
+        value: "3"
   replicaCount: 1
   resources:
     requests:
