@@ -198,6 +198,7 @@ postgresMigration:
   scimExternalIds: cassandra
   scimUserMeta: cassandra
   proposals: postgresql
+  userPendingActivation: postgresql
 
 optSettings:
   setActivationTimeout: 4

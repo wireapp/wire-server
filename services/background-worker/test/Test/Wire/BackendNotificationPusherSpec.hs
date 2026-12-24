@@ -515,7 +515,8 @@ spec = do
                 userKey = CassandraStorage,
                 scimExternalIds = CassandraStorage,
                 scimUserMeta = CassandraStorage,
-                proposals = CassandraStorage
+                proposals = CassandraStorage,
+                userPendingActivation = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
@@ -599,7 +600,8 @@ spec = do
                 userKey = CassandraStorage,
                 scimExternalIds = CassandraStorage,
                 scimUserMeta = CassandraStorage,
-                proposals = CassandraStorage
+                proposals = CassandraStorage,
+                userPendingActivation = CassandraStorage
               }
           gundeckEndpoint = undefined
           brigEndpoint = undefined
