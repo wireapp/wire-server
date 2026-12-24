@@ -120,7 +120,7 @@ Requirements: Docker, the nix dev environment of this repository (it provides `k
 - `lean` (default): for a workstation with 8 CPUs and 16 GB of RAM. The cluster uses about 11 GB, so close memory-hungry applications while the tests run. It runs OpenSearch only (the brig test that migrates the search index to a second cluster runs against the same cluster), no ingress-nginx controller in envoy mode, and a Cassandra heap of 768 MB.
 - `full`: the same services and sizing as CI, including a second search cluster (Elasticsearch). Plan for about 16 CPUs and 32 GB of RAM.
 
-Neither profile deploys the legacy `wire-federation-v<N>` backends of the CI cluster, so the tests against those versions are disabled. To test with TLS connections to Cassandra (the local counterpart of the CI environment `default-ssl`), create the cluster with `K8SSANDRA=1 make kind-cluster`, which also installs the k8ssandra operator, and set `HELMFILE_ENV=kind-ssl` for `make kind-integration-setup` and `make kind-integration-test`. Cassandra then runs via k8ssandra and accepts only TLS connections. The k8ssandra Cassandra nodes keep the CI sizing (4 GiB of memory each, one per backend), also in the `lean` profile.
+Neither profile deploys the legacy `wire-federation-v<N>` backends of the CI cluster, so the tests against those versions are disabled. To test with TLS connections to Cassandra (the local counterpart of the CI environment `default-ssl`), create the cluster with `K8SSANDRA=1 make kind-cluster`, which also installs the k8ssandra operator, and set `HELMFILE_ENV=kind-ssl` for `make kind-integration-setup` and `make kind-integration-test`. Cassandra then runs via k8ssandra and accepts only TLS connections.
 
 ##### Run tests in kind
 
