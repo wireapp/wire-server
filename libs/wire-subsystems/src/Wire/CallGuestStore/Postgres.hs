@@ -41,7 +41,7 @@ interpretCallGuestStoreToPostgres ::
   InterpreterFor CallGuestStore r
 interpretCallGuestStoreToPostgres =
   interpret $ \case
-    UpsertCallGuests cid sub guests -> upsertCallGuestsImpl cid sub guests
+    UpsertCallGuests cid sub now guests -> upsertCallGuestsImpl cid sub now guests
     GetCallGuests cid sub -> getCallGuestsImpl cid sub
     DeleteCallGuest cid sub uid -> deleteCallGuestImpl cid sub uid
     DeleteCallGuests cid sub -> deleteCallGuestsImpl cid sub
@@ -52,20 +52,21 @@ upsertCallGuestsImpl ::
   (PGConstraints r) =>
   ConvId ->
   SubConvId ->
+  UTCTime ->
   [StoredCallGuest] ->
   Sem r ()
-upsertCallGuestsImpl cid sub guests =
+upsertCallGuestsImpl cid sub now guests =
   unless (null guests) $ do
-    runStatement (cid, sub) purgeExpiredStatement
+    runStatement (cid, sub, now) purgeExpiredStatement
     runStatement (cid, sub, guests) upsertStatement
   where
-    purgeExpiredStatement :: Statement (ConvId, SubConvId) ()
+    purgeExpiredStatement :: Statement (ConvId, SubConvId, UTCTime) ()
     purgeExpiredStatement =
       lmap
-        (bimap toUUID unSubConvId)
+        (\(c, s, t) -> (toUUID c, unSubConvId s, t))
         $ [resultlessStatement|
           delete from subconversation_guests
-          where conv = ($1 :: uuid) and subconv = ($2 :: text) and expires_at <= now()
+          where conv = ($1 :: uuid) and subconv = ($2 :: text) and expires_at <= ($3 :: timestamptz)
           |]
     upsertStatement :: Statement (ConvId, SubConvId, [StoredCallGuest]) ()
     upsertStatement =

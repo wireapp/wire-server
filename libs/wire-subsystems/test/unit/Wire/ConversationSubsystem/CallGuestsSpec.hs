@@ -161,6 +161,7 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
         let stored = Map.findWithDefault mempty (tUnqualified one2OneId, conferenceSubConvId) outcome.finalGuests
         fmap (.expiresAt) (Map.lookup (tUnqualified charlie) stored)
           `shouldBe` Just (addUTCTime (24 * 60 * 60) defaultTime)
+        guestUsers outcome `shouldBe` Set.fromList [tUnqualified charlie]
         push <- singlePush outcome
         recipientUsers push `shouldBe` Set.fromList (map tUnqualified [alice, bob, charlie])
 

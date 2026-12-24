@@ -133,7 +133,7 @@ addCallGuests lusr qcnv sub req = do
         | invitee <- invitees
         ]
       newGuests = map (toCallGuest lcnv) new
-  upsertCallGuests (tUnqualified lcnv) sub new
+  upsertCallGuests (tUnqualified lcnv) sub now new
   pushCallGuestEvent
     lusr
     lcnv
