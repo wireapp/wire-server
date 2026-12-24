@@ -24,6 +24,7 @@ module Wire.CallGuestStore
     getCallGuests,
     deleteCallGuest,
     deleteCallGuests,
+    getCallGuestSubConversations,
   )
 where
 
@@ -54,5 +55,7 @@ data CallGuestStore m a where
   GetCallGuests :: ConvId -> SubConvId -> CallGuestStore m [StoredCallGuest]
   DeleteCallGuest :: ConvId -> SubConvId -> UserId -> CallGuestStore m ()
   DeleteCallGuests :: ConvId -> SubConvId -> CallGuestStore m ()
+  -- | The subconversations the user has a row in, expired or not.
+  GetCallGuestSubConversations :: UserId -> CallGuestStore m [(ConvId, SubConvId)]
 
 makeSem ''CallGuestStore

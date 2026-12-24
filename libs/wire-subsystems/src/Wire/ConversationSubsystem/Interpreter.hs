@@ -369,6 +369,8 @@ interpretConversationSubsystem = interpret $ \case
     mapErrors $ CallGuests.getCallGuestList lusr qcnv sub
   RemoveCallGuest lusr qcnv sub target ->
     mapErrors $ CallGuests.removeCallGuest lusr qcnv sub target
+  InternalRemoveCallGuestFromAllCalls lusr ->
+    mapErrors $ CallGuests.removeCallGuestFromAllCalls lusr
   SendConversationActionNotifications tag quid notifyOrigDomain con lconv targets action extraData ->
     mapErrors $ ActionNotify.sendConversationActionNotifications tag quid notifyOrigDomain con lconv targets action extraData
   GetPaginatedConversations lusr mids mstart msize ->

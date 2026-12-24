@@ -706,6 +706,10 @@ data ConversationSubsystem m a where
     SubConvId ->
     Qualified UserId ->
     ConversationSubsystem m ()
+  -- | Remove a user being deleted from all calls they are a guest of.
+  InternalRemoveCallGuestFromAllCalls ::
+    Local UserId ->
+    ConversationSubsystem m ()
   SendConversationActionNotifications ::
     forall tag m.
     Sing tag ->

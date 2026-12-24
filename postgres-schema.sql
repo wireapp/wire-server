@@ -3887,6 +3887,13 @@ CREATE INDEX subconversation_guests_expires_at_idx ON public.subconversation_gue
 
 
 --
+-- Name: subconversation_guests_user_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX subconversation_guests_user_idx ON public.subconversation_guests USING btree (user_id);
+
+
+--
 -- Name: team_member_user_idx; Type: INDEX; Schema: public; Owner: wire-server
 --
 

@@ -230,6 +230,24 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
         outcome.pushes `shouldBe` []
         outcome.plannedRemovals `shouldBe` []
 
+  describe "removeCallGuestFromAllCalls" $ do
+    it "removes a deleted guest from its calls, with its clients, and notifies the others" $ do
+      let world =
+            defaultWorld
+              { initialGuests = storedGuests [expiredGuest charlie, activeGuest erin],
+                subConvs = Map.singleton (tUnqualified one2OneId, conferenceSubConvId) conferenceSubConv
+              }
+      runWorld world (removeCallGuestFromAllCalls charlie) `shouldSucceedWith` \outcome -> do
+        guestUsers outcome `shouldBe` Set.fromList [tUnqualified erin]
+        outcome.plannedRemovals `shouldBe` [charlieClient]
+        push <- singlePush outcome
+        eventType push `shouldBe` Just "conversation.call-guest-remove"
+        recipientUsers push `shouldBe` Set.fromList (map tUnqualified [alice, bob, erin])
+
+    it "does nothing for a user who is no guest" $
+      runWorld defaultWorld (removeCallGuestFromAllCalls dave) `shouldSucceedWith` \outcome ->
+        outcome.pushes `shouldBe` []
+
 --------------------------------------------------------------------------------
 -- Running
 

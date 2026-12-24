@@ -22,6 +22,7 @@ module Wire.ConversationSubsystem.CallGuests
   ( addCallGuests,
     getCallGuestList,
     removeCallGuest,
+    removeCallGuestFromAllCalls,
   )
 where
 
@@ -207,6 +208,40 @@ removeCallGuest lusr qcnv sub target = do
     conv
     (qUnqualified target : map (.user) current)
     (EdCallGuestRemove (CallGuestRemove sub [target]))
+
+-- | Remove a user who is being deleted from every call they are a guest of,
+-- expired or not: their rows go, their clients get backend remove proposals,
+-- and the members and remaining guests are notified.
+removeCallGuestFromAllCalls ::
+  ( Member ConversationStore r,
+    Member (Error FederationError) r,
+    Member CallGuestStore r,
+    Member Now r,
+    Member NotificationSubsystem r,
+    Member ExternalAccess r,
+    Member BackendNotificationQueueAccess r,
+    Member ProposalStore r,
+    Member (Input ConversationSubsystemConfig) r,
+    Member Random r,
+    Member TinyLog r
+  ) =>
+  Local UserId ->
+  Sem r ()
+removeCallGuestFromAllCalls lusr = do
+  calls <- getCallGuestSubConversations (tUnqualified lusr)
+  for_ calls $ \(cid, sub) -> do
+    let lcnv = qualifyAs lusr cid
+    others <- filter (/= tUnqualified lusr) . map (.user) <$> activeCallGuests cid sub
+    deleteCallGuest cid sub (tUnqualified lusr)
+    ConvStore.getConversation cid >>= traverse_ \conv -> do
+      removeGuestClients lusr lcnv conv sub (tUntagged lusr)
+      pushCallGuestEvent
+        lusr
+        lcnv
+        sub
+        conv
+        others
+        (EdCallGuestRemove (CallGuestRemove sub [tUntagged lusr]))
 
 -- | Send backend remove proposals for all clients of the guest in the
 -- subconversation to its remaining participants.

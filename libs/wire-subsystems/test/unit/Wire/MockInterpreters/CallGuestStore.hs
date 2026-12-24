@@ -52,3 +52,5 @@ inMemoryCallGuestStoreInterpreter = interpret $ \case
     modify $ Map.adjust (Map.delete uid) (cid, sub)
   DeleteCallGuests cid sub ->
     modify $ Map.delete (cid, sub)
+  GetCallGuestSubConversations uid ->
+    gets $ Map.keys . Map.filter (Map.member uid)

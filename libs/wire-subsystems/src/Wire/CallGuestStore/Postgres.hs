@@ -47,6 +47,7 @@ interpretCallGuestStoreToPostgres =
     GetCallGuests cid sub -> getCallGuestsImpl cid sub
     DeleteCallGuest cid sub uid -> deleteCallGuestImpl cid sub uid
     DeleteCallGuests cid sub -> deleteCallGuestsImpl cid sub
+    GetCallGuestSubConversations uid -> getCallGuestSubConversationsImpl uid
 
 type GuestRow = (UUID, UUID, Text, UTCTime, UTCTime)
 
@@ -148,6 +149,24 @@ deleteCallGuestsImpl cid sub =
         $ [resultlessStatement|
           delete from subconversation_guests
           where conv = ($1 :: uuid) and subconv = ($2 :: text)
+          |]
+
+getCallGuestSubConversationsImpl ::
+  (PGConstraints r) =>
+  UserId ->
+  Sem r [(ConvId, SubConvId)]
+getCallGuestSubConversationsImpl uid =
+  runStatement uid selectStatement
+  where
+    selectStatement :: Statement UserId [(ConvId, SubConvId)]
+    selectStatement =
+      dimap
+        toUUID
+        (V.toList . V.map (bimap Id SubConvId))
+        $ [vectorStatement|
+          select conv :: uuid, subconv :: text
+          from subconversation_guests
+          where user_id = ($1 :: uuid)
           |]
 
 -- | How long after its expiry the cleanup leaves a guest row alone. Within

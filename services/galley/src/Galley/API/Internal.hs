@@ -396,6 +396,8 @@ rmUser lusr conn = do
   leaveTeams Nothing
   allConvIds <- conversationIdsPageFrom lusr (GetPaginatedConversationIds Nothing nRange1000)
   goConvPages nRange1000 allConvIds
+  -- calls the user is a guest of are not conversations of the user
+  internalRemoveCallGuestFromAllCalls lusr
 
   deleteClients (tUnqualified lusr)
   where
