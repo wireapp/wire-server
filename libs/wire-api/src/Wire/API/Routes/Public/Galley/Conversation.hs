@@ -750,7 +750,7 @@ type ConversationAPI =
                     \The invited users can join the call (the subconversation) without becoming members of the \
                     \conversation. Each invited user must be in the inviter's team or connected to them, and must \
                     \not have blocked, or be blocked by, the other member of the conversation. Invitations expire \
-                    \after 24 hours. Returns the full current list of call guests."
+                    \after 2 hours. Returns the full current list of call guests."
                :> From 'V20
                :> CanThrow 'ConvNotFound
                :> CanThrow 'ConvAccessDenied

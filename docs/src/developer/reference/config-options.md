@@ -691,7 +691,7 @@ Personal (non-team) users observe the server default, clamped by the licence.
 Inviting a guest additionally requires the `conferenceCalling` feature to be
 enabled for the inviter.
 
-Guest invitations expire after 24 hours and are deleted when the call's
+Guest invitations expire after 2 hours and are deleted when the call's
 subconversation is reset or deleted (e.g. when the last participant leaves).
 
 The lock status for individual teams can be changed via the internal API (`PUT /i/teams/:tid/features/callInvitations/(un)?locked`).

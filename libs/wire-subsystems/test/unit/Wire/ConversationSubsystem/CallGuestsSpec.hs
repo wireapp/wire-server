@@ -144,14 +144,14 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
       runAdd (defaultWorld {guestCap = 1, initialGuests = storedGuests [activeGuest charlie]}) alice [erin]
         `shouldFailWith` TooManyCallGuests
 
-    it "stores the guests with a 24h expiry and returns all active guests" $ do
+    it "stores the guests with a 2h expiry and returns all active guests" $ do
       let world = defaultWorld {initialGuests = storedGuests [activeGuest erin]}
       runAdd world alice [charlie, charlie] `shouldSucceedWith` \outcome -> do
         list <- either (const (expectationFailure "expected success" $> CallGuestList [])) pure outcome.result
         map (.qualifiedId) list.guests `shouldMatchList` map tUntagged [erin, charlie]
         let stored = Map.findWithDefault mempty (tUnqualified one2OneId, conferenceSubConvId) outcome.finalGuests
         fmap (.expiresAt) (Map.lookup (tUnqualified charlie) stored)
-          `shouldBe` Just (addUTCTime (24 * 60 * 60) defaultTime)
+          `shouldBe` Just (addUTCTime (2 * 60 * 60) defaultTime)
         fmap (.inviter) (Map.lookup (tUnqualified charlie) stored) `shouldBe` Just (tUntagged alice)
 
     it "notifies the members and all active guests" $ do
@@ -168,7 +168,7 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
         map (.qualifiedId) list.guests `shouldBe` [tUntagged charlie]
         let stored = Map.findWithDefault mempty (tUnqualified one2OneId, conferenceSubConvId) outcome.finalGuests
         fmap (.expiresAt) (Map.lookup (tUnqualified charlie) stored)
-          `shouldBe` Just (addUTCTime (24 * 60 * 60) defaultTime)
+          `shouldBe` Just (addUTCTime (2 * 60 * 60) defaultTime)
         guestUsers outcome `shouldBe` Set.fromList [tUnqualified charlie]
         push <- singlePush outcome
         recipientUsers push `shouldBe` Set.fromList (map tUnqualified [alice, bob, charlie])

@@ -66,7 +66,7 @@ import Wire.TeamSubsystem (TeamSubsystem)
 
 -- | Lifetime of a call invitation.
 callGuestTTL :: NominalDiffTime
-callGuestTTL = 24 * 60 * 60
+callGuestTTL = 2 * 60 * 60
 
 -- | Call guests exist only on the conference subconversation of a 1:1.
 callGuestsSupported :: ConvType -> SubConvId -> Bool
