@@ -19,6 +19,7 @@
 
 module Wire.TeamInvitationSubsystem where
 
+import Data.Handle (Handle)
 import Data.Id
 import Data.Qualified
 import Imports
@@ -27,11 +28,11 @@ import Wire.API.Team.Invitation
 import Wire.API.Team.Role
 import Wire.API.User (InvitationCode)
 import Wire.API.User.EmailAddress
+import Wire.StoredUser (NewStoredUser)
 
 data TeamInvitationSubsystem m a where
   InviteUser :: Local UserId -> TeamId -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationLocation)
-  -- | This function exists to support migration in this subsystem, after the
-  -- migration this would just be an internal detail of the subsystem
-  InternalCreateInvitation :: TeamId -> Maybe InvitationId -> Role -> Local (Maybe UserId) -> EmailAddress -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationCode)
+  -- | Create the pending SCIM account with its handle before sending the invitation.
+  InternalCreateInvitation :: TeamId -> InvitationId -> NewStoredUser -> Maybe Handle -> Role -> Local (Maybe UserId) -> EmailAddress -> InvitationRequest -> TeamInvitationSubsystem m (Invitation, InvitationCode)
 
 makeSem ''TeamInvitationSubsystem

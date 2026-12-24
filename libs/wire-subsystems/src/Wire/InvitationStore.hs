@@ -98,6 +98,15 @@ data InvitationStore :: Effect where
   UpdateInvitationRole :: TeamId -> InvitationId -> Role -> InvitationStore m ()
   LookupInvitationByCode :: InvitationCode -> InvitationStore m (Maybe StoredInvitation)
   LookupInvitationsByEmail :: EmailAddress -> InvitationStore m [StoredInvitation]
+  -- | Claim a team's normalized invite address before persisting or sending a SCIM invitation.
+  -- The deadline includes the grace period after invitation expiry.
+  ReserveScimInvitation :: TeamId -> EmailAddress -> InvitationId -> UTCTime -> InvitationStore m Bool
+  -- | Reclaim old claims whose invitation is confirmed absent. Takes the current time.
+  CleanupScimInvitationClaims :: UTCTime -> InvitationStore m ()
+  -- | Allow a later claim to replace this one once the invitation is gone.
+  CompleteScimInvitation :: TeamId -> EmailAddress -> InvitationId -> InvitationStore m ()
+  -- | Release only the caller's unfinished claim after a confirmed rejection.
+  CancelScimInvitation :: TeamId -> EmailAddress -> InvitationId -> InvitationStore m ()
   InsertPendingScimUser :: TeamId -> EmailAddress -> UserId -> InvitationStore m ()
   LookupPendingScimUsers :: TeamId -> EmailAddress -> InvitationStore m [UserId]
   DeletePendingScimUser :: TeamId -> EmailAddress -> UserId -> InvitationStore m ()
