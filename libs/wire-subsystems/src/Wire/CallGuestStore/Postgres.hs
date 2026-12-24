@@ -201,7 +201,7 @@ getCallGuestSubConversationsImpl uid =
 -- that time members can still remove an expired guest whose clients stayed in
 -- the call (see 'Wire.CallGuestStore.UpsertCallGuests').
 callGuestCleanupGrace :: NominalDiffTime
-callGuestCleanupGrace = 7 * 24 * 60 * 60
+callGuestCleanupGrace = 12 * 60 * 60
 
 -- | Deletes at most @batchSize@ guest rows that expired more than
 -- 'callGuestCleanupGrace' ago and returns how many were deleted. The
