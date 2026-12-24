@@ -178,6 +178,10 @@ wire-server's services and tools are compiled with GHC's `-rtsopts` and
 core visible to its container at startup. You’re not expected to need to
 change this in the common case.
 
+In this release, wire-server-enterprise is the exception: it keeps its
+previous built-in RTS options. Pass `extraArgs: ["+RTS", "-N", "-RTS"]` to
+its chart to get the same behaviour.
+
 You may want to pin a specific core count instead — e.g. to match a
 Kubernetes `resources.limits.cpu` value, or to reduce core count and avoid
 scheduler contention when many pods are packed onto the same node. Do this by
