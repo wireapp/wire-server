@@ -678,7 +678,8 @@ settings:
 ```
 
 - `maxGuests` (1..20): the maximum number of call guests a single 1:1 call can
-  have at a time.
+  have at a time. When the two members get different values, the smaller one
+  applies.
 
 Enabling the feature requires `call_invitations` in the licence (schema
 version 2, see [License](#license)). Reads

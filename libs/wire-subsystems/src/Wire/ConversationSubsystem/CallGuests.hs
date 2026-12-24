@@ -74,7 +74,8 @@ import Wire.TeamSubsystem (TeamSubsystem)
 
 -- | Invite local users into the call. The inviter must be a member of the
 -- conversation with call invitations and conference calling enabled, and the
--- other local member must have call invitations enabled too; each
+-- other local member must have call invitations enabled too, and the
+-- smaller guest cap of the members applies; each
 -- invitee must be a local non-member, in the inviter's team or connected to
 -- them, and must not have blocked, or be blocked by, the other member of the
 -- conversation. Inviting an active guest again extends their invitation. The
@@ -102,7 +103,7 @@ addCallGuests ::
 addCallGuests lusr qcnv sub req = do
   let invitees = Set.toList (Set.fromList req.qualifiedUsers)
   -- the upper bound of every team's cap, checked before any lookup; the cap
-  -- of the inviter's team is checked below
+  -- of the members' teams is checked below
   when (null invitees || length invitees > snd callInvitationsMaxGuestsBound) $
     throw ConversationSubsystemErrorInvalidCallGuestOperation
   lcnv <- ensureLocalCallGuestConv lusr qcnv
@@ -115,11 +116,14 @@ addCallGuests lusr qcnv sub req = do
         && conferenceCalling.status == FeatureStatusEnabled
     )
     $ throw ConversationSubsystemErrorCallInvitationsDisabled
-  -- the other member's team has a say too, as the guests join their call
-  for_ (filter (/= tUnqualified lusr) (map (.id_) conv.localMembers)) $ \other -> do
+  -- the other member's team has a say too, as the guests join their call:
+  -- the feature must be enabled for them, and the smaller cap applies
+  otherCaps <- for (filter (/= tUnqualified lusr) (map (.id_) conv.localMembers)) $ \other -> do
     otherCallInvitations <- getSingleFeatureForUser @_ @CallInvitationsConfig other
     unless (otherCallInvitations.status == FeatureStatusEnabled) $
       throw ConversationSubsystemErrorCallInvitationsDisabled
+    pure otherCallInvitations.config.maxGuests
+  let maxGuests = foldl' min callInvitations.config.maxGuests otherCaps
   current <- activeCallGuests (tUnqualified lcnv) sub
   let currentGuests = Set.fromList (map (.user) current)
   for_ invitees $ \invitee ->
@@ -127,7 +131,7 @@ addCallGuests lusr qcnv sub req = do
       throw ConversationSubsystemErrorInvalidCallGuestOperation
   -- active guests invited again only get a new expiry
   let newcomers = filter (\invitee -> qUnqualified invitee `Set.notMember` currentGuests) invitees
-  when (length current + length newcomers > callInvitations.config.maxGuests) $
+  when (length current + length newcomers > maxGuests) $
     throw ConversationSubsystemErrorTooManyCallGuests
   ensureConnectedOrSameTeam lusr invitees
   ensureNotBlockedByOtherMembers lusr conv (map qUnqualified invitees)
@@ -145,7 +149,7 @@ addCallGuests lusr qcnv sub req = do
       newGuests = map (toCallGuest lcnv) new
   -- expired guests whose clients are still in the call stay removable
   inCall <- maybe [] (callUsers lcnv) <$> ConvStore.getSubConversation (tUnqualified lcnv) sub
-  added <- upsertCallGuests (tUnqualified lcnv) sub now callInvitations.config.maxGuests inCall new
+  added <- upsertCallGuests (tUnqualified lcnv) sub now maxGuests inCall new
   unless added $ throw ConversationSubsystemErrorTooManyCallGuests
   guests <- activeCallGuests (tUnqualified lcnv) sub
   pushCallGuestEvent

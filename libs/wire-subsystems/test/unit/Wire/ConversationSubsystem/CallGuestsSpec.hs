@@ -149,6 +149,10 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
       runAdd (defaultWorld {guestCap = 1, initialGuests = storedGuests [activeGuest charlie]}) alice [erin]
         `shouldFailWith` TooManyCallGuests
 
+    it "applies the smaller guest cap of the other member" $
+      runAdd (defaultWorld {peerGuestCap = 1, initialGuests = storedGuests [activeGuest charlie]}) alice [erin]
+        `shouldFailWith` TooManyCallGuests
+
     it "stores the guests with a 2h expiry and returns all active guests" $ do
       let world = defaultWorld {initialGuests = storedGuests [activeGuest erin]}
       runAdd world alice [charlie, charlie] `shouldSucceedWith` \outcome -> do
@@ -271,6 +275,8 @@ data World = World
     peerCallInvitationsStatus :: FeatureStatus,
     conferenceCallingStatus :: FeatureStatus,
     guestCap :: Int,
+    -- | The guest cap of call invitations for Bob.
+    peerGuestCap :: Int,
     initialGuests :: CallGuestStoreState,
     subConvs :: Map (ConvId, SubConvId) SubConversation
   }
@@ -452,7 +458,7 @@ interpretFeatures world = interpret $ \case
         ( LockableFeature
             (if uid == tUnqualified bob then world.peerCallInvitationsStatus else world.callInvitationsStatus)
             LockStatusUnlocked
-            (CallInvitationsConfig world.guestCap)
+            (CallInvitationsConfig (if uid == tUnqualified bob then world.peerGuestCap else world.guestCap))
         )
         . npUpdate @ConferenceCallingConfig
           (LockableFeature world.conferenceCallingStatus LockStatusUnlocked def)
@@ -566,6 +572,7 @@ defaultWorld =
       peerCallInvitationsStatus = FeatureStatusEnabled,
       conferenceCallingStatus = FeatureStatusEnabled,
       guestCap = 3,
+      peerGuestCap = 3,
       initialGuests = mempty,
       subConvs = mempty
     }
