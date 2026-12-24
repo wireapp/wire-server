@@ -67,6 +67,7 @@ postgresMigration:
   scimExternalIds: postgresql
   scimUserMeta: postgresql
   proposals: postgresql
+  providerService: cassandra
 
 # Wire/AWS specific, optional
 # discoUrl: "https://"
