@@ -77,6 +77,8 @@ spec:
         - name: brig
           image: "{{ .Values.brig.image.repository }}:{{ .Values.brig.image.tag }}"
           imagePullPolicy: {{ default "" .Values.brig.imagePullPolicy | quote }}
+          args:
+            {{- toYaml .Values.brig.brigArgs | nindent 12 }}
         {{- if eq (include "includeSecurityContext" .) "true" }}
           securityContext:
             {{- toYaml .Values.brig.podSecurityContext | nindent 12 }}
