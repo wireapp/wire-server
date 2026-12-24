@@ -64,6 +64,8 @@ spec:
         - name: gundeck
           image: "{{ .Values.gundeck.image.repository }}:{{ .Values.gundeck.image.tag }}"
           imagePullPolicy: {{ default "" .Values.gundeck.imagePullPolicy | quote }}
+          args:
+            {{- toYaml .Values.gundeck.gundeckArgs | nindent 12 }}
         {{- if eq (include "includeSecurityContext" .) "true" }}
           securityContext:
             {{- toYaml .Values.gundeck.podSecurityContext | nindent 12 }}

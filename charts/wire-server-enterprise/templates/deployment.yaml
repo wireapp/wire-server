@@ -36,6 +36,8 @@ spec:
         - name: wire-server-enterprise
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ default "" .Values.imagePullPolicy | quote }}
+          args:
+{{ toYaml .Values.extraArgs | indent 12 }}
           ports:
             - containerPort: {{ .Values.service.internalPort }}
           livenessProbe:
