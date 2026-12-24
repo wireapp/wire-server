@@ -40,6 +40,7 @@ module Wire.ConversationSubsystem.MLS.CallGuests
   )
 where
 
+import Control.Monad.Extra ((||^))
 import Data.Id
 import Data.Qualified
 import Data.Time.Clock
@@ -127,11 +128,9 @@ getConversationAsMemberOrCallGuest ::
   Sem r StoredConversation
 getConversationAsMemberOrCallGuest qusr lcnv sub = do
   conv <- getConversationWithError lcnv
-  guest <-
-    if isConvMember lcnv conv qusr
-      then pure False
-      else isActiveCallGuest lcnv conv.metadata.cnvmType sub qusr
-  if guest
+  allowed <- pure (isConvMember lcnv conv qusr) ||^ isActiveCallGuest lcnv conv.metadata.cnvmType sub qusr
+  -- 'getConversationAsMember' only picks the error for everybody else
+  if allowed
     then pure conv
     else getConversationAsMember qusr lcnv
 
