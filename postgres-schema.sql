@@ -3880,6 +3880,13 @@ CREATE INDEX scim_invitation_claim_expiry_idx ON public.scim_invitation_claim US
 
 
 --
+-- Name: subconversation_guests_expires_at_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX subconversation_guests_expires_at_idx ON public.subconversation_guests USING btree (expires_at);
+
+
+--
 -- Name: team_member_user_idx; Type: INDEX; Schema: public; Owner: wire-server
 --
 

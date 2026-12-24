@@ -17,6 +17,8 @@
 
 module Wire.CallGuestStore.Postgres
   ( interpretCallGuestStoreToPostgres,
+    deleteExpiredCallGuests,
+    callGuestCleanupGrace,
   )
 where
 
@@ -147,6 +149,33 @@ deleteCallGuestsImpl cid sub =
           delete from subconversation_guests
           where conv = ($1 :: uuid) and subconv = ($2 :: text)
           |]
+
+-- | How long after its expiry the cleanup leaves a guest row alone. Within
+-- that time members can still remove an expired guest whose clients stayed in
+-- the call (see 'Wire.CallGuestStore.UpsertCallGuests').
+callGuestCleanupGrace :: NominalDiffTime
+callGuestCleanupGrace = 7 * 24 * 60 * 60
+
+-- | Deletes at most @batchSize@ guest rows that expired more than
+-- 'callGuestCleanupGrace' ago and returns how many were deleted. The
+-- @expire-call-guests@ background-worker job calls this once per run. The
+-- predicate is served by @subconversation_guests_expires_at_idx@; rows locked
+-- by a concurrent writer are skipped and picked up by a later run.
+deleteExpiredCallGuests :: (PGConstraints r) => Word32 -> Sem r Int64
+deleteExpiredCallGuests batchSize =
+  runStatement (fromIntegral batchSize, realToFrac callGuestCleanupGrace) deleteExpiredStatement
+  where
+    deleteExpiredStatement :: Statement (Int32, DiffTime) Int64
+    deleteExpiredStatement =
+      [rowsAffectedStatement|
+      DELETE FROM subconversation_guests
+      WHERE (conv, subconv, user_id) IN (
+        SELECT conv, subconv, user_id FROM subconversation_guests
+        WHERE expires_at < now() - ($2 :: interval)
+        LIMIT ($1 :: int4)
+        FOR UPDATE SKIP LOCKED
+      )
+    |]
 
 toStoredCallGuest :: GuestRow -> StoredCallGuest
 toStoredCallGuest (uid, inviterId, inviterDomain, created, expires) =
