@@ -146,9 +146,9 @@ scimGetUserGroupsImpl tid mbFilter mbStartIndex mbCount = do
   -- brigs ignore this filter parameter, leading to too many results. The
   -- failure is temporary (upgrades only), except for rare non-ASCII names where
   -- `lower` and `ILIKE` differ (depends on the database locale).
-  let matchesNameFilter g = case mbNameFilter of
-        Just (GroupNameEquals n) -> lower (userGroupNameToText g.name) == lower n
-        _ -> True
+  let matchesNameFilter = case mbNameFilter of
+        Just (GroupNameEquals (lower -> n)) -> \g -> lower (userGroupNameToText g.name) == n
+        _ -> const True
       -- Per character, like `ILIKE` with a libc locale. `Text.toLower` maps
       -- e.g. "İ" to two characters, so it wouldn't equal "i".
       lower = Text.map toLower
