@@ -237,6 +237,11 @@ cannon:
     cassandra:
       host: {{ .Values.cassandraHost }}
       replicaCount: 1
+    {{- if .Values.useK8ssandraSSL.enabled }}
+      tlsCaSecretRef:
+          name: "cassandra-jks-keystore"
+          key: "ca.crt"
+    {{- end }}
     disabledAPIVersions: []
     rabbitmq:
       port: 5671

@@ -57,11 +57,13 @@ Args: list $dynamicBackend $namespace $envoyEnabled $controllerNamespace
   {{- (semverCompare ">= 1.23-0" (include "kubeVersion" .)) -}}
 {{- end -}}
 
-{{- define "useCassandraTLS" -}}
+{{/* Template names are global in Helm: without the chart prefix, a template of
+the same name in the wire-server umbrella chart replaces this one. */}}
+{{- define "integration.useCassandraTLS" -}}
 {{ or (hasKey .cassandra "tlsCa") (hasKey .cassandra "tlsCaSecretRef") }}
 {{- end -}}
 
-{{- define "cassandraTlsSecretName" -}}
+{{- define "integration.cassandraTlsSecretName" -}}
 {{- if .cassandra.tlsCaSecretRef -}}
 {{ .cassandra.tlsCaSecretRef.name }}
 {{- else }}
@@ -69,7 +71,7 @@ Args: list $dynamicBackend $namespace $envoyEnabled $controllerNamespace
 {{- end -}}
 {{- end -}}
 
-{{- define "cassandraTlsSecretKey" -}}
+{{- define "integration.cassandraTlsSecretKey" -}}
 {{- if .cassandra.tlsCaSecretRef -}}
 {{ .cassandra.tlsCaSecretRef.key }}
 {{- else }}
