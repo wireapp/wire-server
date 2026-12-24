@@ -293,7 +293,22 @@ processInternalCommit senderIdentity con lConvOrSub ciphersuite ciphersuiteUpdat
                   . map fst
                   $ newUserClients
               pure (addEvents <> removeEvents)
-        else pure []
+        else do
+          -- In the mixed state, membership is governed by Proteus, so only the
+          -- added clients themselves are validated.
+          failedAddFetching <- case convOrSub.id of
+            SubConv _ _ -> pure []
+            Conv _ ->
+              checkAddedClients
+                lConvOrSub
+                ciphersuite
+                (cnvmlsGroupId convOrSub.mlsMeta)
+                epoch
+                (paAdd action)
+          for_
+            (unreachableFromList failedAddFetching)
+            (throw . unreachableUsersToUnreachableBackends)
+          pure []
 
     let gid = cnvmlsGroupId convOrSub.mlsMeta
     -- Remove clients from the conversation state. This includes client removals
