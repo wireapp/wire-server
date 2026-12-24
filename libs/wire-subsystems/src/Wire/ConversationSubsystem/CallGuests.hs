@@ -73,7 +73,8 @@ import Wire.TeamStore (TeamStore)
 import Wire.TeamSubsystem (TeamSubsystem)
 
 -- | Invite local users into the call. The inviter must be a member of the
--- conversation with call invitations and conference calling enabled; each
+-- conversation with call invitations and conference calling enabled, and the
+-- other local member must have call invitations enabled too; each
 -- invitee must be a local non-member, not yet a guest, in the inviter's team
 -- or connected to them, and must not have blocked, or be blocked by, the
 -- other member of the conversation. The request size and the guest cap are checked
@@ -112,6 +113,11 @@ addCallGuests lusr qcnv sub req = do
         && conferenceCalling.status == FeatureStatusEnabled
     )
     $ throw ConversationSubsystemErrorCallInvitationsDisabled
+  -- the other member's team has a say too, as the guests join their call
+  for_ (filter (/= tUnqualified lusr) (map (.id_) conv.localMembers)) $ \other -> do
+    otherCallInvitations <- getSingleFeatureForUser @_ @CallInvitationsConfig other
+    unless (otherCallInvitations.status == FeatureStatusEnabled) $
+      throw ConversationSubsystemErrorCallInvitationsDisabled
   current <- activeCallGuests (tUnqualified lcnv) sub
   let currentGuests = Set.fromList (map (.user) current)
   for_ invitees $ \invitee ->

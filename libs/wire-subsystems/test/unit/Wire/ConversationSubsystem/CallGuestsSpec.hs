@@ -80,6 +80,10 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
       runAdd (defaultWorld {callInvitationsStatus = FeatureStatusDisabled}) alice [charlie]
         `shouldFailWith` CallInvitationsDisabled
 
+    it "rejects the invitation when call invitations are disabled for the other member" $
+      runAdd (defaultWorld {peerCallInvitationsStatus = FeatureStatusDisabled}) alice [charlie]
+        `shouldFailWith` CallInvitationsDisabled
+
     it "rejects the invitation when conference calling is disabled" $
       runAdd (defaultWorld {conferenceCallingStatus = FeatureStatusDisabled}) alice [charlie]
         `shouldFailWith` CallInvitationsDisabled
@@ -258,6 +262,8 @@ spec = describe "ConversationSubsystem.CallGuests" $ do
 -- | The state of the backend in a test.
 data World = World
   { callInvitationsStatus :: FeatureStatus,
+    -- | The status of call invitations for Bob, the other member.
+    peerCallInvitationsStatus :: FeatureStatus,
     conferenceCallingStatus :: FeatureStatus,
     guestCap :: Int,
     initialGuests :: CallGuestStoreState,
@@ -432,13 +438,17 @@ interpretBrig = interpret $ \case
 
 interpretFeatures :: World -> InterpreterFor FeaturesConfigSubsystem r
 interpretFeatures world = interpret $ \case
-  GetSingleFeatureForUser _ -> pure (npProject features)
+  GetSingleFeatureForUser uid -> pure (npProject (features uid))
   _ -> error "unexpected FeaturesConfigSubsystem call"
   where
-    features :: AllTeamFeatures
-    features =
+    features :: UserId -> AllTeamFeatures
+    features uid =
       npUpdate @CallInvitationsConfig
-        (LockableFeature world.callInvitationsStatus LockStatusUnlocked (CallInvitationsConfig world.guestCap))
+        ( LockableFeature
+            (if uid == tUnqualified bob then world.peerCallInvitationsStatus else world.callInvitationsStatus)
+            LockStatusUnlocked
+            (CallInvitationsConfig world.guestCap)
+        )
         . npUpdate @ConferenceCallingConfig
           (LockableFeature world.conferenceCallingStatus LockStatusUnlocked def)
         $ def
@@ -548,6 +558,7 @@ defaultWorld :: World
 defaultWorld =
   World
     { callInvitationsStatus = FeatureStatusEnabled,
+      peerCallInvitationsStatus = FeatureStatusEnabled,
       conferenceCallingStatus = FeatureStatusEnabled,
       guestCap = 3,
       initialGuests = mempty,

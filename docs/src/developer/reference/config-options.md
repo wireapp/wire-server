@@ -662,7 +662,9 @@ The lock status for individual teams can be changed via the internal API (`PUT /
 The `callInvitations` team feature flag lets members of an MLS 1:1
 conversation invite other users ("call guests") to the conversation's
 `conference` subconversation, i.e. its call. Guests can join the call but do
-not become members of the 1:1 conversation.
+not become members of the 1:1 conversation. The flag must be enabled for both
+members of the 1:1: for the inviter, and for the other member, whose call the
+guests join.
 
 ```yaml
 settings:
