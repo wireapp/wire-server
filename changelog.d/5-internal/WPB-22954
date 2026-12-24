@@ -1,0 +1,3 @@
+Move mls commit locks from cassandra to postgresql advisory locks
+
+Locks are now pg advisory locks held for the duration of a commit; contention answers stale-message immediately. The lock-holding connections come from the service's regular `postgresqlPool` (no second pool, no extra connections); at most half of that pool holds commit locks at once per process, and concurrent commits beyond that answer stale-message like any other contention. THIS RELEASE MUST NOT BE SKIPPED: it also keeps taking the previous cassandra commit lock alongside the pg lock, so old and new pods stay mutually exclusive during the rolling upgrade and rollback is safe; the cassandra lock is dropped in the next release. No backfill worker or storage flag is needed.

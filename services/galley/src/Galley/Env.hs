@@ -30,6 +30,7 @@ module Galley.Env
     Galley.Env.brig,
     cstate,
     hasqlPool,
+    mlsCommitLockGuard,
     deleteQueue,
     extEnv,
     aEnv,
@@ -62,6 +63,7 @@ import Wire.API.Team.FeatureFlags qualified as FeatureFlags
 import Wire.AWS qualified as Aws
 import Wire.BoundedQueue.STM qualified as Q
 import Wire.ExternalAccess.External
+import Wire.MLSCommitLockStore.CassandraAndPostgres (CommitLockSlots)
 import Wire.NotificationSubsystem.Interpreter
 import Wire.Options.Galley
 import Wire.Options.Galley qualified as O
@@ -81,6 +83,8 @@ data Env = Env
     _brig :: Endpoint, -- FUTUREWORK: see _federator
     _cstate :: ClientState,
     _hasqlPool :: Pool,
+    -- | Caps the commit locks held by this process (see 'interpretMLSCommitLockStoreToCassandraAndPostgres').
+    _mlsCommitLockGuard :: CommitLockSlots,
     _deleteQueue :: Q.Queue DeleteItem,
     _extEnv :: ExtEnv,
     _aEnv :: Maybe Aws.Env,
