@@ -20,7 +20,10 @@ module Wire.ConversationSubsystem.MLS.Commit.Core
     incrementEpoch,
     getClientInfo,
     getSingleClientInfo,
+    SignatureKeyPolicy (..),
+    policyForVersion,
     checkSignatureKey,
+    signatureKeyMismatch,
     checkUpdatePath,
     HasProposalActionEffects,
     ProposalErrors,
@@ -46,7 +49,7 @@ import Wire.API.Error
 import Wire.API.Error.Galley
 import Wire.API.Federation.API
 import Wire.API.Federation.API.Brig
-import Wire.API.Federation.Client (FederatorClient)
+import Wire.API.Federation.Client (FederatorClient, getNegotiatedVersion)
 import Wire.API.Federation.Endpoint
 import Wire.API.Federation.Error
 import Wire.API.Federation.Version
@@ -157,8 +160,12 @@ getClientInfo ::
   Local x ->
   Qualified UserId ->
   CipherSuiteTag ->
-  Sem r (Set ClientInfo)
-getClientInfo loc = foldQualified loc getLocalMLSClients getRemoteMLSClients
+  Sem r (SignatureKeyPolicy, Set ClientInfo)
+getClientInfo loc =
+  foldQualified
+    loc
+    (\lusr -> fmap (SignatureKeyRequired,) . getLocalMLSClients lusr)
+    getRemoteMLSClients
 
 getRemoteMLSClients ::
   ( Member (FederationAPIAccess FederatorClient) r,
@@ -166,16 +173,18 @@ getRemoteMLSClients ::
   ) =>
   Remote UserId ->
   CipherSuiteTag ->
-  Sem r (Set ClientInfo)
+  Sem r (SignatureKeyPolicy, Set ClientInfo)
 getRemoteMLSClients rusr suite = do
   let mcr =
         MLSClientsRequest
           { userId = tUnqualified rusr,
             cipherSuite = tagCipherSuite suite
           }
-  (either throw pure <=< runFederatedEither rusr) $
-    fedClient @'Brig @"get-mls-clients" mcr
-      <|> fedClient @'Brig @(Versioned 'V0 "get-mls-clients") (mlsClientsRequestToV0 mcr)
+  (either throw pure <=< runFederatedEither rusr) $ do
+    policy <- policyForVersion <$> getNegotiatedVersion
+    fmap (policy,) $
+      fedClient @'Brig @"get-mls-clients" mcr
+        <|> fedClient @'Brig @(Versioned 'V0 "get-mls-clients") (mlsClientsRequestToV0 mcr)
 
 getSingleClientInfo ::
   ( Member BrigAPIAccess r,
@@ -224,24 +233,42 @@ getRemoteMLSClient rusr cid suite = do
       <|> fmap extractClient (fedClient @'Brig @"get-mls-clients" mcr)
       <|> fmap extractClient (fedClient @'Brig @(Versioned 'V0 "get-mls-clients") (mlsClientsRequestToV0 mcr))
 
+-- | Whether a client must have a registered signature key for its leaf node to
+-- be accepted.
+data SignatureKeyPolicy
+  = -- | The client data comes from a source that reports signature keys, so a
+    -- client without a registered key for the ciphersuite is rejected.
+    SignatureKeyRequired
+  | -- | Registered keys may be unavailable; only present keys are compared.
+    SignatureKeyOptional
+  deriving stock (Eq, Show, Bounded, Enum)
+
+-- | The signature key policy for client data obtained from a remote backend,
+-- given the negotiated federation version. Remote backends below federation V3
+-- do not report signature keys. A missing version only occurs for unversioned
+-- requests, which use the latest endpoint, so keys are required.
+policyForVersion :: Maybe Version -> SignatureKeyPolicy
+policyForVersion = \case
+  Just v | v < V3 -> SignatureKeyOptional
+  _ -> SignatureKeyRequired
+
 checkSignatureKey ::
   (Member (ErrorS MLSIdentityMismatch) r) =>
+  SignatureKeyPolicy ->
   Maybe LeafNode ->
   Maybe ByteString ->
   Sem r ()
-checkSignatureKey mLeaf mKey = do
-  when
-    ( case mLeaf of
-        Just leaf -> case mKey of
-          -- if the key could not be obtained (e.g.
-          -- because an older version of the brig
-          -- or federation endpoint has been used),
-          -- skip this check
-          Nothing -> False
-          key -> key /= Just leaf.signatureKey
-        Nothing -> False
-    )
-    $ throwS @'MLSIdentityMismatch
+checkSignatureKey policy mLeaf mKey =
+  for_ mLeaf $ \leaf ->
+    when (signatureKeyMismatch policy leaf.signatureKey mKey) $
+      throwS @'MLSIdentityMismatch
+
+-- | Whether the signature key of a leaf node is not acceptable, given the
+-- signature key registered for the client.
+signatureKeyMismatch :: SignatureKeyPolicy -> ByteString -> Maybe ByteString -> Bool
+signatureKeyMismatch policy leafKey = \case
+  Just key -> key /= leafKey
+  Nothing -> policy == SignatureKeyRequired
 
 -- | Check that the leaf node in an update path, if present, has the correct signature key.
 checkUpdatePath ::
@@ -272,7 +299,7 @@ checkUpdatePath lConvOrSub senderIdentity ciphersuite path = for_ senderIdentity
       (cidQualifiedUser senderIdentity.client)
       senderIdentity.client.ciClient
       ciphersuite
-  checkSignatureKey (Just path.leaf.value) clientInfo.mlsSignatureKey
+  checkSignatureKey SignatureKeyOptional (Just path.leaf.value) clientInfo.mlsSignatureKey
 
 --------------------------------------------------------------------------------
 -- Error handling of proposal execution

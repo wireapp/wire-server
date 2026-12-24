@@ -1,0 +1,1 @@
+When upgrading from a release older than 2025-04, upgrade brig before galley, or both together. Galley now relies on brig reporting the MLS signature keys of clients, which older brig versions do not do. If galley is upgraded first, adding clients to MLS conversations fails until brig is upgraded as well.
