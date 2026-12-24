@@ -1,0 +1,1 @@
+A GA cut from a release/X.Y branch is now published to the S3 Helm repository and pinned in wire-builds, like a GA from develop. 5.39.1 and 5.40.0 were only published to Quay.
