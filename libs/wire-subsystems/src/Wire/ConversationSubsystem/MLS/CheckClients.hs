@@ -46,6 +46,7 @@ import Wire.ConversationSubsystem.MLS.Commit.Core
 import Wire.FederationAPIAccess (FederationAPIAccess)
 
 checkClients ::
+  forall r.
   ( Member BrigAPIAccess r,
     Member (FederationAPIAccess FederatorClient) r,
     Member (ErrorS MLSClientMismatch) r,
@@ -63,18 +64,24 @@ checkClients lConvOrSub ciphersuite newCM = do
     \(qtarget, newclients) -> do
       mClientData <- getClientData lConvOrSub ciphersuite qtarget
       unreachable <- case (mClientData, cmLookup qtarget cm) of
-        -- user is already present, skip check in this case
-        (_, Just existingClients) -> do
+        -- Existing user, client data available.
+        (Just clientData, Just existingClients) -> do
+          -- An existing user may only add clients registered in Brig.
           -- make sure none of the new clients already exist in the group
-          when
-            ( any
-                (`Map.member` existingClients)
-                (Map.keys newclients)
-            )
-            $ throw
-              (mlsProtocolError "Cannot add a client that is already part of the group")
+          checkNoDuplicate existingClients newclients
+          -- Every added client must be registered for the existing user.
+          unless
+            (Set.isSubsetOf (Map.keysSet newclients) clientData.allClients)
+            $ throwS @'MLSClientMismatch
+          -- The client data was successfully fetched and validated.
           pure False
-        (Nothing, Nothing) -> pure True
+        -- Existing user, client data unavailable.
+        (Nothing, Just existingClients) -> do
+          -- make sure none of the new clients already exist in the group
+          checkNoDuplicate existingClients newclients
+          -- The user's backend could not validate the added clients.
+          pure True
+        -- New user, client data available.
         (Just clientData, Nothing) -> do
           -- final set of clients in the conversation
           let clients =
@@ -101,6 +108,8 @@ checkClients lConvOrSub ciphersuite newCM = do
             throwS @'MLSClientMismatch
 
           pure False
+        -- New user, client data unavailable.
+        (Nothing, Nothing) -> pure True
 
       -- Check that new leaf nodes are using the registered signature keys.
       for_ mClientData $ \clientData ->
@@ -108,6 +117,16 @@ checkClients lConvOrSub ciphersuite newCM = do
           checkSignatureKey (fmap (.leafNode) mKp) (Map.lookup cid clientData.infoMap)
 
       pure $ guard unreachable $> qtarget
+  where
+    checkNoDuplicate :: (Ord a) => Map a b -> Map a c -> Sem r ()
+    checkNoDuplicate existingClients newClients =
+      when
+        ( any
+            (`Map.member` existingClients)
+            (Map.keys newClients)
+        )
+        $ throw
+          (mlsProtocolError "Cannot add a client that is already part of the group")
 
 data ClientData = ClientData
   { allClients :: Set (ClientId),
