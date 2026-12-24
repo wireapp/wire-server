@@ -1,0 +1,1 @@
+saml2-web-sso: remove the base64 test that shelled out to `/usr/bin/env base64`, which does not exist in sandboxed nix builds
