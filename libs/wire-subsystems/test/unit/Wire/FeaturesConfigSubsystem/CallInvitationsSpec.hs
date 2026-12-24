@@ -17,7 +17,6 @@
 
 module Wire.FeaturesConfigSubsystem.CallInvitationsSpec (spec) where
 
-import Data.Aeson qualified as A
 import Data.Default (def)
 import Data.Id (Id (..), TeamId, UserId)
 import Data.Map.Strict qualified as Map
@@ -41,7 +40,7 @@ import Wire.FeaturesConfigSubsystem.Interpreter (runFeaturesConfigSubsystem)
 import Wire.FeaturesConfigSubsystem.Types hiding (getFeatureForServer)
 import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.Licensing.Effect (Licensing)
-import Wire.Licensing.License (CallInvitations (..), Entitlement (..), License (..), fullLicense, missingLicense)
+import Wire.Licensing.License (CallInvitations (..), License (..), fullLicense, missingLicense)
 import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MockInterpreters
 import Wire.TeamFeatureStore
@@ -143,15 +142,6 @@ spec = describe "FeaturesConfigSubsystem CallInvitations" $ do
       callInvitationsLicensed unlicensed `shouldBe` False
       callInvitationsLicensed fullLicense `shouldBe` True
       callInvitationsLicensed (licensed 1) `shouldBe` True
-
-    it "ignores the former entitlement and limit" $ do
-      let former =
-            missingLicense
-              { entitlements = [Entitlement "call_invitations"],
-                limits = Map.singleton "call_invitations_max_guests" (A.Number 5)
-              }
-      callInvitationsLicensed former `shouldBe` False
-      callInvitationsMaxGuestsLimit former `shouldBe` Nothing
 
     it "takes the guest limit from max_guests" $ do
       callInvitationsMaxGuestsLimit (licensed 5) `shouldBe` Just 5

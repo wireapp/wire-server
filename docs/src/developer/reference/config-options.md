@@ -1033,8 +1033,9 @@ list of RFC feature names (parsed and preserved; no gate reads it yet),
 team feature flag (rather than gating endpoints directly), and `limits` is a
 map of numeric limits (none is read yet). `call_invitations` (schema version 2,
 optional) is `{"max_guests": n}` with `n` in 1..20: present, it licenses the
-`callInvitations` team feature flag and caps its `maxGuests` at `n`. A
-version 1 licence never licenses call invitations.
+`callInvitations` team feature flag and caps its `maxGuests` at `n`. It is the
+only licence input for call invitations: `entitlements` and `limits` are not
+read for them, and a version 1 licence never licenses them.
 
 Two config keys accept the payload:
 
