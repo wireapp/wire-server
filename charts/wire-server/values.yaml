@@ -1088,6 +1088,8 @@ background-worker:
       host: aws-cassandra
     cassandraBrig:
       host: aws-cassandra
+    cassandraSpar:
+      host: aws-cassandra
 
     postgresqlPool:
       size: 5
@@ -1136,6 +1138,10 @@ background-worker:
     # It's important to set `settings.postgresMigration.connections` to `migration-to-postgresql`
     # before starting the migration.
     migrateConnections: false
+    # This will start the migration of spar scim external id data.
+    # It's important to set `spar.config.postgresMigration.scimExternalIds`
+    # to `migration-to-postgresql` before starting the migration.
+    migrateScimExternalIds: false
     # This will start the migration of custom backends. It's important to set
     # galley's postgresMigration.customBackend to migration-to-postgresql first.
     migrateCustomBackend: false

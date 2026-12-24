@@ -30,13 +30,25 @@ spec = describe "validateScimStores" $ do
       validateScimStores (opts (setStore CassandraStorage)) `shouldBe` Right ()
       validateScimStores (opts (setStore PostgresqlStorage)) `shouldBe` Right ()
 
-    it ("rejects migration-to-postgresql for " <> key) $
-      validateScimStores (opts (setStore MigrationToPostgresql))
-        `shouldSatisfy` isStoreError key
+    it ("accepts cassandra for " <> key <> " without a postgresql connection") $
+      validateScimStores (opts (setStore CassandraStorage)) {postgresql = Nothing}
+        `shouldBe` Right ()
 
     it ("rejects postgresql for " <> key <> " when spar has no postgresql connection") $
       validateScimStores (opts (setStore PostgresqlStorage)) {postgresql = Nothing}
         `shouldSatisfy` isStoreError key
+
+  it "accepts migration-to-postgresql for scimExternalIds" $
+    validateScimStores (opts $ \m -> m {scimExternalIds = MigrationToPostgresql})
+      `shouldBe` Right ()
+
+  it "rejects migration-to-postgresql for scimExternalIds when spar has no postgresql connection" $
+    validateScimStores (opts $ \m -> m {scimExternalIds = MigrationToPostgresql}) {postgresql = Nothing}
+      `shouldSatisfy` isStoreError "scimExternalIds"
+
+  it "rejects migration-to-postgresql for scimUserMeta" $
+    validateScimStores (opts $ \m -> m {scimUserMeta = MigrationToPostgresql})
+      `shouldSatisfy` isStoreError "scimUserMeta"
 
   it "defaults to cassandra when postgresMigration is not set" $
     validateScimStores defaultTestOpts {postgresql = Nothing, postgresMigration = Nothing}

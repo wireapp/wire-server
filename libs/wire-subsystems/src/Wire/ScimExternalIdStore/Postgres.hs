@@ -17,6 +17,7 @@
 
 module Wire.ScimExternalIdStore.Postgres
   ( interpretScimExternalIdStoreToPostgres,
+    upsertScimExternalId,
   )
 where
 
@@ -33,7 +34,7 @@ import Wire.ScimExternalIdStore (ScimExternalIdStore (..))
 
 interpretScimExternalIdStoreToPostgres :: (PGConstraints r) => InterpreterFor ScimExternalIdStore r
 interpretScimExternalIdStoreToPostgres = interpret $ \case
-  Insert tid eid uid -> upsertScimExternalId tid eid uid
+  Insert tid eid uid -> upsertScimExternalId tid eid uid Nothing
   Lookup tid eid -> lookupScimExternalId tid eid
   Delete tid eid -> deleteScimExternalId tid eid
   LookupStatus tid veid -> lookupScimExternalIdStatus tid (validScimIdExternal veid)
@@ -41,19 +42,22 @@ interpretScimExternalIdStoreToPostgres = interpret $ \case
   CancelCreation tid veid uid -> cancelCreation tid (validScimIdExternal veid) uid
   CompleteCreation tid veid uid -> completeCreation tid (validScimIdExternal veid) uid
 
--- | Upsert the user id and leave the stored status untouched, like the C* insert.
-upsertScimExternalId :: (PGConstraints r) => TeamId -> Text -> UserId -> Sem r ()
-upsertScimExternalId tid eid uid =
-  runStatement (toUUID tid, eid, toUUID uid) upsertStatement
+-- | Upsert a full row; used by the effect interpreter ('Insert') and the
+-- migration worker. @Nothing@ for the status leaves the stored status
+-- untouched, like the C* insert.
+upsertScimExternalId :: (PGConstraints r) => TeamId -> Text -> UserId -> Maybe ScimUserCreationStatus -> Sem r ()
+upsertScimExternalId tid eid uid status =
+  runStatement (toUUID tid, eid, toUUID uid, postgresMarshall status) upsertStatement
   where
-    upsertStatement :: Hasql.Statement (UUID, Text, UUID) ()
+    upsertStatement :: Hasql.Statement (UUID, Text, UUID, Maybe Int32) ()
     upsertStatement =
       [resultlessStatement|INSERT INTO scim_external
-                             (team, external_id, user_id)
+                             (team, external_id, user_id, creation_status)
                            VALUES
-                             ($1 :: uuid, $2 :: text, $3 :: uuid)
+                             ($1 :: uuid, $2 :: text, $3 :: uuid, $4 :: int?)
                            ON CONFLICT (team, external_id) DO UPDATE
-                           SET user_id = excluded.user_id
+                           SET user_id = excluded.user_id,
+                               creation_status = coalesce (excluded.creation_status, scim_external.creation_status)
        |]
 
 -- | Claim the external id for @uid@ in state 'ScimUserCreating'. Without a

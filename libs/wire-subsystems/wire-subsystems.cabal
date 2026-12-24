@@ -480,7 +480,9 @@ library
     Wire.SamlProtocolSettings.Servant
     Wire.ScimExternalIdStore
     Wire.ScimExternalIdStore.Cassandra
+    Wire.ScimExternalIdStore.DualWrite
     Wire.ScimExternalIdStore.Mem
+    Wire.ScimExternalIdStore.Migration
     Wire.ScimExternalIdStore.Postgres
     Wire.ScimSubsystem
     Wire.ScimSubsystem.Error
