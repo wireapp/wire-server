@@ -425,6 +425,9 @@ resetLocalSubConversationOf lcnvId scnvId reset = do
       unless (reset.groupId == gid) $ throw ConversationSubsystemErrorConvNotFound
       unless (reset.epoch == epoch) $ throw ConversationSubsystemErrorMLSStaleMessage
       Conversation.removeAllMLSClients gid
+      -- discard the guests before the new group exists, so that none of them
+      -- can join it
+      deleteCallGuests cnvId scnvId
 
       -- swallowing the error and starting with GroupIdGen 0 if nextGenGroupId fails
       let newGid =
@@ -437,4 +440,3 @@ resetLocalSubConversationOf lcnvId scnvId reset = do
 
       -- the following overwrites any prior information about the subconversation
       void $ Conversation.upsertSubConversation cnvId scnvId newGid
-  deleteCallGuests cnvId scnvId
