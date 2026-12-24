@@ -30,7 +30,6 @@ import Data.Default
 import Data.Domain
 import Data.Id
 import Data.Json.Util (ToJSONObject (..), toUTCTimeMillis)
-import Data.List.Extra (chunksOf)
 import Data.Map qualified as Map
 import Data.Misc
 import Data.Qualified
@@ -70,7 +69,6 @@ import Wire.Events as Events
 import Wire.FederationAPIAccess
 import Wire.GalleyAPIAccess as GalleyAPIAccess
 import Wire.NotificationSubsystem
-import Wire.Sem.Concurrency
 import Wire.Sem.Logger qualified as Log
 import Wire.Sem.Now qualified as Now
 import Wire.UserSubsystem (UserSubsystem)
@@ -95,8 +93,7 @@ runClientSubsystem ::
     Member EmailSubsystem r,
     Member DeleteQueue r,
     Member (Input ClientSubsystemConfig) r,
-    Member (Error FederationError) r,
-    Member (Concurrency 'Unsafe) r
+    Member (Error FederationError) r
   ) =>
   InterpreterFor AuthenticationSubsystem (UserSubsystem ': r) ->
   InterpreterFor UserSubsystem r ->
@@ -519,7 +516,8 @@ claimLocalPrekeyBundle :: (Member ClientStore r, Member GalleyAPIAccess r) => Le
 claimLocalPrekeyBundle protectee u = do
   clients <- map (.clientId) <$> ClientStore.lookupClients u
   GalleyAPIAccess.guardLegalHold protectee (mkUserClients [(u, clients)])
-  PrekeyBundle u . catMaybes <$> mapM (ClientStore.claimPrekey u) clients
+  claimed <- ClientStore.claimPrekeyBulk [(u, c) | c <- clients]
+  pure $ PrekeyBundle u (mapMaybe (\c -> Map.lookup (u, c) claimed) clients)
 
 claimRemotePrekeyBundle ::
   ( Member TinyLog r,
@@ -534,8 +532,7 @@ claimRemotePrekeyBundle (Qualified user domain) = do
 
 claimMultiPrekeyBundlesInternal ::
   forall r.
-  ( Member (Concurrency 'Unsafe) r,
-    Member ClientStore r,
+  ( Member ClientStore r,
     Member (Input (Local ())) r,
     Member GalleyAPIAccess r,
     Member TinyLog r,
@@ -566,8 +563,7 @@ claimMultiPrekeyBundlesInternal protectee quc = do
 
 claimMultiPrekeyBundlesV3 ::
   forall r m.
-  ( Member (Concurrency 'Unsafe) r,
-    Member ClientStore r,
+  ( Member ClientStore r,
     Member GalleyAPIAccess r,
     Member TinyLog r,
     HasBrigFederationAccess m r,
@@ -593,8 +589,7 @@ claimMultiPrekeyBundlesV3 protectee quc = do
 --    to fail, allowing partial results to be returned.
 claimMultiPrekeyBundles ::
   forall r m.
-  ( Member (Concurrency 'Unsafe) r,
-    Member ClientStore r,
+  ( Member ClientStore r,
     Member GalleyAPIAccess r,
     Member TinyLog r,
     HasBrigFederationAccess m r,
@@ -631,8 +626,7 @@ claimMultiPrekeyBundles protectee quc = do
 
 claimLocalMultiPrekeyBundles ::
   forall r.
-  ( Member (Concurrency 'Unsafe) r,
-    Member ClientStore r,
+  ( Member ClientStore r,
     Member GalleyAPIAccess r,
     Member TinyLog r,
     Member DeleteQueue r,
@@ -643,30 +637,14 @@ claimLocalMultiPrekeyBundles ::
   Sem r UserClientPrekeyMap
 claimLocalMultiPrekeyBundles protectee ucs = do
   GalleyAPIAccess.guardLegalHold protectee ucs
-  fmap mkUserClientPrekeyMap
-    . foldMap (getChunk . Map.fromList)
-    . chunksOf 16
-    . Map.toList
-    . userClients
-    $ ucs
-  where
-    getChunk :: Map UserId (Set ClientId) -> Sem r (Map UserId (Map ClientId (Maybe UncheckedPrekeyBundle)))
-    getChunk m =
-      Map.fromListWith (<>)
-        <$> unsafePooledMapConcurrentlyN
-          16
-          (\(u, cids) -> (u,) <$> getUserKeys u cids)
-          (Map.toList m)
-
-    getUserKeys :: UserId -> Set ClientId -> Sem r (Map ClientId (Maybe UncheckedPrekeyBundle))
-    getUserKeys u =
-      sequenceA . Map.fromSet (getClientKeys u)
-
-    getClientKeys :: UserId -> ClientId -> Sem r (Maybe UncheckedPrekeyBundle)
-    getClientKeys u c = do
-      key <- fmap prekeyData <$> ClientStore.claimPrekey u c
-      when (isNothing key) $ noPrekeys u c
-      pure key
+  let userClientMap = userClients ucs
+      pairs = [(u, c) | (u, cids) <- Map.toList userClientMap, c <- Set.toList cids]
+  claimed <- ClientStore.claimPrekeyBulk pairs
+  for_ pairs $ \(u, c) -> when (isNothing (Map.lookup (u, c) claimed)) $ noPrekeys u c
+  pure . mkUserClientPrekeyMap $
+    Map.mapWithKey
+      (\u -> Map.fromSet (\c -> fmap (.prekeyData) (Map.lookup (u, c) claimed)))
+      userClientMap
 
 -- Utilities
 

@@ -51,6 +51,10 @@ data ClientStore m a where
   -- Proteus
   UpdatePrekeys :: UserId -> ClientId -> [UncheckedPrekeyBundle] -> ClientStore m ()
   ClaimPrekey :: UserId -> ClientId -> ClientStore m (Maybe ClientPrekey)
+  -- | Bulk variant of 'ClaimPrekey': claims one prekey per '(UserId, ClientId)'
+  -- pair in as few round trips as the backend allows, instead of one call per
+  -- pair. Pairs with no claimed prekey are simply absent from the result map.
+  ClaimPrekeyBulk :: [(UserId, ClientId)] -> ClientStore m (Map (UserId, ClientId) ClientPrekey)
   -- MLS
   AddMLSPublicKeys :: UserId -> ClientId -> [(SignatureSchemeTag, ByteString)] -> ClientStore m (Maybe DuplicateMLSPublicKey)
   LookupMLSPublicKey :: UserId -> ClientId -> SignatureSchemeTag -> ClientStore m (Maybe LByteString)
