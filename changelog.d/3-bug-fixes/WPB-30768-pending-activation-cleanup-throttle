@@ -1,0 +1,9 @@
+Brig's cleanup of expired SCIM invitations no longer overloads galley
+with large expired cohorts: deletions are enqueued with a delay
+y(`optSettings.setExpiredUserCleanupThrottleMillis`, default 100ms), a
+pass handles at most `optSettings.setExpiredUserCleanupMaxPerPass`
+(default 1000) users and is followed by the next pass after
+`optSettings.setExpiredUserCleanupBacklogTimeout` (default 60s) while
+work is left, only one brig replica runs the job at a time (postgres
+advisory lock), and the cleanup deadline of newly invited SCIM users
+is spread by up to 5% of the invitation timeout (at most 24h).
