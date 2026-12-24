@@ -17,6 +17,7 @@
 
 module Wire.ConversationSubsystem.MLS.CheckClients
   ( checkClients,
+    checkAddedClients,
     getClientData,
     ClientData (..),
   )
@@ -103,22 +104,22 @@ checkClients lConvOrSub ciphersuite newCM = do
           pure False
 
       -- Check that new leaf nodes are using the registered signature keys.
-      for_ mClientData $ \clientData ->
-        for_ (Map.assocs newclients) $ \(cid, (_, mKp)) ->
-          checkSignatureKey (fmap (.leafNode) mKp) (Map.lookup cid clientData.infoMap)
+      for_ mClientData $ \clientData -> checkSignatureKeys clientData newclients
 
       pure $ guard unreachable $> qtarget
 
 data ClientData = ClientData
   { allClients :: Set (ClientId),
     allMLSClients :: Set (ClientId),
-    infoMap :: Map ClientId ByteString
+    infoMap :: Map ClientId ByteString,
+    keyPolicy :: SignatureKeyPolicy
   }
 
-mkClientData :: Set ClientInfo -> ClientData
-mkClientData clientInfo =
+mkClientData :: (SignatureKeyPolicy, Set ClientInfo) -> ClientData
+mkClientData (keyPolicy, clientInfo) =
   ClientData
-    { allClients = Set.map (.clientId) clientInfo,
+    { keyPolicy,
+      allClients = Set.map (.clientId) clientInfo,
       allMLSClients =
         Set.map
           (.clientId)
@@ -143,3 +144,55 @@ getClientData ::
 getClientData loc ciphersuite qtarget =
   fmap mkClientData . hush
     <$> runError @FederationError (getClientInfo loc qtarget ciphersuite)
+
+-- | Validate the clients added to a conversation in the mixed migration state.
+--
+-- Every added client must be registered for its user and its leaf node must
+-- use the registered signature key. Unlike 'checkClients', this does not
+-- require all MLS clients of a new user to be added: during the migration,
+-- membership is governed by Proteus and the MLS group catches up with it client
+-- by client. Users whose client data could not be fetched are returned, so that
+-- the caller can reject the commit as in 'checkClients'.
+checkAddedClients ::
+  ( Member BrigAPIAccess r,
+    Member (FederationAPIAccess FederatorClient) r,
+    Member (ErrorS MLSClientMismatch) r,
+    Member (ErrorS MLSIdentityMismatch) r
+  ) =>
+  Local x ->
+  CipherSuiteTag ->
+  ClientMap (LeafIndex, Maybe KeyPackage) ->
+  Sem r [Qualified UserId]
+checkAddedClients loc ciphersuite newCM =
+  fmap catMaybes . forM (Map.assocs (unClientMap newCM)) $
+    \(qtarget, newClients) ->
+      getClientData loc ciphersuite qtarget >>= \case
+        Nothing -> pure (Just qtarget)
+        Just clientData -> do
+          checkRegistered clientData newClients
+          checkSignatureKeys clientData newClients
+          pure Nothing
+
+-- | Check that all added clients are registered for their user.
+checkRegistered ::
+  (Member (ErrorS MLSClientMismatch) r) =>
+  ClientData ->
+  Map ClientId a ->
+  Sem r ()
+checkRegistered clientData newClients =
+  unless (Set.isSubsetOf (Map.keysSet newClients) clientData.allClients) $
+    throwS @'MLSClientMismatch
+
+-- | Check that the leaf nodes of added clients use their registered signature
+-- keys.
+checkSignatureKeys ::
+  (Member (ErrorS MLSIdentityMismatch) r) =>
+  ClientData ->
+  Map ClientId (LeafIndex, Maybe KeyPackage) ->
+  Sem r ()
+checkSignatureKeys clientData newClients =
+  for_ (Map.assocs newClients) $ \(cid, (_, mKp)) ->
+    checkSignatureKey
+      clientData.keyPolicy
+      (fmap (.leafNode) mKp)
+      (Map.lookup cid clientData.infoMap)
