@@ -393,9 +393,9 @@ galley:
               emails_sending: false
               calendars_integration: false
         # Lets members of an MLS 1:1 conversation invite other users to its
-        # "conference" call. Enabling it requires the "call_invitations" license
-        # entitlement; maxGuests (1..20) is clamped by the license limit
-        # "call_invitations_max_guests" when that is set.
+        # "conference" call. Enabling it requires "call_invitations" in the
+        # license (schema version 2); maxGuests (1..20) is clamped by the
+        # license's "call_invitations.max_guests".
         callInvitations:
           defaults:
             status: disabled

@@ -680,12 +680,13 @@ settings:
 - `maxGuests` (1..20): the maximum number of call guests a single 1:1 call can
   have at a time.
 
-Enabling the feature requires the `call_invitations` licence entitlement (see
-[License](#license)). Reads (`GET /teams/:tid/features/callInvitations`,
-`GET /feature-configs`, server defaults) report the feature as disabled when
-the entitlement is missing, and clamp `maxGuests` to the licence limit
-`call_invitations_max_guests` when that limit is set. Writes that enable the
-feature on an unlicensed deployment are rejected with `403 id-feature-error`.
+Enabling the feature requires `call_invitations` in the licence (schema
+version 2, see [License](#license)). Reads
+(`GET /teams/:tid/features/callInvitations`, `GET /feature-configs`, server
+defaults) report the feature as disabled when the licence lacks it, and clamp
+`maxGuests` to the licence's `call_invitations.max_guests`. Writes that enable
+the feature on an unlicensed deployment are rejected with
+`403 id-feature-error`.
 
 Personal (non-team) users observe the server default, clamped by the licence.
 Inviting a guest additionally requires the `conferenceCalling` feature to be
@@ -1022,17 +1023,18 @@ Wire's licensing uses a licence payload: a base64url-encoded JSON
 The payload is unsigned: it is an operator-controlled entitlement whose
 integrity rests entirely on configuration access control.
 
-The payload follows the 2026-10-08 licence RFC: `schema_version` (only `1` is
-accepted), `tenant_id`/`license_id`, `licensed_domains`,
+The payload follows the 2026-10-08 licence RFC: `schema_version` (`2`; `1`
+is still accepted), `tenant_id`/`license_id`, `licensed_domains`,
 `valid_from`/`expires_at`/`issued_at`, and `license_content` =
-`{entitlements, meetings, limits}` — `entitlements` is a flat list of RFC
-feature names (parsed and preserved; no gate reads it yet), `meetings` carries
-the per-feature meeting booleans (`invitation_links`, `emails_sending`,
-`calendars_integration`) that bound the `meetingsPremium` team feature flag
-(rather than gating endpoints directly), and `limits` is a map of numeric
-limits. The `call_invitations` entitlement gates the `callInvitations` team
-feature flag, and the `call_invitations_max_guests` limit caps its `maxGuests`;
-no other entitlement or limit is read yet.
+`{entitlements, meetings, limits, call_invitations}` — `entitlements` is a flat
+list of RFC feature names (parsed and preserved; no gate reads it yet),
+`meetings` carries the per-feature meeting booleans (`invitation_links`,
+`emails_sending`, `calendars_integration`) that bound the `meetingsPremium`
+team feature flag (rather than gating endpoints directly), and `limits` is a
+map of numeric limits (none is read yet). `call_invitations` (schema version 2,
+optional) is `{"max_guests": n}` with `n` in 1..20: present, it licenses the
+`callInvitations` team feature flag and caps its `maxGuests` at `n`. A
+version 1 licence never licenses call invitations.
 
 Two config keys accept the payload:
 

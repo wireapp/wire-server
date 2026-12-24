@@ -22,11 +22,9 @@
 
 module Wire.FeaturesConfigSubsystem.Types where
 
-import Data.Aeson qualified as A
 import Data.ByteString.Conversion (toByteString')
 import Data.Default
 import Data.Id (TeamId, UserId)
-import Data.Map qualified as Map
 import Data.SOP.Sing (SListI)
 import Imports
 import Polysemy
@@ -102,29 +100,15 @@ applyMeetingsPremiumPatchForValidation lic baseFeature patch =
           config = fromMaybe clampedBase.config patch.config
         }
 
--- | Name of the license entitlement gating the @callInvitations@ feature.
-callInvitationsEntitlement :: Licensing.Entitlement
-callInvitationsEntitlement = Licensing.Entitlement "call_invitations"
-
--- | Key in the license @limits@ bounding the @maxGuests@ of @callInvitations@.
-callInvitationsMaxGuestsLimitKey :: Text
-callInvitationsMaxGuestsLimitKey = "call_invitations_max_guests"
-
--- | The license bound on @maxGuests@, if any. A non-integral or non-numeric
--- value is ignored.
+-- | The license bound on @maxGuests@ of @callInvitations@: the
+-- @call_invitations.max_guests@ of the license, if it licenses the feature.
 callInvitationsMaxGuestsLimit :: Licensing.License -> Maybe Int
-callInvitationsMaxGuestsLimit lic =
-  Map.lookup callInvitationsMaxGuestsLimitKey lic.limits >>= \v ->
-    case A.fromJSON v of
-      A.Success n -> Just n
-      A.Error _ -> Nothing
+callInvitationsMaxGuestsLimit lic = (.maxGuests) <$> lic.callInvitations
 
--- | Whether the license covers call invitations: it carries the entitlement,
--- and its guest limit (if any) allows at least one guest.
+-- | Whether the license covers call invitations (licence schema version 2
+-- with @call_invitations@).
 callInvitationsLicensed :: Licensing.License -> Bool
-callInvitationsLicensed lic =
-  callInvitationsEntitlement `elem` lic.entitlements
-    && maybe True (>= 1) (callInvitationsMaxGuestsLimit lic)
+callInvitationsLicensed lic = isJust lic.callInvitations
 
 clampCallInvitationsToLicense ::
   Licensing.License ->

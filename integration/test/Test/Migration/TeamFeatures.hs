@@ -35,7 +35,7 @@ testTeamFeaturesMigration = do
   runCodensity (acquireResources 1 resourcePool) $ \[backend] -> do
     let domain = backend.berDomain
     -- fully licensed, including call invitations, so that all features can be enabled
-    licensePayload <- callInvitationsLicensePayload domain
+    licensePayload <- callInvitationsLicensePayload domain 20
     let preMigration = runCodensity (startDynamicBackend backend (conf licensePayload "cassandra" False)) . const
         switchToMigratingInterpreter = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" False)) . const
         startMigration = runCodensity (startDynamicBackend backend (conf licensePayload "migration-to-postgresql" True)) . const

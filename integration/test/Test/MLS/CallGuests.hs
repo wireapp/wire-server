@@ -20,11 +20,9 @@ module Test.MLS.CallGuests where
 import API.Brig (putConnection)
 import API.Galley
 import API.GalleyInternal (setTeamFeatureLockStatus, setTeamFeatureStatus)
-import Control.Lens (Traversal', has, (%~))
 import Control.Monad.Codensity (Codensity (runCodensity))
 import Control.Monad.Reader (asks)
 import qualified Data.Aeson as A
-import qualified Data.Aeson.Lens as AL (key, _Array)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64.URL as B64
 import qualified Data.ByteString.Lazy as LBS
@@ -269,6 +267,23 @@ testCallInvitationsNotLicensed = do
     resp.status `shouldMatchInt` 200
     resp.json %. "status" `shouldMatch` "disabled"
 
+-- | The license caps maxGuests: reads return at most the license's
+-- @call_invitations.max_guests@, whatever the server default or team setting.
+testCallInvitationsLicenseCapsMaxGuests :: (HasCallStack) => App ()
+testCallInvitationsLicenseCapsMaxGuests = withCallInvitationsBackend' 2 5 $ \dom -> do
+  (owner, tid, _) <- createTeam dom 1
+  let maxGuestsShouldBe n = bindResponse (getTeamFeature owner tid "callInvitations") $ \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "status" `shouldMatch` "enabled"
+        resp.json %. "config.maxGuests" `shouldMatchInt` n
+  maxGuestsShouldBe 2
+  setTeamFeatureConfig owner tid "callInvitations" (object ["status" .= "enabled", "config" .= object ["maxGuests" .= (4 :: Int)]])
+    >>= assertSuccess
+  maxGuestsShouldBe 2
+  setTeamFeatureConfig owner tid "callInvitations" (object ["status" .= "enabled", "config" .= object ["maxGuests" .= (1 :: Int)]])
+    >>= assertSuccess
+  maxGuestsShouldBe 1
+
 isCallGuestNotif :: (HasCallStack, MakesValue a) => String -> a -> App Bool
 isCallGuestNotif ty n = fieldEquals n "payload.0.type" ty
 
@@ -276,11 +291,16 @@ isCallGuestNotif ty n = fieldEquals n "payload.0.type" ty
 -- invitations, with @callInvitations@ (at the given @maxGuests@) and
 -- @conferenceCalling@ enabled and unlocked by default.
 withCallInvitationsBackend :: (HasCallStack) => Int -> (String -> App a) -> App a
-withCallInvitationsBackend maxGuests k = do
+withCallInvitationsBackend maxGuests = withCallInvitationsBackend' maxGuests maxGuests
+
+-- | Like 'withCallInvitationsBackend', with a license allowing at most
+-- @licenseMaxGuests@ guests and a feature default of @maxGuests@.
+withCallInvitationsBackend' :: (HasCallStack) => Int -> Int -> (String -> App a) -> App a
+withCallInvitationsBackend' licenseMaxGuests maxGuests k = do
   resourcePool <- asks (.resourcePool)
   runCodensity (acquireResources 1 resourcePool) $ \[backend] -> do
     let dom = backend.berDomain
-    payload <- callInvitationsLicensePayload dom
+    payload <- callInvitationsLicensePayload dom licenseMaxGuests
     let overrides =
           def
             { galleyCfg =
@@ -302,19 +322,17 @@ withCallInvitationsBackend maxGuests k = do
             }
     runCodensity (startDynamicBackend backend overrides) $ \_ -> k dom
 
--- | The licensing CLI's example payload for the domain, with the
--- @call_invitations@ entitlement added.
-callInvitationsLicensePayload :: (HasCallStack) => String -> App Text.Text
-callInvitationsLicensePayload dom = do
+-- | The licensing CLI's @full@ example payload for the domain (licence schema
+-- version 2), with call invitations of at most the given number of guests.
+callInvitationsLicensePayload :: (HasCallStack) => String -> Int -> App Text.Text
+callInvitationsLicensePayload dom maxGuests = do
   cli <- liftIO (fromMaybe "wire-licensing" <$> lookupEnv "WIRE_LICENSING_CLI")
   token <- liftIO (readProcess cli ["example", "full", "--domain", dom] "")
   value <- case A.decode' @A.Value (LBS.fromStrict (B64.decodeLenient (Text.encodeUtf8 (Text.strip (Text.pack token))))) of
     Just v -> pure v
     Nothing -> assertFailure "failed to decode license payload as JSON"
-  unless (has (entitlements . AL._Array) value)
-    $ assertFailure "license payload shape drift: license_content.entitlements missing or not an array"
-  let patched = value & entitlements . AL._Array %~ (<> pure (A.String (Text.pack "call_invitations")))
+  -- fail early on a CLI that predates call invitations in the license
+  value %. "schema_version" `shouldMatchInt` 2
+  void $ value %. "license_content.call_invitations.max_guests"
+  patched <- setField "license_content.call_invitations" (object ["max_guests" .= maxGuests]) value
   pure (Text.decodeUtf8 (B64.encode (LBS.toStrict (A.encode patched))))
-  where
-    entitlements :: Traversal' A.Value A.Value
-    entitlements = AL.key (fromString "license_content") . AL.key (fromString "entitlements")

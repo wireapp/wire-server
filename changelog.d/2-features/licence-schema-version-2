@@ -1,0 +1,1 @@
+Licences are encoded with `schema_version` 2, which adds the optional `license_content.call_invitations: {"max_guests": n}` licensing call guests in 1:1 calls; version 1 licences are still accepted and never grant call invitations

@@ -2552,7 +2552,7 @@ instance IsFeatureConfig TotpConfig where
 
 -- | Feature flag allowing members of an MLS 1:1 conversation to invite local
 -- users into the conference call of that conversation (call guests), bounded
--- by the deployment license (entitlement @call_invitations@).
+-- by the deployment license (@call_invitations@, licence schema version 2).
 data CallInvitationsConfigB t f = CallInvitationsConfig
   { maxGuests :: Wear t f Int
   }

@@ -41,7 +41,7 @@ import Wire.FeaturesConfigSubsystem.Interpreter (runFeaturesConfigSubsystem)
 import Wire.FeaturesConfigSubsystem.Types hiding (getFeatureForServer)
 import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.Licensing.Effect (Licensing)
-import Wire.Licensing.License (Entitlement (..), License (..), fullLicense, missingLicense)
+import Wire.Licensing.License (CallInvitations (..), Entitlement (..), License (..), fullLicense, missingLicense)
 import Wire.Licensing.Mock (runLicenseMocked)
 import Wire.MockInterpreters
 import Wire.TeamFeatureStore
@@ -122,56 +122,60 @@ dbRow feat =
         config = Just (serialiseDbConfig feat.config)
       }
 
--- | A license with the call invitations entitlement and, optionally, a
--- @call_invitations_max_guests@ limit.
-licensed :: Maybe A.Value -> License
-licensed mLimit =
-  missingLicense
-    { entitlements = [Entitlement "call_invitations"],
-      limits = foldMap (Map.singleton "call_invitations_max_guests") mLimit
-    }
+-- | A license with call invitations of at most the given number of guests.
+licensed :: Int -> License
+licensed n = missingLicense {callInvitations = Just (CallInvitations n)}
+
+-- | A license with every other feature, but not call invitations.
+unlicensed :: License
+unlicensed = fullLicense {callInvitations = Nothing}
 
 spec :: Spec
 spec = describe "FeaturesConfigSubsystem CallInvitations" $ do
   describe "defaults" $ do
     it "is disabled and locked with maxGuests 3" $ do
-      let feat = runStack (licensed Nothing) def Map.empty Map.empty (getFeatureForTeam @_ @CallInvitationsConfig teamId)
+      let feat = runStack (licensed 20) def Map.empty Map.empty (getFeatureForTeam @_ @CallInvitationsConfig teamId)
       feat `shouldBe` feature FeatureStatusDisabled LockStatusLocked 3
 
   describe "licensing" $ do
-    it "requires the call_invitations entitlement" $ do
+    it "requires call_invitations in the license" $ do
       callInvitationsLicensed missingLicense `shouldBe` False
-      callInvitationsLicensed fullLicense `shouldBe` False
-      callInvitationsLicensed (licensed Nothing) `shouldBe` True
+      callInvitationsLicensed unlicensed `shouldBe` False
+      callInvitationsLicensed fullLicense `shouldBe` True
+      callInvitationsLicensed (licensed 1) `shouldBe` True
 
-    it "is unlicensed when the guest limit is below 1" $ do
-      callInvitationsLicensed (licensed (Just (A.Number 0))) `shouldBe` False
-      callInvitationsLicensed (licensed (Just (A.Number 1))) `shouldBe` True
+    it "ignores the former entitlement and limit" $ do
+      let former =
+            missingLicense
+              { entitlements = [Entitlement "call_invitations"],
+                limits = Map.singleton "call_invitations_max_guests" (A.Number 5)
+              }
+      callInvitationsLicensed former `shouldBe` False
+      callInvitationsMaxGuestsLimit former `shouldBe` Nothing
 
-    it "ignores a non-integral guest limit" $ do
-      callInvitationsMaxGuestsLimit (licensed (Just (A.String "five"))) `shouldBe` Nothing
-      callInvitationsMaxGuestsLimit (licensed (Just (A.Number 2.5))) `shouldBe` Nothing
-      callInvitationsMaxGuestsLimit (licensed (Just (A.Number 5))) `shouldBe` Just 5
+    it "takes the guest limit from max_guests" $ do
+      callInvitationsMaxGuestsLimit (licensed 5) `shouldBe` Just 5
+      callInvitationsMaxGuestsLimit missingLicense `shouldBe` Nothing
 
   describe "read clamping" $ do
-    it "returns an enabled DB row intact under a license without limit" $ do
+    it "returns an enabled DB row intact under a license allowing more guests" $ do
       let row = feature FeatureStatusEnabled LockStatusUnlocked 7
           (single, allFeats) =
-            runStack (licensed Nothing) def Map.empty (dbRow row) $ do
+            runStack (licensed 20) def Map.empty (dbRow row) $ do
               s <- getFeatureForTeam @_ @CallInvitationsConfig teamId
               a <- getAllTeamFeaturesForTeam teamId
               pure (s, npProject @CallInvitationsConfig a)
       single `shouldBe` row
       allFeats `shouldBe` row
 
-    it "disables an enabled DB row when the license lacks the entitlement" $ do
+    it "disables an enabled DB row when the license lacks call invitations" $ do
       let row = feature FeatureStatusEnabled LockStatusUnlocked 7
-          feat = runStack fullLicense def Map.empty (dbRow row) (getFeatureForTeam @_ @CallInvitationsConfig teamId)
+          feat = runStack unlicensed def Map.empty (dbRow row) (getFeatureForTeam @_ @CallInvitationsConfig teamId)
       feat `shouldBe` feature FeatureStatusDisabled LockStatusUnlocked 7
 
     it "clamps maxGuests to the license limit" $ do
       let row = feature FeatureStatusEnabled LockStatusUnlocked 7
-          feat = runStack (licensed (Just (A.Number 2))) def Map.empty (dbRow row) (getFeatureForTeam @_ @CallInvitationsConfig teamId)
+          feat = runStack (licensed 2) def Map.empty (dbRow row) (getFeatureForTeam @_ @CallInvitationsConfig teamId)
       feat `shouldBe` feature FeatureStatusEnabled LockStatusUnlocked 2
 
     it "clamps the server defaults" $ do
@@ -183,16 +187,16 @@ spec = describe "FeaturesConfigSubsystem CallInvitations" $ do
               pure (srv, team, personal)
           enabled n = feature FeatureStatusEnabled LockStatusUnlocked n
           disabled n = feature FeatureStatusDisabled LockStatusUnlocked n
-      readAll (licensed Nothing) `shouldBe` (enabled 5, enabled 5, enabled 5)
-      readAll (licensed (Just (A.Number 4))) `shouldBe` (enabled 4, enabled 4, enabled 4)
+      readAll (licensed 20) `shouldBe` (enabled 5, enabled 5, enabled 5)
+      readAll (licensed 4) `shouldBe` (enabled 4, enabled 4, enabled 4)
       readAll missingLicense `shouldBe` (disabled 5, disabled 5, disabled 5)
 
   describe "callInvitationsExceedsLicense" $ do
-    it "flags an enabled feature without the entitlement" $ do
+    it "flags an enabled feature without call invitations in the license" $ do
       callInvitationsExceedsLicense missingLicense (feature FeatureStatusEnabled LockStatusUnlocked 3) `shouldBe` True
       callInvitationsExceedsLicense missingLicense (feature FeatureStatusDisabled LockStatusLocked 3) `shouldBe` False
 
     it "flags maxGuests above the license limit" $ do
-      let lic = licensed (Just (A.Number 3))
+      let lic = licensed 3
       callInvitationsExceedsLicense lic (feature FeatureStatusEnabled LockStatusUnlocked 3) `shouldBe` False
       callInvitationsExceedsLicense lic (feature FeatureStatusEnabled LockStatusUnlocked 4) `shouldBe` True
