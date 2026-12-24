@@ -581,6 +581,7 @@ test-suite wire-subsystems-tests
     Wire.BrigAPIAccess.RpcSpec
     Wire.ClientSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.MessageSpec
+    Wire.ConversationSubsystem.MLS.Commit.CoreSpec
     Wire.ConversationSubsystem.One2OneSpec
     Wire.EnterpriseLoginSubsystem.InterpreterSpec
     Wire.FederationSubsystem.InternalsSpec
