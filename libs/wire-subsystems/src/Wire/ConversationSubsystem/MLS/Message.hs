@@ -27,6 +27,7 @@ module Wire.ConversationSubsystem.MLS.Message
     validateAndPropagateTransientTargetedMessages,
     postMLSTransientMessageFromLocalUser,
     validateAndPropagateTransientMessage,
+    getMLSParentConv,
   )
 where
 
@@ -1169,7 +1170,7 @@ fetchConvOrSub qusr groupId ctype convOrSubId = for convOrSubId $ \case
   Conv convId -> Conv <$> getMLSConv qusr (Just groupId) ctype (qualifyAs convOrSubId convId)
   SubConv convId sconvId -> do
     let lconv = qualifyAs convOrSubId convId
-    c <- getMLSParentConv qusr ctype lconv sconvId
+    c <- getMLSParentConv qusr lconv sconvId
     msubconv <- getSubConversation convId sconvId
     subconv <- case msubconv of
       Nothing -> pure $ newSubConversationFromParent lconv sconvId
@@ -1182,26 +1183,24 @@ fetchConvOrSub qusr groupId ctype convOrSubId = for convOrSubId $ \case
 -- | The parent of a subconversation, for one of its members or, when the
 -- subconversation supports call guests, one of its active guests. Access is
 -- decided on the stored conversation, not on the type encoded in the group id.
+-- A parent that is not stored yet (an MLS 1:1 before its first commit) has no
+-- subconversations: nobody could be checked against its members.
 getMLSParentConv ::
   ( Member (Error ConversationSubsystemError) r,
-    Member (Error MLSProtocolError) r,
     Member ConversationStore r,
     Member CallGuestStore r,
     Member Now r
   ) =>
   Qualified UserId ->
-  ConvType ->
   Local ConvId ->
   SubConvId ->
   Sem r MLSConversation
-getMLSParentConv qusr ctype lcnv sconvId =
-  getConversation (tUnqualified lcnv) >>= \case
-    Just conv -> do
-      unless (isConvMember lcnv conv qusr) $ do
-        guest <- isActiveCallGuest lcnv conv.metadata.cnvmType sconvId qusr
-        unless guest $ throw ConversationSubsystemErrorConvNotFound
-      mkMLSConversation conv >>= note ConversationSubsystemErrorConvNotFound
-    Nothing -> getMLSConv qusr Nothing ctype lcnv
+getMLSParentConv qusr lcnv sconvId = do
+  conv <- getConversation (tUnqualified lcnv) >>= note ConversationSubsystemErrorConvNotFound
+  unless (isConvMember lcnv conv qusr) $ do
+    guest <- isActiveCallGuest lcnv conv.metadata.cnvmType sconvId qusr
+    unless guest $ throw ConversationSubsystemErrorConvNotFound
+  mkMLSConversation conv >>= note ConversationSubsystemErrorConvNotFound
 
 getMLSConv ::
   ( Member (Error ConversationSubsystemError) r,

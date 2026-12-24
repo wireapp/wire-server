@@ -693,6 +693,7 @@ test-suite wire-subsystems-tests
     Wire.ConversationSubsystem.MLS.CallGuestPermissionsSpec
     Wire.ConversationSubsystem.MLS.CheckClientsSpec
     Wire.ConversationSubsystem.MLS.KeysSpec
+    Wire.ConversationSubsystem.MLS.ParentConvSpec
     Wire.ConversationSubsystem.MLS.TargetedMessageSpec
     Wire.ConversationSubsystem.One2OneSpec
     Wire.EmailSending.SESSpec
