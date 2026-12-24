@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      samlUsers: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2537,6 +2538,7 @@ galley:
     postgresMigration:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
+      samlUsers: postgresql
 ```
 
 PostgreSQL is optional for `spar` until one of its stores moves there: when
@@ -2729,6 +2731,7 @@ them with the expected schema.
          scimExternalIds: postgresql
          scimUserMeta: postgresql
          proposals: cassandra
+         samlUsers: postgresql
    background-worker:
      config:
        migrateConversations: false
