@@ -277,6 +277,7 @@ newEnv opts = do
     sequenceA_
       [ Opt.validatePropertiesStorage opts.postgresMigration.properties,
         Opt.validateMlsKeyPackagesStorage opts.postgresMigration.mlsKeyPackages,
+        Opt.validateInvitationStorage opts.postgresMigration.invitations,
         migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.clients" opts.postgresMigration.clients,
         migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.federationDomainConfig" opts.postgresMigration.federationDomainConfig,
         migrationToPostgresqlUnsupported "brig.yaml: postgresMigration.userKey" opts.postgresMigration.userKey

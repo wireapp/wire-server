@@ -87,7 +87,8 @@ data PostgresMigrationOpts = PostgresMigrationOpts
     userKey :: StorageLocation,
     scimExternalIds :: StorageLocation,
     scimUserMeta :: StorageLocation,
-    proposals :: StorageLocation
+    proposals :: StorageLocation,
+    invitations :: StorageLocation
   }
   deriving (Show)
 
@@ -117,3 +118,4 @@ instance FromJSON PostgresMigrationOpts where
       <*> o .: "scimExternalIds"
       <*> o .: "scimUserMeta"
       <*> o .: "proposals"
+      <*> o .: "invitations"
