@@ -65,7 +65,7 @@ import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
 import Wire.BackendNotificationQueueAccess.RabbitMq (interpretBackendNotificationQueueAccess)
 import Wire.BackendNotificationQueueAccess.RabbitMq qualified as BackendNotificationQueueAccess
 import Wire.BackgroundJobsPublisher (BackgroundJobPublisher)
-import Wire.BackgroundJobsPublisher.RabbitMQ (interpretBackgroundJobPublisherRabbitMQ)
+import Wire.BackgroundJobsPublisher.Arbiter (interpretBackgroundJobPublisherArbiter)
 import Wire.BlockListStore
 import Wire.BlockListStore.Cassandra
 import Wire.BlockListStore.DualWrite
@@ -121,6 +121,7 @@ import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
 import Wire.InvitationStore.Postgres (interpretInvitationStore)
+import Wire.JobSubsystem (defaultJobSubsystemConfig)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
@@ -665,7 +666,7 @@ runBrigToIO e (AppT ma) = do
               . interpretMlsKeyPackageSubsystem e.settings.keyPackageMaximumLifetime e.keyPackageLocalLock
               . userKeyStoreInterpreter
               . interpretRateLimit e.rateLimitEnv
-              . interpretBackgroundJobPublisherRabbitMQ e.requestId e.amqpJobsPublisherChannel
+              . interpretBackgroundJobPublisherArbiter e.requestId defaultJobSubsystemConfig
               . interpretBackendNotificationQueueAccess (Just backendNotificationQueueEnv)
               . runNotificationSubsystemGundeck (defaultNotificationSubsystemConfig e.requestId)
               . runEvents
