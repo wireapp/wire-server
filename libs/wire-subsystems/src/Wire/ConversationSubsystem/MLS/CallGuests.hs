@@ -23,6 +23,7 @@ module Wire.ConversationSubsystem.MLS.CallGuests
     callGuestsSupported,
     activeCallGuests,
     isActiveCallGuest,
+    isMemberOrCallGuest,
     callGuestRecipients,
     getConversationAsMemberOrCallGuest,
 
@@ -99,6 +100,18 @@ isActiveCallGuest lcnv ctype sub quid
       any (\g -> g.user == qUnqualified quid)
         <$> activeCallGuests (tUnqualified lcnv) sub
 
+-- | Whether a user is a member of the given local conversation, or an active
+-- call guest of its subconversation.
+isMemberOrCallGuest ::
+  (Member CallGuestStore r, Member Now r) =>
+  Local ConvId ->
+  StoredConversation ->
+  SubConvId ->
+  Qualified UserId ->
+  Sem r Bool
+isMemberOrCallGuest lcnv conv sub qusr =
+  pure (isConvMember lcnv conv qusr) ||^ isActiveCallGuest lcnv conv.metadata.cnvmType sub qusr
+
 -- | The users, besides the parent's members, to whom messages of the given
 -- subconversation are delivered: its active call guests, if any. The parent
 -- conversation itself never has guest recipients.
@@ -128,7 +141,7 @@ getConversationAsMemberOrCallGuest ::
   Sem r StoredConversation
 getConversationAsMemberOrCallGuest qusr lcnv sub = do
   conv <- getConversationWithError lcnv
-  allowed <- pure (isConvMember lcnv conv qusr) ||^ isActiveCallGuest lcnv conv.metadata.cnvmType sub qusr
+  allowed <- isMemberOrCallGuest lcnv conv sub qusr
   -- 'getConversationAsMember' only picks the error for everybody else
   if allowed
     then pure conv

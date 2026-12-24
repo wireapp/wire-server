@@ -61,7 +61,7 @@ import Wire.CallGuestStore (CallGuestStore, deleteCallGuests)
 import Wire.ConversationStore qualified as Conversation
 import Wire.ConversationStore.MLS.Types as Conversation
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
-import Wire.ConversationSubsystem.MLS.CallGuests (getConversationAsMemberOrCallGuest, isActiveCallGuest)
+import Wire.ConversationSubsystem.MLS.CallGuests (getConversationAsMemberOrCallGuest, isMemberOrCallGuest)
 import Wire.ConversationSubsystem.MLS.Conversation (mkMLSConversation)
 import Wire.ConversationSubsystem.MLS.Enabled (assertMLSEnabled)
 import Wire.ConversationSubsystem.MLS.GroupInfo (getGroupInfoFromRemoteConv)
@@ -200,9 +200,8 @@ getSubConversationGroupInfoFromLocalConv ::
   Sem r GroupInfoData
 getSubConversationGroupInfoFromLocalConv qusr subConvId lcnvId = do
   cnv <- getConversationWithError lcnvId
-  unless (isConvMember lcnvId cnv qusr) $ do
-    guest <- isActiveCallGuest lcnvId cnv.metadata.cnvmType subConvId qusr
-    unless guest $ throw ConversationSubsystemErrorConvNotFound
+  allowed <- isMemberOrCallGuest lcnvId cnv subConvId qusr
+  unless allowed $ throw ConversationSubsystemErrorConvNotFound
   Conversation.getSubConversationGroupInfo (tUnqualified lcnvId) subConvId
     >>= note ConversationSubsystemErrorMLSMissingGroupInfo
 

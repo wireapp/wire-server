@@ -92,7 +92,7 @@ import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Action
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
-import Wire.ConversationSubsystem.MLS.CallGuests (ensureCallGuestCommitAllowed, isActiveCallGuest)
+import Wire.ConversationSubsystem.MLS.CallGuests (ensureCallGuestCommitAllowed, isMemberOrCallGuest)
 import Wire.ConversationSubsystem.MLS.Commit.Core (getCommitData)
 import Wire.ConversationSubsystem.MLS.Commit.ExternalCommit
 import Wire.ConversationSubsystem.MLS.Commit.InternalCommit
@@ -1197,9 +1197,8 @@ getMLSParentConv ::
   Sem r MLSConversation
 getMLSParentConv qusr lcnv sconvId = do
   conv <- getConversation (tUnqualified lcnv) >>= note ConversationSubsystemErrorConvNotFound
-  unless (isConvMember lcnv conv qusr) $ do
-    guest <- isActiveCallGuest lcnv conv.metadata.cnvmType sconvId qusr
-    unless guest $ throw ConversationSubsystemErrorConvNotFound
+  allowed <- isMemberOrCallGuest lcnv conv sconvId qusr
+  unless allowed $ throw ConversationSubsystemErrorConvNotFound
   mkMLSConversation conv >>= note ConversationSubsystemErrorConvNotFound
 
 getMLSConv ::
