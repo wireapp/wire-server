@@ -63,7 +63,7 @@ import Wire.BackendNotificationQueueAccess (BackendNotificationQueueAccess)
 import Wire.BrigAPIAccess
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationStore qualified as ConvStore
-import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..), cellsBlocksRemoteMembers)
 import Wire.ConversationSubsystem.One2One
 import Wire.ConversationSubsystem.Util
 import Wire.FeaturesConfigSubsystem
@@ -111,6 +111,8 @@ createGroupConversationGeneric ::
 createGroupConversationGeneric lusr conn newConv = do
   (nc, fromConvSize -> allUsers) <- newRegularConversation lusr newConv
   checkCreateConvPermissions lusr newConv newConv.newConvTeam allUsers
+  when (cellsBlocksRemoteMembers nc.metadata.cnvmCellsState && not (null (ulRemotes allUsers))) $
+    throw ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
   ensureNoLegalholdConflicts allUsers
   when (newConv.newConvHistory /= HistoryPrivate && newConv.newConvGroupConvType /= Channel) $
     throw ConversationSubsystemErrorHistoryNotSupported
