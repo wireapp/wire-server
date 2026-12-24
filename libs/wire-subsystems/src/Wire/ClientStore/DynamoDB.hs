@@ -168,10 +168,6 @@ exec ::
   m (AWS.AWSResponse a)
 exec e cmd = liftIO (execCatch e cmd) >>= either throwM pure
 
-withLocalLock :: MVar () -> IO a -> IO a
-withLocalLock l ma = do
-  (takeMVar l *> ma) `finally` putMVar l ()
-
 {-# NOINLINE optimisticLockGrabAttemptFailedCounter #-}
 optimisticLockGrabAttemptFailedCounter :: Prom.Counter
 optimisticLockGrabAttemptFailedCounter =
