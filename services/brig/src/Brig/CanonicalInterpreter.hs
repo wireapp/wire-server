@@ -54,6 +54,11 @@ import Wire.API.Federation.Version qualified as Federation
 import Wire.API.Team.Collaborator
 import Wire.ActivationCodeStore (ActivationCodeStore)
 import Wire.ActivationCodeStore.Cassandra (interpretActivationCodeStoreToCassandra)
+import Wire.ActivationCodeStore.Postgres (interpretActivationCodeStoreToPostgres)
+import Wire.ActivationCodeVerificationStore
+  ( ActivationCodeVerificationStore,
+    interpretActivationCodeVerificationStore,
+  )
 import Wire.AppStore
 import Wire.AppStore.Postgres
 import Wire.AppSubsystem
@@ -273,6 +278,7 @@ type BrigLowerLevelEffects =
      SessionStore,
      PasswordStore,
      VerificationCodeStore,
+     ActivationCodeVerificationStore,
      ActivationCodeStore,
      InvitationStore,
      PropertyStore,
@@ -441,6 +447,15 @@ runBrigToIO e (AppT ma) = do
         CassandraStorage -> interpretDomainRegistrationStoreToCassandra e.casClient
         PostgresqlStorage -> interpretDomainRegistrationStoreToPostgres
         MigrationToPostgresql -> interpretDomainRegistrationStoreToCassandraAndPostgres e.casClient
+      activationCodeStoreInterpreter = case e.postgresMigration.activationKeys of
+        CassandraStorage -> interpretActivationCodeStoreToCassandra e.casClient
+        MigrationToPostgresql ->
+          error "brig.yaml: postgresMigration.activationKeys: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
+        PostgresqlStorage ->
+          runInputConst e.hasqlPool
+            . mapError postgresUsageErrorToHttpError
+            . interpretActivationCodeStoreToPostgres
+            . raiseUnder2
 
       blockListStore = case e.postgresMigration.blockList of
         CassandraStorage -> interpretBlockListStoreToCassandra e.casClient
@@ -628,7 +643,8 @@ runBrigToIO e (AppT ma) = do
               . interpretSFT e.httpManager
               . propertyStoreInterpreter
               . (mapError postgresUsageErrorToHttpError . interpretInvitationStore e.casClient . raiseUnder)
-              . interpretActivationCodeStoreToCassandra e.casClient
+              . activationCodeStoreInterpreter
+              . interpretActivationCodeVerificationStore
               . interpretVerificationCodeStoreCassandra e.casClient
               . interpretPasswordStore e.casClient
               . sessionStoreInterpreter
