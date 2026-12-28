@@ -534,7 +534,6 @@ type MLSBundleStaticErrors =
   Append
     MLSMessageStaticErrors
     '[ ErrorS 'MLSWelcomeMismatch,
-       ErrorS 'MLSIdentityMismatch,
        ErrorS 'GroupIdVersionNotSupported,
        ErrorS 'MLSInvalidLeafNodeSignature,
        ErrorS 'MLSGroupConversationMismatch

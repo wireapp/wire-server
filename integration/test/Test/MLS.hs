@@ -1042,6 +1042,43 @@ testAddClientSignatureKeyValidationMixed = do
     resp.status `shouldMatchInt` 403
     resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
 
+testExternalAddProposal :: (HasCallStack) => Domain -> App ()
+testExternalAddProposal bobDomain = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, bobDomain]
+  [alice1, bob1] <- traverse (createMLSClient def) [alice, bob]
+  void $ uploadNewKeyPackage def bob1
+  convId <- createNewGroup def alice1
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  bob2 <- createMLSClient def bob
+  void $ createExternalAddProposal convId bob2 >>= sendAndConsumeMessage
+  void $ createPendingProposalCommit convId alice1 >>= sendAndConsumeCommitBundle
+
+-- | An external proposal that cannot be committed must not block the group.
+testExternalAddProposalUncommittable :: (HasCallStack) => Domain -> App ()
+testExternalAddProposalUncommittable bobDomain = do
+  [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, bobDomain, OwnDomain]
+  [alice1, bob1, charlie1] <- traverse (createMLSClient def) [alice, bob, charlie]
+  traverse_ (uploadNewKeyPackage def) [bob1, charlie1]
+  convId <- createNewGroup def alice1
+  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+
+  -- a client without a registered signature key
+  bob2 <- createWireClient bob def
+  noKey <- createExternalAddProposal convId bob2
+  bindResponse (postMLSMessage bob2 noKey.message) $ \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
+  -- a client that is already in the group
+  duplicate <- createExternalAddProposal convId bob1
+  bindResponse (postMLSMessage bob1 duplicate.message) $ \resp -> do
+    resp.status `shouldMatchInt` 400
+    resp.json %. "label" `shouldMatch` "mls-protocol-error"
+
+  -- internal commits still go through
+  void $ createAddCommit alice1 convId [charlie] >>= sendAndConsumeCommitBundle
+
 testRemoteAddLegacy :: (HasCallStack) => AnyFedDomain -> App ()
 testRemoteAddLegacy domain = do
   when (unFedDomain domain > 0) $ do

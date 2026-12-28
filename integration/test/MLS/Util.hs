@@ -560,6 +560,35 @@ createAddProposalWithKeyPackage convId cid (_, kp) = do
         appMessage = Nothing
       }
 
+-- | Create a proposal for a client that is not part of the group to add itself.
+createExternalAddProposal :: (HasCallStack) => ConvId -> ClientIdentity -> App MessagePackage
+createExternalAddProposal convId joiner = do
+  conv <- getMLSConv convId
+  prop <-
+    mlscli
+      Nothing
+      conv.ciphersuite
+      joiner
+      [ "external-proposal",
+        "--ciphersuite",
+        conv.ciphersuite.code,
+        "--group-id",
+        conv.groupId,
+        "--epoch",
+        show conv.epoch,
+        "add"
+      ]
+      Nothing
+  pure
+    MessagePackage
+      { sender = joiner,
+        convId = convId,
+        message = prop,
+        welcome = Nothing,
+        groupInfo = Nothing,
+        appMessage = Nothing
+      }
+
 createPendingProposalCommit :: (HasCallStack) => ConvId -> ClientIdentity -> App MessagePackage
 createPendingProposalCommit convId cid = do
   bd <- getBaseDir

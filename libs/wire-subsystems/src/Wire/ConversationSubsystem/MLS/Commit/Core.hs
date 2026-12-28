@@ -18,12 +18,6 @@
 module Wire.ConversationSubsystem.MLS.Commit.Core
   ( getCommitData,
     incrementEpoch,
-    getClientInfo,
-    getSingleClientInfo,
-    SignatureKeyPolicy (..),
-    policyForVersion,
-    checkSignatureKey,
-    signatureKeyMismatch,
     checkUpdatePath,
     HasProposalActionEffects,
     ProposalErrors,
@@ -32,7 +26,6 @@ module Wire.ConversationSubsystem.MLS.Commit.Core
 where
 
 import Control.Comonad
-import Data.Id
 import Data.Qualified
 import Galley.Types.Error
 import Imports
@@ -47,12 +40,8 @@ import Wire.API.Conversation.Protocol
 import Wire.API.Conversation.Role
 import Wire.API.Error
 import Wire.API.Error.Galley
-import Wire.API.Federation.API
-import Wire.API.Federation.API.Brig
-import Wire.API.Federation.Client (FederatorClient, getNegotiatedVersion)
-import Wire.API.Federation.Endpoint
+import Wire.API.Federation.Client (FederatorClient)
 import Wire.API.Federation.Error
-import Wire.API.Federation.Version
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.Commit
 import Wire.API.MLS.Credential
@@ -66,6 +55,7 @@ import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
+import Wire.ConversationSubsystem.MLS.ClientInfo
 import Wire.ConversationSubsystem.MLS.Conversation
 import Wire.ConversationSubsystem.MLS.IncomingMessage
 import Wire.ConversationSubsystem.MLS.Proposal
@@ -151,124 +141,6 @@ incrementEpoch (SubConv c s) = do
   subconv <-
     getSubConversation (mcId c) (scSubConvId s) >>= noteS @'ConvNotFound
   pure (SubConv c subconv)
-
-getClientInfo ::
-  ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r,
-    Member (Error FederationError) r
-  ) =>
-  Local x ->
-  Qualified UserId ->
-  CipherSuiteTag ->
-  Sem r (SignatureKeyPolicy, Set ClientInfo)
-getClientInfo loc =
-  foldQualified
-    loc
-    (\lusr -> fmap (SignatureKeyRequired,) . getLocalMLSClients lusr)
-    getRemoteMLSClients
-
-getRemoteMLSClients ::
-  ( Member (FederationAPIAccess FederatorClient) r,
-    Member (Error FederationError) r
-  ) =>
-  Remote UserId ->
-  CipherSuiteTag ->
-  Sem r (SignatureKeyPolicy, Set ClientInfo)
-getRemoteMLSClients rusr suite = do
-  let mcr =
-        MLSClientsRequest
-          { userId = tUnqualified rusr,
-            cipherSuite = tagCipherSuite suite
-          }
-  (either throw pure <=< runFederatedEither rusr) $ do
-    policy <- policyForVersion <$> getNegotiatedVersion
-    fmap (policy,) $
-      fedClient @'Brig @"get-mls-clients" mcr
-        <|> fedClient @'Brig @(Versioned 'V0 "get-mls-clients") (mlsClientsRequestToV0 mcr)
-
-getSingleClientInfo ::
-  ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r,
-    Member (Error FederationError) r
-  ) =>
-  Local x ->
-  Qualified UserId ->
-  ClientId ->
-  CipherSuiteTag ->
-  Sem r ClientInfo
-getSingleClientInfo loc = foldQualified loc getLocalMLSClient getRemoteMLSClient
-
-getRemoteMLSClient ::
-  ( Member (FederationAPIAccess FederatorClient) r,
-    Member (Error FederationError) r
-  ) =>
-  Remote UserId ->
-  ClientId ->
-  CipherSuiteTag ->
-  Sem r ClientInfo
-getRemoteMLSClient rusr cid suite = do
-  let mcr =
-        MLSClientsRequest
-          { userId = tUnqualified rusr,
-            cipherSuite = tagCipherSuite suite
-          }
-      mcr1 =
-        MLSClientRequest
-          { userId = tUnqualified rusr,
-            clientId = cid,
-            cipherSuite = tagCipherSuite suite
-          }
-      extractClient :: Set ClientInfo -> ClientInfo
-      extractClient infos = case filter ((== cid) . (.clientId)) (toList infos) of
-        (x : _) -> x
-        _ ->
-          ClientInfo
-            { clientId = cid,
-              hasKeyPackages = False,
-              mlsSignatureKey = Nothing
-            }
-  -- get single client if the API is available, otherwise get all clients and find the correct one
-  (either throw pure <=< runFederatedEither rusr) $
-    fedClient @'Brig @"get-mls-client" mcr1
-      <|> fmap extractClient (fedClient @'Brig @"get-mls-clients" mcr)
-      <|> fmap extractClient (fedClient @'Brig @(Versioned 'V0 "get-mls-clients") (mlsClientsRequestToV0 mcr))
-
--- | Whether a client must have a registered signature key for its leaf node to
--- be accepted.
-data SignatureKeyPolicy
-  = -- | The client data comes from a source that reports signature keys, so a
-    -- client without a registered key for the ciphersuite is rejected.
-    SignatureKeyRequired
-  | -- | Registered keys may be unavailable; only present keys are compared.
-    SignatureKeyOptional
-  deriving stock (Eq, Show, Bounded, Enum)
-
--- | The signature key policy for client data obtained from a remote backend,
--- given the negotiated federation version. Remote backends below federation V3
--- do not report signature keys. A missing version only occurs for unversioned
--- requests, which use the latest endpoint, so keys are required.
-policyForVersion :: Maybe Version -> SignatureKeyPolicy
-policyForVersion = \case
-  Just v | v < V3 -> SignatureKeyOptional
-  _ -> SignatureKeyRequired
-
-checkSignatureKey ::
-  (Member (ErrorS MLSIdentityMismatch) r) =>
-  SignatureKeyPolicy ->
-  Maybe LeafNode ->
-  Maybe ByteString ->
-  Sem r ()
-checkSignatureKey policy mLeaf mKey =
-  for_ mLeaf $ \leaf ->
-    when (signatureKeyMismatch policy leaf.signatureKey mKey) $
-      throwS @'MLSIdentityMismatch
-
--- | Whether the signature key of a leaf node is not acceptable, given the
--- signature key registered for the client.
-signatureKeyMismatch :: SignatureKeyPolicy -> ByteString -> Maybe ByteString -> Bool
-signatureKeyMismatch policy leafKey = \case
-  Just key -> key /= leafKey
-  Nothing -> policy == SignatureKeyRequired
 
 -- | Check that the leaf node in an update path, if present, has the correct signature key.
 checkUpdatePath ::

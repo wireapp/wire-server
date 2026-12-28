@@ -69,6 +69,7 @@ type MLSMessagingAPI =
         :> CanThrow 'MLSClientSenderUserMismatch
         :> CanThrow 'MLSCommitMissingReferences
         :> CanThrow 'MLSGroupConversationMismatch
+        :> CanThrow 'MLSIdentityMismatch
         :> CanThrow 'MLSInvalidLeafNodeIndex
         :> CanThrow 'MLSNotEnabled
         :> CanThrow 'MLSProposalNotFound
