@@ -22,6 +22,7 @@ module Wire.RateLimited.InterpreterSpec where
 import Data.IP
 import Data.Id
 import Data.Misc
+import GHC.Clock (getMonotonicTimeNSec)
 import Imports
 import Polysemy
 import Polysemy.Error
@@ -144,15 +145,21 @@ spec = do
         wait1 <- checkRateLimit key
         wait2 <- checkRateLimit key
         wait3 <- checkRateLimit key
+        t0 <- embed GHC.Clock.getMonotonicTimeNSec
         embed $ threadDelay (fromIntegral wait3)
         wait4 <- checkRateLimit key
         wait5 <- checkRateLimit key
+        t1 <- embed GHC.Clock.getMonotonicTimeNSec
+        -- 'threadDelay' can overshoot by more than a full 'inverseRate' on a loaded
+        -- machine (observed on CI); a second token has then legitimately refilled.
+        let overshootNs = fromIntegral (t1 - t0) - fromIntegral wait3 * 1_000 :: Double
+            overshot = overshootNs > fromIntegral tbConfig.inverseRate * 1_000
         pure $
           counterexample "wait1" (wait1 === 0)
             .&. counterexample "wait2" (wait2 === 0)
             .&. counterexample "wait3" (wait3 =/= 0)
             .&. counterexample "wait4" (wait4 === 0)
-            .&. counterexample "wait5" (wait5 =/= 0)
+            .&. counterexample "wait5" (property overshot .||. (wait5 =/= 0))
 
     prop "waiting for (inverseRate * burst) should allow bursts again" $ \(key :: RateLimitKey) -> ioProperty $ do
       let tbConfig = TokenBucketConfig {burst = 2, inverseRate = 1000}
