@@ -1024,104 +1024,113 @@ testInternalCommitWrongSignatureKey = do
     resp.status `shouldMatchInt` 403
     resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
 
-testAddClientSignatureKeyValidationExistingUser :: (HasCallStack) => App ()
-testAddClientSignatureKeyValidationExistingUser = do
-  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
-  alice1 <- createMLSClient def alice
-  bob1 <- createMLSClient def bob
-  void $ uploadNewKeyPackage def bob1
-  bob2 <- createWireClient bob def
+testAddClientSignatureKeyValidationExistingUser :: (HasCallStack) => Domain -> App ()
+testAddClientSignatureKeyValidationExistingUser bobDomain = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, bobDomain]
+  aliceMLSC <- createMLSClient def alice
+  bobMLSC <- createMLSClient def bob
+  void $ uploadNewKeyPackage def bobMLSC
+  bobWireC <- createWireClient bob def
 
-  convId <- createNewGroup def alice1
-  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+  convId <- createNewGroup def aliceMLSC
+  void $ createAddCommit aliceMLSC convId [bob] >>= sendAndConsumeCommitBundle
 
-  (kp, _) <- generateKeyPackage bob2 def
-  commit <- createAddCommitWithKeyPackages alice1 convId [(bob2, kp)]
-
-  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
-    resp.status `shouldMatchInt` 403
-    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
-
-testAddClientSignatureKeyValidationNewUser :: (HasCallStack) => App ()
-testAddClientSignatureKeyValidationNewUser = do
-  [alice, bob] <- createAndConnectUsers [OwnDomain, OwnDomain]
-  alice1 <- createMLSClient def alice
-  bob1 <- createWireClient bob def
-  convId <- createNewGroup def alice1
-
-  (kp, _) <- generateKeyPackage bob1 def
-  commit <- createAddCommitWithKeyPackages alice1 convId [(bob1, kp)]
+  (bobWireKP, _) <- generateKeyPackage bobWireC def
+  commit <- createAddCommitWithKeyPackages aliceMLSC convId [(bobWireC, bobWireKP)]
 
   postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 403
     resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
 
-testAddClientSignatureKeyValidationMixed :: (HasCallStack) => App ()
-testAddClientSignatureKeyValidationMixed = do
+testAddClientSignatureKeyValidationNewUser :: (HasCallStack) => Domain -> App ()
+testAddClientSignatureKeyValidationNewUser bobDomain = do
+  [alice, bob] <- createAndConnectUsers [OwnDomain, bobDomain]
+  aliceMLSC <- createMLSClient def alice
+  bobWireC <- createWireClient bob def
+  convId <- createNewGroup def aliceMLSC
+
+  (bobWireKP, _) <- generateKeyPackage bobWireC def
+  commit <- createAddCommitWithKeyPackages aliceMLSC convId [(bobWireC, bobWireKP)]
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 403
+    resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
+testAddClientSignatureKeyValidationMixed :: (HasCallStack) => Domain -> App ()
+testAddClientSignatureKeyValidationMixed bobDomain = do
   (alice, tid, _) <- createTeam OwnDomain 1
-  bob <- randomUser OwnDomain def
+  bob <- randomUser bobDomain def
   connectUsers [alice, bob]
+  mixedConvId <- createMixedConversation alice tid bob
 
-  convId <- do
-    convId <-
-      postConversation alice defProteus {qualifiedUsers = [bob], team = Just tid}
-        >>= getJSON 201
-        >>= objConvId
+  aliceMLSC <- createMLSClient def alice
+  bobWireC <- createWireClient bob def
+  createGroup def aliceMLSC mixedConvId
 
-    bindResponse (putConversationProtocol bob convId "mixed") $ \resp -> do
-      resp.status `shouldMatchInt` 200
-
-    bindResponse (getConversation alice (convIdToQidObject convId)) $ \resp -> do
-      resp.status `shouldMatchInt` 200
-      objConvId resp.json
-
-  alice1 <- createMLSClient def alice
-  bob1 <- createWireClient bob def
-  createGroup def alice1 convId
-
-  (kp, _) <- generateKeyPackage bob1 def
-  commit <- createAddCommitWithKeyPackages alice1 convId [(bob1, kp)]
+  (bobWireKP, _) <- generateKeyPackage bobWireC def
+  commit <- createAddCommitWithKeyPackages aliceMLSC mixedConvId [(bobWireC, bobWireKP)]
 
   postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 403
     resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
+
+testRejectUnregisteredClientMixed :: (HasCallStack) => Domain -> App ()
+testRejectUnregisteredClientMixed bobDomain = do
+  (alice, tid, _) <- createTeam OwnDomain 1
+  bob <- randomUser bobDomain def
+  connectUsers [alice, bob]
+  mixedConvId <- createMixedConversation alice tid bob
+
+  aliceMLSC <- createMLSClient def alice
+  createGroup def aliceMLSC mixedConvId
+
+  -- This client claims Bob's identity but has never been registered in Brig.
+  (domain, user) <- objQid bob
+  client <- randomClientId
+  let ghostBob = ClientIdentity {domain, user, client}
+  (ghostKeyPackage, _) <- generateKeyPackage ghostBob def
+  commit <- createAddCommitWithKeyPackages aliceMLSC mixedConvId [(ghostBob, ghostKeyPackage)]
+
+  postMLSCommitBundle commit.sender (mkBundle commit) `bindResponse` \resp -> do
+    resp.status `shouldMatchInt` 409
+    resp.json %. "label" `shouldMatch` "mls-client-mismatch"
 
 testExternalAddProposal :: (HasCallStack) => Domain -> App ()
 testExternalAddProposal bobDomain = do
   [alice, bob] <- createAndConnectUsers [OwnDomain, bobDomain]
-  [alice1, bob1] <- traverse (createMLSClient def) [alice, bob]
-  void $ uploadNewKeyPackage def bob1
-  convId <- createNewGroup def alice1
-  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+  [aliceMLSC, bobMLSC] <- traverse (createMLSClient def) [alice, bob]
+  void $ uploadNewKeyPackage def bobMLSC
+  convId <- createNewGroup def aliceMLSC
+  void $ createAddCommit aliceMLSC convId [bob] >>= sendAndConsumeCommitBundle
 
-  bob2 <- createMLSClient def bob
-  void $ createExternalAddProposal convId bob2 >>= sendAndConsumeMessage
-  void $ createPendingProposalCommit convId alice1 >>= sendAndConsumeCommitBundle
+  bobJoiningMLSC <- createMLSClient def bob
+  void $ createExternalAddProposal convId bobJoiningMLSC >>= sendAndConsumeMessage
+  void $ createPendingProposalCommit convId aliceMLSC >>= sendAndConsumeCommitBundle
 
 -- | An external proposal that cannot be committed must not block the group.
 testExternalAddProposalUncommittable :: (HasCallStack) => Domain -> App ()
 testExternalAddProposalUncommittable bobDomain = do
   [alice, bob, charlie] <- createAndConnectUsers [OwnDomain, bobDomain, OwnDomain]
-  [alice1, bob1, charlie1] <- traverse (createMLSClient def) [alice, bob, charlie]
-  traverse_ (uploadNewKeyPackage def) [bob1, charlie1]
-  convId <- createNewGroup def alice1
-  void $ createAddCommit alice1 convId [bob] >>= sendAndConsumeCommitBundle
+  [aliceMLSC, bobMLSC, charlieMLSC] <- traverse (createMLSClient def) [alice, bob, charlie]
+  traverse_ (uploadNewKeyPackage def) [bobMLSC, charlieMLSC]
+  convId <- createNewGroup def aliceMLSC
+  void $ createAddCommit aliceMLSC convId [bob] >>= sendAndConsumeCommitBundle
 
   -- a client without a registered signature key
-  bob2 <- createWireClient bob def
-  noKey <- createExternalAddProposal convId bob2
-  bindResponse (postMLSMessage bob2 noKey.message) $ \resp -> do
+  bobWireC <- createWireClient bob def
+  proposalWithoutKey <- createExternalAddProposal convId bobWireC
+  bindResponse (postMLSMessage bobWireC proposalWithoutKey.message) $ \resp -> do
     resp.status `shouldMatchInt` 403
     resp.json %. "label" `shouldMatch` "mls-identity-mismatch"
 
   -- a client that is already in the group
-  duplicate <- createExternalAddProposal convId bob1
-  bindResponse (postMLSMessage bob1 duplicate.message) $ \resp -> do
+  duplicateProposal <- createExternalAddProposal convId bobMLSC
+  bindResponse (postMLSMessage bobMLSC duplicateProposal.message) $ \resp -> do
     resp.status `shouldMatchInt` 400
     resp.json %. "label" `shouldMatch` "mls-protocol-error"
 
   -- internal commits still go through
-  void $ createAddCommit alice1 convId [charlie] >>= sendAndConsumeCommitBundle
+  void $ createAddCommit aliceMLSC convId [charlie] >>= sendAndConsumeCommitBundle
 
 testRemoteAddLegacy :: (HasCallStack) => AnyFedDomain -> App ()
 testRemoteAddLegacy domain = do
