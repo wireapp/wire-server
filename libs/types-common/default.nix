@@ -14,6 +14,7 @@
 , bytestring-conversion
 , cassandra-util
 , cereal
+, cgroup-rts-threads
 , containers
 , cryptohash-md5
 , cryptohash-sha1
@@ -54,6 +55,7 @@
 , time-locale-compat
 , tinylog
 , unix
+, unliftio
 , unordered-containers
 , uri-bytestring
 , utf8-string
@@ -75,6 +77,7 @@ mkDerivation {
     bytestring
     bytestring-conversion
     cassandra-util
+    cgroup-rts-threads
     containers
     cryptohash-md5
     cryptohash-sha1
@@ -112,6 +115,7 @@ mkDerivation {
     time-locale-compat
     tinylog
     unix
+    unliftio
     unordered-containers
     uri-bytestring
     utf8-string

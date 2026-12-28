@@ -23,9 +23,11 @@ where
 import Imports
 import Proxy.Run (run)
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main = do
+  limitCapabilitiesToCPUQuota
   opts <- getOptions desc Nothing defaultPath
   run opts
   where

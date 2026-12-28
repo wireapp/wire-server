@@ -1,0 +1,1 @@
+Services now respect the pod's CPU limit (`resources.limits.cpu`) when choosing how many CPU cores to use. Previously, GHC's `-N` ignored it. Fractional limits are rounded down, with a minimum of one core. An explicit `+RTS -N<k> -RTS` is kept unless it is above the limit.

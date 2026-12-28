@@ -178,11 +178,15 @@ wire-server's services and tools are compiled with GHC's `-rtsopts` and
 core visible to its container at startup. You’re not expected to need to
 change this in the common case.
 
-You may want to pin a specific core count instead — e.g. to match a
-Kubernetes `resources.limits.cpu` value, or to reduce core count and avoid
-scheduler contention when many pods are packed onto the same node. Do this by
-appending `+RTS -NX -RTS` (replace `X` with the desired number of cores) to
-the service's extra-args override:
+If a CPU limit is set (Kubernetes `resources.limits.cpu`), the services in the
+table below, except wire-server-enterprise, lower this number to the limit when
+they start. Fractional limits are rounded down, but at least one core is used:
+a limit of `2500m` gives two cores and `500m` gives one.
+
+You may want to pin a lower core count instead — e.g. to avoid scheduler
+contention when many pods are packed onto the same node. Do this by appending
+`+RTS -NX -RTS` (replace `X` with the desired number of cores) to the service's
+extra-args override. If `X` is above the CPU limit, the limit is used instead:
 
 ```yaml
 # overrides for wire-server/values.yaml

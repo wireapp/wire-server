@@ -40,6 +40,7 @@ library
     Util.Logging
     Util.Options
     Util.Options.Common
+    Util.RTS
     Util.SuffixNamer
     Util.Test
     Util.Timeout
@@ -106,6 +107,7 @@ library
     , bytestring             >=0.10
     , bytestring-conversion  >=0.2
     , cassandra-util
+    , cgroup-rts-threads
     , containers             >=0.5
     , cryptohash-md5         >=0.11.7.2
     , cryptohash-sha1        >=0.11.7.2
@@ -143,6 +145,7 @@ library
     , time-locale-compat     >=0.1
     , tinylog                >=0.14
     , unix
+    , unliftio
     , unordered-containers   >=0.2
     , uri-bytestring         >=0.2
     , utf8-string
@@ -168,6 +171,7 @@ test-suite types-common-tests
     Test.Properties
     Test.Qualified
     Test.SizedHashMap
+    Test.Util.RTS
 
   hs-source-dirs:     test
   default-extensions:

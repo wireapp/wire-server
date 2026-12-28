@@ -97,6 +97,8 @@ hself: hsuper: {
   # (these need to be fixed upstream eventually)
   # FUTUREWORK: fix the dependency bounds upstream
   # ---------------------
+  # Marked broken because its tests require hspec-core 2.8
+  cgroup-rts-threads = hlib.markUnbroken (hlib.dontCheck hsuper.cgroup-rts-threads);
   bytestring-arbitrary = hlib.markUnbroken (hlib.doJailbreak hsuper.bytestring-arbitrary);
   lens-datetime = hlib.markUnbroken (hlib.doJailbreak hsuper.lens-datetime);
   postie = hlib.doJailbreak hsuper.postie;

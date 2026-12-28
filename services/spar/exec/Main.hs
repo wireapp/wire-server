@@ -20,6 +20,9 @@ module Main where
 import Imports
 import Spar.Options
 import Spar.Run
+import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
-main = runServer =<< getOpts
+main = do
+  limitCapabilitiesToCPUQuota
+  runServer =<< getOpts
