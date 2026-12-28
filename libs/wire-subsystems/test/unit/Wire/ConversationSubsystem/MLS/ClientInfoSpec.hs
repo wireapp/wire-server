@@ -15,7 +15,7 @@
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
 
-module Wire.ConversationSubsystem.MLS.Commit.CoreSpec (spec) where
+module Wire.ConversationSubsystem.MLS.ClientInfoSpec (spec) where
 
 import Data.ByteString qualified as BS
 import Imports
@@ -24,7 +24,7 @@ import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Test.QuickCheck.Instances ()
 import Wire.API.Federation.Version
-import Wire.ConversationSubsystem.MLS.Commit.Core
+import Wire.ConversationSubsystem.MLS.ClientInfo
 
 -- | Properties of the signature key policy and check for leaf nodes of added
 -- clients.
