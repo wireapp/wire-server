@@ -24,7 +24,7 @@ import Control.Monad.Reader
 import MLS.Util
 import Notifications
 import SetupHelpers
-import Test.MLS (createFakeMLSClient)
+import Test.MLS (createFakeMLSClient, createMixedConversation)
 import Testlib.Prelude
 import Testlib.ResourcePool
 
@@ -169,25 +169,14 @@ testMixedProtocolAddClientUnreachableBackend = do
     charlie <- randomUser thirdDomain def
     connectUsers [alice, charlie]
 
-    convId <- do
-      convId <-
-        postConversation alice defProteus {qualifiedUsers = [charlie], team = Just tid}
-          >>= getJSON 201
-          >>= objConvId
+    mixedConvId <- createMixedConversation alice tid charlie
 
-      bindResponse (putConversationProtocol alice convId "mixed") $ \resp -> do
-        resp.status `shouldMatchInt` 200
-
-      bindResponse (getConversation alice (convIdToQidObject convId)) $ \resp -> do
-        resp.status `shouldMatchInt` 200
-        objConvId resp.json
-
-    [alice1, charlie1] <- traverse (createMLSClient def) [alice, charlie]
-    createGroup def alice1 convId
-    void $ uploadNewKeyPackage def charlie1
+    [aliceMLSC, charlieMLSC] <- traverse (createMLSClient def) [alice, charlie]
+    createGroup def aliceMLSC mixedConvId
+    void $ uploadNewKeyPackage def charlieMLSC
 
     -- Claim the key package while the remote backend is still reachable.
-    commit <- createAddCommit alice1 convId [charlie]
+    commit <- createAddCommit aliceMLSC mixedConvId [charlie]
     pure (commit, thirdDomain)
 
   bindResponse (postMLSCommitBundle commit.sender (mkBundle commit)) $ \resp -> do
