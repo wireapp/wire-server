@@ -1,0 +1,1 @@
+charts/nginz: `POST /list-users` now has a dedicated per-user rate limit zone `reqs_per_user_list_users`. Its rate is set with `nginx_conf.rate_limit_reqs_per_user_list_users` (default `60r/m`) and its burst with `specific_user_rate_limit_burst` on the `/list-users` entry of `nginx_conf.upstreams.brig` (default `60`). The endpoint no longer uses the generic `reqs_per_user` zone.

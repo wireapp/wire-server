@@ -102,6 +102,12 @@ nginx_conf:
   default_client_max_body_size: "512k"
   rate_limit_reqs_per_user: "30r/s"
   rate_limit_reqs_per_addr: "15r/m"
+  # Rate of the dedicated per-user zone 'reqs_per_user_list_users' used by
+  # brig's 'POST /list-users'. Clients call this endpoint in bulk when they
+  # start, so large teams starting at the same time can overload brig. The
+  # burst is configured on the '/list-users' upstream entry
+  # ('specific_user_rate_limit_burst').
+  rate_limit_reqs_per_user_list_users: "60r/m"
   # The status code that is returned on throttling.
   # 420 is the legacy status code and should be changed to 429 once all client support this
   rate_limit_status: 420
@@ -209,6 +215,14 @@ nginx_conf:
     - path: /list-users
       envs:
       - all
+      # Clients fetch user profiles in bulk when they start. Allow a burst
+      # big enough for a full start-up of a client in a large team, then
+      # throttle to 'rate_limit_reqs_per_user_list_users'.
+      specific_user_rate_limit: reqs_per_user_list_users
+      specific_user_rate_limit_burst: 60
+      # The name is a little misleading, this just disables default rate
+      # limiting in favour of the specific one defined above.
+      unlimited_requests_endpoint: true
     - path: /api/swagger.json$
       disable_zauth: true
       envs:
