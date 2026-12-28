@@ -1,4 +1,4 @@
-Aktualisierte Name:
+Aktualisierter Name:
 ${meeting_title}
 
 Vorheriger Name:

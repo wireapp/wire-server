@@ -11,8 +11,8 @@ ${start_date}
 ${start_time} – ${end_time} (${timezone_short})
 Zum Kalender hinzufügen [${ics_url}]
 
-Wie man beitritt:
-Zum Zeitpunkt des Treffens klicken Sie auf den Button unten (oder öffnen Sie
+Wie Sie beitreten:
+Zum Start des Meetings wählen Sie die folgende Schaltfläche aus (oder öffnen Sie
 diesen Link in Ihrem Browser: ${join_url})
 
 Meeting beitreten [${join_url}] Missbräuchliche Einladung melden [${support}]
