@@ -754,3 +754,20 @@ getMetrics :: (HasCallStack, MakesValue domain) => domain -> Service -> App Resp
 getMetrics domain service = do
   req <- rawBaseRequest domain service Unversioned "/i/metrics"
   submit "GET" req
+
+-- | Create a Proteus team conversation with the given member and switch it to the
+-- mixed protocol. The conversation is fetched again after the switch, because
+-- only then does its ID include the MLS group ID, which 'createGroup' needs.
+createMixedConversation ::
+  (HasCallStack, MakesValue owner) =>
+  owner ->
+  String ->
+  Value ->
+  App ConvId
+createMixedConversation owner tid otherUser = do
+  proteusConvId <-
+    postConversation owner defProteus {qualifiedUsers = [otherUser], team = Just tid}
+      >>= getJSON 201
+      >>= objConvId
+  putConversationProtocol owner proteusConvId "mixed" >>= assertStatus 200
+  getConversation owner (convIdToQidObject proteusConvId) >>= getJSON 200 >>= objConvId
