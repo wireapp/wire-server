@@ -171,6 +171,32 @@ cannon:
     minBatchSize: 20
 ```
 
+## Tuning the number of CPU cores used by a service
+
+By default, galley starts with `+RTS -N -RTS` (set by `galley.galleyArgs` in the
+`wire-server` chart), so it uses one GHC runtime (RTS) capability per CPU core
+visible on the node.
+
+GHC's `-N` ignores the pod's CPU limit. If you run galley with a CPU limit
+(`galley.resources.limits.cpu`) on a node with many more cores, pin the number
+of cores to match the limit:
+
+```yaml
+# overrides for wire-server/values.yaml
+galley:
+  galleyArgs: ["+RTS", "-N4", "-RTS"]
+  resources:
+    limits:
+      cpu: "4"
+```
+
+To run galley on a single core, use `-N1` rather than setting `galleyArgs` to
+`[]`: later releases compile `-N` into galley, so an empty list will no longer
+disable it after an upgrade.
+
+cannon also uses all visible cores by default. Pin its core count in the same
+way with `cannon.cannonArgs`.
+
 ## Control nginz upstreams (routes) into the Kubernetes cluster
 
 Open unterminated upstreams (routes) into the Kubernetes cluster are a potential
