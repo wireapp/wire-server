@@ -790,9 +790,10 @@ config:
 
 To maintain compatibility with clients and their versions that do not implement
 the limited event fanout when a team member is deleted, the limited event fanout
-flag is used. Its default value `disabled` means that the old-style full event
-fanout will take place when a team member is deleted. Set the flag to `enabled`
-to send team events only to team owners and administrators.
+flag is used. When it is `enabled`, which is the default in the `wire-server`
+Helm chart, team events are sent only to team owners and administrators when a
+team member is deleted. Set the flag to `disabled` to get the old-style full
+event fanout to all team members.
 
 Example configuration:
 
@@ -800,7 +801,7 @@ Example configuration:
 # galley.yaml
 limitedEventFanout:
   defaults:
-    status: disabled
+    status: enabled
 ```
 
 ### Domain Registration
