@@ -111,7 +111,8 @@ type MLSMessageStaticErrors =
      ErrorS 'MLSCommitMissingReferences,
      ErrorS 'MLSSelfRemovalNotAllowed,
      ErrorS 'MLSClientSenderUserMismatch,
-     ErrorS 'MLSSubConvClientNotInParent
+     ErrorS 'MLSSubConvClientNotInParent,
+     ErrorS 'MLSIdentityMismatch
    ]
 
 enableOutOfSyncCheckFromVersion :: Version -> EnableOutOfSyncCheck
@@ -132,6 +133,7 @@ postMLSMessageFromLocalUser ::
     Member (ErrorS 'MLSProposalNotFound) r,
     Member (ErrorS 'MLSSelfRemovalNotAllowed) r,
     Member (ErrorS 'MLSStaleMessage) r,
+    Member (ErrorS 'MLSIdentityMismatch) r,
     Member (ErrorS 'MLSUnsupportedMessage) r,
     Member (ErrorS 'MLSSubConvClientNotInParent) r,
     Member (ErrorS MLSInvalidLeafNodeSignature) r,
@@ -452,6 +454,7 @@ postMLSMessage ::
     Member (ErrorS 'MLSProposalNotFound) r,
     Member (ErrorS 'MLSSelfRemovalNotAllowed) r,
     Member (ErrorS 'MLSStaleMessage) r,
+    Member (ErrorS 'MLSIdentityMismatch) r,
     Member (ErrorS 'MLSUnsupportedMessage) r,
     Member (ErrorS 'MLSSubConvClientNotInParent) r,
     Member (ErrorS MLSInvalidLeafNodeSignature) r,
@@ -501,6 +504,7 @@ postMLSMessageToLocalConv ::
     Member (ErrorS 'ConvNotFound) r,
     Member (ErrorS 'MLSClientSenderUserMismatch) r,
     Member (ErrorS 'MLSStaleMessage) r,
+    Member (ErrorS 'MLSIdentityMismatch) r,
     Member (ErrorS 'MLSUnsupportedMessage) r,
     Member (Error MLSOutOfSyncError) r,
     Member (ErrorS MLSInvalidLeafNodeSignature) r,
@@ -525,6 +529,7 @@ validateMessage ::
     Member (ErrorS ConvNotFound) r,
     Member (ErrorS MLSClientSenderUserMismatch) r,
     Member (ErrorS MLSStaleMessage) r,
+    Member (ErrorS 'MLSIdentityMismatch) r,
     Member (ErrorS MLSUnsupportedMessage) r,
     Member (Error MLSOutOfSyncError) r,
     Member (ErrorS MLSInvalidLeafNodeSignature) r,

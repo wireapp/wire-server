@@ -18,13 +18,10 @@
 module Wire.ConversationSubsystem.MLS.CheckClients
   ( checkClients,
     checkAddedClients,
-    getClientData,
-    ClientData (..),
   )
 where
 
 import Control.Comonad
-import Control.Error.Util (hush)
 import Data.Id
 import Data.Map qualified as Map
 import Data.Qualified
@@ -36,14 +33,12 @@ import Polysemy.Error
 import Wire.API.Error
 import Wire.API.Error.Galley
 import Wire.API.Federation.Client (FederatorClient)
-import Wire.API.Federation.Error
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.LeafNode
-import Wire.API.User.Client
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.ConversationStore.MLS.Types
-import Wire.ConversationSubsystem.MLS.Commit.Core
+import Wire.ConversationSubsystem.MLS.ClientInfo
 import Wire.FederationAPIAccess (FederationAPIAccess)
 
 checkClients ::
@@ -127,43 +122,6 @@ checkClients lConvOrSub ciphersuite newCM = do
         $ throw
           (mlsProtocolError "Cannot add a client that is already part of the group")
 
-data ClientData = ClientData
-  { allClients :: Set (ClientId),
-    allMLSClients :: Set (ClientId),
-    infoMap :: Map ClientId ByteString,
-    keyPolicy :: SignatureKeyPolicy
-  }
-
-mkClientData :: (SignatureKeyPolicy, Set ClientInfo) -> ClientData
-mkClientData (keyPolicy, clientInfo) =
-  ClientData
-    { keyPolicy,
-      allClients = Set.map (.clientId) clientInfo,
-      allMLSClients =
-        Set.map
-          (.clientId)
-          (Set.filter (.hasKeyPackages) clientInfo),
-      infoMap =
-        Map.fromList
-          [ (info.clientId, key)
-          | info <- toList clientInfo,
-            key <- toList info.mlsSignatureKey
-          ]
-    }
-
--- | Get list of mls clients from Brig (local or remote).
-getClientData ::
-  ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r
-  ) =>
-  Local x ->
-  CipherSuiteTag ->
-  Qualified UserId ->
-  Sem r (Maybe ClientData)
-getClientData loc ciphersuite qtarget =
-  fmap mkClientData . hush
-    <$> runError @FederationError (getClientInfo loc qtarget ciphersuite)
-
 -- | Validate the clients added to a conversation in the mixed migration state.
 --
 -- Every added client must be registered for its user and its leaf node must
@@ -201,17 +159,3 @@ checkRegistered ::
 checkRegistered clientData newClients =
   unless (Set.isSubsetOf (Map.keysSet newClients) clientData.allClients) $
     throwS @'MLSClientMismatch
-
--- | Check that the leaf nodes of added clients use their registered signature
--- keys.
-checkSignatureKeys ::
-  (Member (ErrorS MLSIdentityMismatch) r) =>
-  ClientData ->
-  Map ClientId (LeafIndex, Maybe KeyPackage) ->
-  Sem r ()
-checkSignatureKeys clientData newClients =
-  for_ (Map.assocs newClients) $ \(cid, (_, mKp)) ->
-    checkSignatureKey
-      clientData.keyPolicy
-      (fmap (.leafNode) mKp)
-      (Map.lookup cid clientData.infoMap)
