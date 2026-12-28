@@ -64,6 +64,7 @@ tests =
       testCase "parse welcome and groupinfo message" testParseWelcomeAndGroupInfo,
       testCase "key package ref" testKeyPackageRef,
       testCase "create signed remove proposal" testRemoveProposalMessageSignature,
+      testCase "verify external add proposal signature" testExternalAddProposalSignature,
       testCase "parse client identity" testParseClientIdentity,
       testCase "parse targeted message batch" testParseTargetedMessageBatch,
       testCase "targeted message epoch window" testTargetedMessageEpochWindow,
@@ -309,6 +310,25 @@ testKeyPackageRef = do
     pure (kpData, KeyPackageRef ref)
 
   kpRef MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 (KeyPackageData kpData) @?= ref
+
+-- | Proposals created by an MLS client are accepted by our verification.
+testExternalAddProposalSignature :: IO ()
+testExternalAddProposalSignature = do
+  let qcid = "b455a431-9db6-4404-86e7-6a3ebe73fcaf:3ae58155@mls.example.com"
+  (msgData, key) <- withSystemTempDirectory "mls" $ \tmp -> do
+    void $ spawn (cli qcid tmp ["init", qcid]) Nothing
+    (,)
+      <$> spawn (cli qcid tmp ["external-proposal", "--group-id", "Zm9v", "--epoch", "1", "add"]) Nothing
+      <*> spawn (cli qcid tmp ["public-key"]) Nothing
+  msg <- either (assertFailure . T.unpack) pure $ decodeMLS' @Message msgData
+  pub <- case msg.content of
+    MessagePublic pub -> pure pub
+    _ -> assertFailure "expected public message"
+  let verify = verifyNonMemberSignature MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  pub.content.value.sender @?= SenderNewMemberProposal
+  assertBool "signature should be valid" $ verify key pub.content pub.authData.value
+  assertBool "signature should not be valid for another key" . not $
+    verify (BS.reverse key) pub.content pub.authData.value
 
 testRemoveProposalMessageSignature :: IO ()
 testRemoveProposalMessageSignature = withSystemTempDirectory "mls" $ \tmp -> do

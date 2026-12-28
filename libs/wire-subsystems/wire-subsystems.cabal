@@ -302,6 +302,7 @@ library
     Wire.ConversationSubsystem.Message
     Wire.ConversationSubsystem.MLS
     Wire.ConversationSubsystem.MLS.CheckClients
+    Wire.ConversationSubsystem.MLS.ClientInfo
     Wire.ConversationSubsystem.MLS.Commit.Core
     Wire.ConversationSubsystem.MLS.Commit.ExternalCommit
     Wire.ConversationSubsystem.MLS.Commit.InternalCommit
@@ -692,8 +693,9 @@ test-suite wire-subsystems-tests
     Wire.ConversationSubsystem.InterpreterSpec
     Wire.ConversationSubsystem.MessageSpec
     Wire.ConversationSubsystem.MLS.CheckClientsSpec
-    Wire.ConversationSubsystem.MLS.Commit.CoreSpec
+    Wire.ConversationSubsystem.MLS.ClientInfoSpec
     Wire.ConversationSubsystem.MLS.KeysSpec
+    Wire.ConversationSubsystem.MLS.ProposalSpec
     Wire.ConversationSubsystem.MLS.TargetedMessageSpec
     Wire.ConversationSubsystem.One2OneSpec
     Wire.EmailSending.SESSpec
