@@ -123,16 +123,24 @@ instance ToByteString OAuthTier where
 -- @charts/nginz/templates/_helpers.tpl@ merges @upstreams@ (minus
 -- @ignored_upstreams@) with the enabled @extra_upstreams@ into a single map, and
 -- @templates/conf/_nginx.conf.tpl@ ranges over that map.  Go template map
--- iteration is sorted by key, so upstreams are emitted alphabetically and only
--- the list within one upstream keeps its document order -- which is exactly what
--- decoding into a 'Map' and taking 'Map.elems' gives us.
+-- iteration is sorted by key, so upstreams are emitted alphabetically, as in
+-- 'Map.elems'.  The routes of one upstream are sorted by 'sortLocations'.
 newtype NginzLocations = NginzLocations [Location]
 
 data Location = Location
   { locPattern :: Text,
+    locPriority :: Int,
+    locEnabled :: Bool,
     locOldScope :: Maybe Text, -- only the base, e.g. "conversations_code": no tier without knowing the method.
     locNewScopes :: Maybe [OAuthScope]
   }
+
+-- | Mirrors @nginz.sortedRoutes@ in @charts/nginz/templates/_helpers.tpl@:
+-- highest priority first, then longest path, then alphabetically.
+sortLocations :: [Location] -> [Location]
+sortLocations =
+  sortOn (\loc -> (Down loc.locPriority, Down (T.length loc.locPattern), loc.locPattern))
+    . filter locEnabled
 
 -- | Which scopes let an OAuth token through to this method and path?  The
 -- answer is always given in new scopes, also where values.yaml still uses old
@@ -232,13 +240,13 @@ nginzValues =
 instance A.FromJSON NginzLocations where
   parseJSON = A.withObject "charts/nginz/values.yaml" $ \top -> do
     conf <- top A..: "nginx_conf"
-    ups <- conf A..: "upstreams"
+    ups :: Map Text (Map Text Location) <- conf A..: "upstreams"
     extra <- conf A..:? "extra_upstreams" A..!= Map.empty
     ignored <- conf A..:? "ignored_upstreams" A..!= []
     enabled <- conf A..:? "enabled_extra_upstreams" A..!= []
     pure
       . NginzLocations
-      . concat
+      . concatMap (sortLocations . Map.elems)
       . Map.elems
       $ Map.withoutKeys ups (Set.fromList (ignored :: [Text]))
         <> Map.restrictKeys extra (Set.fromList (enabled :: [Text]))
@@ -246,12 +254,14 @@ instance A.FromJSON NginzLocations where
 instance A.FromJSON Location where
   parseJSON = A.withObject "nginz upstream entry" $ \o -> do
     path <- o A..: "path"
+    priority <- o A..:? "priority" A..!= 0
+    enabled <- o A..:? "enabled" A..!= True
     oldScope :: Maybe Text <- do
       o A..:? "oauth_scope"
     newScopes :: Maybe [OAuthScope] <- do
       mbs :: Maybe [Text] <- o A..:? "oauth_scopes"
       mapM (mapM validateNewScope) mbs
-    pure (Location path oldScope newScopes)
+    pure (Location path priority enabled oldScope newScopes)
 
 validateNewScope :: (MonadFail m) => Text -> m OAuthScope
 validateNewScope s =

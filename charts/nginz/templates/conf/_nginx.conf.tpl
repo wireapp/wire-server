@@ -169,9 +169,7 @@ http {
   limit_req_zone $rate_limited_by_zuser zone=reqs_per_user:12m rate={{ .Values.nginx_conf.rate_limit_reqs_per_user }};
   limit_req_zone $rate_limited_by_addr zone=reqs_per_addr:12m rate={{ .Values.nginx_conf.rate_limit_reqs_per_addr }};
 
-{{- range $limit := .Values.nginx_conf.user_rate_limit_request_zones }}
-  {{ $limit }}
-{{- end }}
+{{- include "nginz.rateLimitZones" . }}
 
   limit_conn_zone $rate_limited_by_zuser zone=conns_per_user:10m;
   limit_conn_zone $rate_limited_by_addr zone=conns_per_addr:10m;
@@ -317,8 +315,8 @@ http {
         limit_req zone={{ $location.specific_user_rate_limit }}{{ if hasKey $location "specific_user_rate_limit_burst" }} burst={{ $location.specific_user_rate_limit_burst }}{{ end }} nodelay;
             {{- end }}
 
-            {{- range $specific_limit := $location.specific_rate_limits }}
-        limit_req zone={{ $specific_limit.zone }}{{ if hasKey $specific_limit "burst" }} burst={{ $specific_limit.burst }}{{ end }} nodelay;
+            {{- range $zone, $limit := $location.specific_rate_limits }}
+        limit_req zone={{ $zone }}{{ with $limit }}{{ with .burst }} burst={{ . }}{{ end }}{{ end }} nodelay;
             {{- end }}
 
         if ($request_method = 'OPTIONS') {

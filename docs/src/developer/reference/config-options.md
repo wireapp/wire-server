@@ -1243,7 +1243,8 @@ chart, and enforced by *nginz*:
 nginx_conf:
   upstreams:
     galley:
-      - path: /conversations/([^/]*)/code
+      conversations-code:
+        path: /conversations/([^/]*)/code
         envs:
         - all
         oauth_scopes: ["read:conversations_code", "write-only:conversations_code"]
@@ -1667,7 +1668,7 @@ The `/sso/get-by-email` endpoint could be used to discover existing email
 addresses and explore their IdPs by applying brute-force strategies. Thus, it
 is rate limited as `reqs_per_addr_sso_get_by_email` zone. Details can be
 configured in `nginz`'s Helm chart in the
-`nginx_conf.user_rate_limit_request_zones` list.
+`nginx_conf.user_rate_limit_request_zones` map.
 
 #### IdP certificate fingerprint allowlist
 
