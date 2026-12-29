@@ -1,0 +1,1 @@
+elasticsearch-index chart: fix the indentation of `migrateData.additionalVolumeMounts`, which led to invalid YAML when the job `brig-index-migrate-data` had other volume mounts, such as the OpenSearch CA.

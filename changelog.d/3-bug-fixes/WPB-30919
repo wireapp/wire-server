@@ -1,0 +1,1 @@
+elasticsearch-index chart: fix the failing rendering when the CA for OpenSearch/Elasticsearch is given inline (`elasticsearch.tlsCa`), and create its Secret before the job `elasticsearch-index-create` runs.

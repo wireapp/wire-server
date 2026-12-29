@@ -1,0 +1,1 @@
+elasticsearch-index chart: with TLS configured for Cassandra (`cassandra.tlsCa` or `cassandra.tlsCaSecretRef`), the job `brig-index-migrate-data` now gets the CA certificate also when it is deployed as part of the `wire-server` chart. Before, it connected without TLS.

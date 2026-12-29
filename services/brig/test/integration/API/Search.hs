@@ -827,6 +827,7 @@ runReindexFromDatabase syncCommand logger opts newIndexName migrationIndexName p
           & IndexOpts.cHost .~ (Text.unpack opts.cassandra.endpoint.host)
           & IndexOpts.cPort .~ (opts.cassandra.endpoint.port)
           & IndexOpts.cKeyspace .~ (C.Keyspace opts.cassandra.keyspace)
+          & IndexOpts.cTlsCa .~ opts.cassandra.tlsCa
       postgresSettings :: PostgresSettings =
         brigOptsToPostgresSettings opts
       endpoint :: Endpoint = opts.galley

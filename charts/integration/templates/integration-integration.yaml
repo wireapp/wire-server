@@ -108,10 +108,10 @@ spec:
       secret:
         secretName: {{ .Values.config.rabbitmq.tlsCaSecretRef.name }}
 
-    {{- if eq (include "useCassandraTLS" .Values.config) "true" }}
+    {{- if eq (include "integration.useCassandraTLS" .Values.config) "true" }}
     - name: integration-cassandra
       secret:
-        secretName: {{ include "cassandraTlsSecretName" .Values.config }}
+        secretName: {{ include "integration.cassandraTlsSecretName" .Values.config }}
     {{- end }}
 
     - name: wire-server-enterprise-config
@@ -130,7 +130,7 @@ spec:
     volumeMounts:
       - name: elasticsearch-ca
         mountPath: "/certs/elasticsearch"
-      {{- if eq (include "useCassandraTLS" .Values.config) "true" }}
+      {{- if eq (include "integration.useCassandraTLS" .Values.config) "true" }}
       - name: "integration-cassandra"
         mountPath: "/certs/cassandra"
       {{- end }}
@@ -165,8 +165,8 @@ spec:
           --host {{ .Values.config.cassandra.host }} \
           --port {{ .Values.config.cassandra.port }} \
           --replication-factor {{ .Values.config.cassandra.replicationFactor }} \
-          {{- if eq (include "useCassandraTLS" .Values.config) "true" }}
-          --tls-ca-certificate-file /certs/cassandra/{{- include "cassandraTlsSecretKey" .Values.config }}
+          {{- if eq (include "integration.useCassandraTLS" .Values.config) "true" }}
+          --tls-ca-certificate-file /certs/cassandra/{{- include "integration.cassandraTlsSecretKey" .Values.config }}
           {{ end }}
 
         integration-dynamic-backends-brig-index.sh \
@@ -306,7 +306,7 @@ spec:
     - name: rabbitmq-ca
       mountPath: /etc/wire/cannon/rabbitmq-ca
 
-    {{- if eq (include "useCassandraTLS" .Values.config) "true" }}
+    {{- if eq (include "integration.useCassandraTLS" .Values.config) "true" }}
     - name: "integration-cassandra"
       mountPath: "/certs"
 
@@ -321,6 +321,15 @@ spec:
 
     - name: "integration-cassandra"
       mountPath: "/etc/wire/spar/cassandra"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/cannon/cassandra"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/background-worker/cassandra-gundeck"
+
+    - name: "integration-cassandra"
+      mountPath: "/etc/wire/background-worker/cassandra-brig"
     {{- end }}
 
     - name: wire-server-enterprise-config
