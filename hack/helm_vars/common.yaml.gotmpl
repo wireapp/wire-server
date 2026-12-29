@@ -39,6 +39,7 @@ userKeyStore: {{ $noDataMigrationStore }} # brig rejects migration-to-postgresql
 scimExternalIdsStore: {{ $noDataMigrationStore }} # spar rejects migration-to-postgresql for scimExternalIds (no data migration)
 scimUserMetaStore: {{ $noDataMigrationStore }} # spar rejects migration-to-postgresql for the SCIM user meta store (no data migration)
 proposalsStore: {{ $noDataMigrationStore }} # galley and background-worker reject migration-to-postgresql for proposals (no data migration)
+pushTokensStore: {{ $preferredStore }}
 
 {{- if (eq (env "UPLOAD_XML_S3_BASE_URL") "") }}
 uploadXml: {}

@@ -40,6 +40,7 @@ import Crypto.KDF.Argon2 qualified as Argon2
 import Data.Aeson as A
 import Data.ByteString.Char8 qualified as BS8
 import Data.Code qualified as Code
+import Data.Id (ConnId)
 import Data.Misc (PlainTextPassword8, fromPlainTextPassword)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Vector (Vector)
@@ -58,6 +59,7 @@ import Wire.API.Password.Argon2id (Argon2HashedPassword (..), encodeArgon2Hashed
 import Wire.API.Password.Scrypt (encodeScryptPassword)
 import Wire.API.PostgresMarshall
 import Wire.API.Properties qualified as Property
+import Wire.API.Push.V2 qualified as P
 import Wire.API.Routes.Internal.Galley.TeamsIntra (TeamStatus)
 import Wire.API.Team (Icon, TeamBinding)
 import Wire.API.Team.Feature
@@ -106,7 +108,11 @@ tests =
       testRoundTrip @Int32 @ScimUserCreationStatus,
       testRoundTrip @ByteString @ProposalRef,
       testRoundTrip @Int32 @ProposalOrigin,
-      testRoundTrip @ByteString @(RawMLS Proposal)
+      testRoundTrip @ByteString @(RawMLS Proposal),
+      testRoundTrip @Int32 @P.Transport,
+      testRoundTrip @Text @P.Token,
+      testRoundTrip @Text @P.AppName,
+      testRoundTrip @Text @ConnId
     ]
 
 testRoundTrip ::

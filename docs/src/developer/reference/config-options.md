@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      pushTokens: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2585,6 +2586,11 @@ The current settings and their background-worker flags are:
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `proposals` -> none. Covers the pending MLS proposals used by Galley and background-worker. Data migration is not supported: only `cassandra` and `postgresql` are accepted, and Galley and background-worker refuse to start with `migration-to-postgresql`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
+`pushTokens` (gundeck push token store) has no background-worker flag: there is
+no data migration, and `migration-to-postgresql` behaves like `cassandra`.
+`postgresql` requires gundeck's PostgreSQL settings (see below); gundeck refuses
+to start without them.
+
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
 PostgreSQL is optional for gundeck: when `gundeck.config.postgresql` is not set,
@@ -2637,6 +2643,7 @@ them with the expected schema.
          clients: cassandra
          mlsKeyPackages: cassandra
          proposals: cassandra
+         pushTokens: cassandra
    background-worker:
      config:
        migrateConversations: false
@@ -2729,6 +2736,7 @@ them with the expected schema.
          scimExternalIds: postgresql
          scimUserMeta: postgresql
          proposals: cassandra
+         pushTokens: postgresql
    background-worker:
      config:
        migrateConversations: false
