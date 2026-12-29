@@ -18,7 +18,6 @@
 module Wire.BlockListStore.Migration (migrateBlacklistLoop) where
 
 import Cassandra hiding (Value)
-import Data.ByteString.Conversion (toByteString')
 import Data.Conduit
 import Data.Conduit.List qualified as C
 import Data.IORef qualified as IORef
@@ -109,8 +108,8 @@ migrateAllBlacklist migOpts migCounter migDuration = do
     .| logRetrievedPage migOpts.pageSize id
     .| C.mapM_
       ( traverse_
-          ( \row@(Identity key) ->
-              handleErrors (toByteString' key) (migrateBlacklistRow migOpts migCounter migDuration row)
+          ( \row ->
+              handleErrors "blacklist" (migrateBlacklistRow migOpts migCounter migDuration row)
           )
       )
 
@@ -135,7 +134,7 @@ migrateBlacklistRow migOpts migCounter migDuration (Identity key) = do
         case timeoutResult of
           Left timedOutAfter -> do
             markOutcome outcomeRef "timeout"
-            liftIO . UnliftIO.throwIO $ MigrationTimedOut key timedOutAfter
+            liftIO . UnliftIO.throwIO $ MigrationTimedOut "blacklist" timedOutAfter
           Right () -> do
             markOutcome outcomeRef "success"
             liftIO $ Prometheus.incCounter migCounter
@@ -144,7 +143,6 @@ migrateBlacklistRow migOpts migCounter migDuration (Identity key) = do
     handleTimeout =
       err $
         Log.msg (Log.val "blacklist migration timed out")
-          . Log.field "key" (show key)
           . Log.field "timeout" (show migOpts.timeout)
 
     markOutcome ref outcome = liftIO $ IORef.writeIORef ref outcome

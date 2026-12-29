@@ -45,6 +45,7 @@ module Wire.Postgres
     useWithResetAndRetry,
     runPipeline,
     parseCount,
+    redactUsageError,
     PGConstraints,
 
     -- * Query builder
@@ -100,6 +101,64 @@ type PGConstraints r =
     Member (Embed IO) r,
     Member (Error Hasql.UsageError) r
   )
+
+-- | Renders the kind of error, codes and positions only. SQL, statement
+-- parameters and messages from the server, driver or decoders are left out.
+redactUsageError :: Hasql.UsageError -> Text
+redactUsageError = \case
+  Hasql.AcquisitionTimeoutUsageError -> "timed out acquiring a connection from the pool"
+  Hasql.ConnectionError err -> "failed to connect: " <> connectionError err
+  Hasql.SessionError err -> sessionError err
+  where
+    connectionError :: ConnectionError -> Text
+    connectionError = \case
+      NetworkingConnectionError _reason -> "networking error"
+      AuthenticationConnectionError _reason -> "authentication error"
+      CompatibilityConnectionError _reason -> "incompatible server"
+      OtherConnectionError _reason -> "other error"
+
+    sessionError :: SessionError -> Text
+    sessionError = \case
+      StatementSessionError total index _sql _parameters _prepared err ->
+        "statement " <> showText (index + 1) <> " of " <> showText total <> " failed: " <> statementError err
+      ScriptSessionError _sql err -> "script failed: " <> serverError err
+      ConnectionSessionError _reason -> "connection error during session"
+      MissingTypesSessionError types ->
+        "types not found in database: " <> Text.intercalate ", " (qualifiedName <$> toList types)
+      DriverSessionError _reason -> "driver error"
+
+    statementError :: StatementError -> Text
+    statementError = \case
+      ServerStatementError err -> serverError err
+      UnexpectedRowCountStatementError minRows maxRows actual ->
+        "expected " <> showText minRows <> " to " <> showText maxRows <> " rows, got " <> showText actual
+      UnexpectedColumnCountStatementError expected actual ->
+        "expected " <> showText expected <> " columns, got " <> showText actual
+      UnexpectedColumnTypeStatementError column expected actual ->
+        "column " <> showText column <> ": expected type OID " <> showText expected <> ", got " <> showText actual
+      RowStatementError row err -> "row " <> showText row <> ": " <> rowError err
+      UnexpectedResultStatementError _reason -> "unexpected result"
+
+    serverError :: ServerError -> Text
+    serverError (ServerError code _message _detail _hint position) =
+      "SQLSTATE " <> code <> foldMap (\p -> " at position " <> showText p) position
+
+    rowError :: RowError -> Text
+    rowError = \case
+      CellRowError column oid err ->
+        "column " <> showText column <> " (type OID " <> showText oid <> "): " <> cellError err
+      RefinementRowError _reason -> "refinement failed"
+
+    cellError :: CellError -> Text
+    cellError = \case
+      UnexpectedNullCellError -> "unexpected null"
+      DeserializationCellError _reason -> "deserialization failed"
+
+    qualifiedName :: (Maybe Text, Text) -> Text
+    qualifiedName (schema, name) = foldMap (<> ".") schema <> name
+
+    showText :: (Show a) => a -> Text
+    showText = Text.pack . show
 
 -- | Resets the pool if it detects server errors due to admin intervention.
 -- Things like server restart. Then retries the session.

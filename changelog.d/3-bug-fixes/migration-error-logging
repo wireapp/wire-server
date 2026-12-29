@@ -1,0 +1,1 @@
+Redact database errors in the logs of the Cassandra to PostgreSQL migrations: they now contain the kind of error, its code and position. Wait (0.5 seconds, doubling up to 5 minutes) before retrying a migration run that had errors.

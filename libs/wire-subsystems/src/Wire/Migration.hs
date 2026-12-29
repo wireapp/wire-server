@@ -44,7 +44,7 @@ import Prometheus qualified
 import System.Logger qualified as Log
 import UnliftIO qualified
 import Wire.MigrationLock
-import Wire.Postgres (PGConstraints)
+import Wire.Postgres (PGConstraints, redactUsageError)
 import Wire.Util (embedClient)
 
 data MigrationOptions = MigrationOptions
@@ -79,7 +79,7 @@ migrationLoop logger name migFinished migFailed interpreter migration = do
       Log.err logger $
         Log.msg (Log.val "migration failed, it won't restart unless the background-worker is restarted.")
           . Log.field "migration" name
-          . Log.field "error" (displayException exc)
+          . Log.field "error" (renderMigrationException exc)
       UnliftIO.throwIO exc
 
     go :: Int -> IO ()
@@ -92,11 +92,14 @@ migrationLoop logger name migFinished migFailed interpreter migration = do
               . Log.field "migration" name
           Prometheus.incCounter migFinished
         n -> do
+          let retryDelay = migrationRetryDelayMicros nIter
           Log.info logger $
             Log.msg (Log.val "finished migration with errors")
               . Log.field "migration" name
               . Log.field "errors" n
               . Log.field "attempt" nIter
+              . Log.field "retryDelayMs" (retryDelay `div` 1000)
+          threadDelay retryDelay
           go (nIter + 1)
 
     runMigration :: IO Int
@@ -104,6 +107,20 @@ migrationLoop logger name migFinished migFailed interpreter migration = do
       fmap fst
         . interpreter
         $ runConduit migration
+
+renderMigrationException :: SomeException -> String
+renderMigrationException exc = case UnliftIO.fromException exc of
+  Just (ParseError _reason) -> "failed to parse a Cassandra response"
+  Just (SerialiseError _reason) -> "failed to serialise a Cassandra request"
+  Just (UnexpectedResponse _host _response) -> "unexpected Cassandra response"
+  Just (UnexpectedQueryId _) -> displayException exc
+  Just (UnsupportedCompression _ _) -> displayException exc
+  Nothing -> displayException exc
+
+-- | Exponential backoff between runs with errors: starts at 0.5 seconds, capped
+-- at 5 minutes.
+migrationRetryDelayMicros :: Int -> Int
+migrationRetryDelayMicros attempt = min 300_000_000 (500_000 * 2 ^ min 10 attempt)
 
 logRetrievedPage :: (Member TinyLog r) => Int32 -> (a -> b) -> ConduitM (Int32, [a]) [b] (Sem r) ()
 logRetrievedPage pageSize toRow =
@@ -166,7 +183,7 @@ handleErrors key action = do
       warn $
         Log.msg (Log.val "error occurred during migration")
           . Log.field "key" (show key)
-          . Log.field "error" (show e)
+          . Log.field "error" (redactUsageError e)
       atomicModify (+ 1)
 
 handleLockAndDBErrors ::
@@ -180,8 +197,8 @@ handleLockAndDBErrors key action = do
   eithErr <- runError (runError action)
   case eithErr of
     Right (Right _) -> pure ()
-    Right (Left e) -> logError (show e)
-    Left e -> logError (show e)
+    Right (Left e) -> logError (T.pack (show e))
+    Left e -> logError (redactUsageError e)
   where
     logError e = do
       warn $

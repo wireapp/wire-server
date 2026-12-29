@@ -147,7 +147,7 @@ withMigrationLocks lockType maxWait lockables action = do
       case mEithErr of
         Left () -> logError "timed out waiting for unlock"
         Right (Nothing) -> logError "lock/unlock thread didn't finish"
-        Right (Just (Left e)) -> logError (show e)
+        Right (Just (Left e)) -> logError (redactUsageError e)
         Right (Just (Right ())) -> pure ()
 
     acquireLocks :: Hasql.Statement [Int64] ()

@@ -710,6 +710,7 @@ test-suite wire-subsystems-tests
     Wire.IdPSubsystem.InterpreterSpec
     Wire.MeetingNotifierSpec
     Wire.MeetingsSubsystem.InterpreterSpec
+    Wire.MigrationSpec
     Wire.MiniBackend
     Wire.MockInterpreters
     Wire.MockInterpreters.ActivationCodeStore
