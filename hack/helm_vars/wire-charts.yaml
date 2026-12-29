@@ -22,7 +22,7 @@ ingress-nginx-controller:
   version: 6.1.0
 k8ssandra-test-cluster:
   channel: stable
-  version: 6.0.0
+  version: 6.1.0
 nginx-ingress-services:
   channel: stable
   version: 6.0.0

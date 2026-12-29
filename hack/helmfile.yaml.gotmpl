@@ -348,6 +348,9 @@ releases:
     namespace: '{{ .Values.namespace1 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
+      {{- if $lean }}
+      - './helm_vars/k8ssandra-test-cluster/lean.yaml'
+      {{- end }}
     condition: useK8ssandraSSL.enabled
 
   - name: k8ssandra-test-cluster
@@ -356,6 +359,9 @@ releases:
     namespace: '{{ .Values.namespace2 }}'
     values:
       - './helm_vars/k8ssandra-test-cluster/values.yaml.gotmpl'
+      {{- if $lean }}
+      - './helm_vars/k8ssandra-test-cluster/lean.yaml'
+      {{- end }}
     condition: useK8ssandraSSL.enabled
 
   - name: 'rabbitmq'
