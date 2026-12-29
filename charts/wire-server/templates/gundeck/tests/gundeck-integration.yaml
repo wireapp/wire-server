@@ -36,7 +36,6 @@ spec:
   containers:
   - name: integration
     # TODO: When deployed to staging (or real AWS env), _all_ tests should be run
-    command: ["gundeck-integration", "--pattern", "!/RealAWS/"]
     command:
     - /bin/bash
     - -c
