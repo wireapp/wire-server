@@ -58,14 +58,15 @@ import Wire.API.MLS.LeafNode
 import Wire.API.MLS.Message
 import Wire.API.MLS.Proposal
 import Wire.API.MLS.Serialisation
+import Wire.API.MLS.SubConversation
 import Wire.API.MLS.Validation
 import Wire.API.MLS.Validation.Error (toText)
-import Wire.API.Message
 import Wire.BackendNotificationQueueAccess
 import Wire.BrigAPIAccess
 import Wire.ConversationStore (ConversationStore)
 import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.MLS.ClientInfo
 import Wire.ConversationSubsystem.MLS.IncomingMessage
 import Wire.ExternalAccess
 import Wire.FederationAPIAccess (FederationAPIAccess)
@@ -73,9 +74,9 @@ import Wire.LegalHoldStore (LegalHoldStore)
 import Wire.NotificationSubsystem
 import Wire.ProposalStore
 import Wire.Sem.Now (Now)
+import Wire.StoredConversation
 import Wire.TeamCollaboratorsSubsystem
 import Wire.TeamStore
-import Wire.Util
 
 data ProposalAction = ProposalAction
   { paAdd :: ClientMap (LeafIndex, Maybe KeyPackage),
@@ -247,9 +248,10 @@ processProposal qusr lConvOrSub groupId epoch pub prop = do
   -- Proposals from existing members are not authorized independently of the
   -- commit that applies them. They must therefore only be submitted as part
   -- of a commit bundle, where the committer's conversation role can be
-  -- checked. External proposals are retained for the join flow and are
-  -- restricted by 'checkExternalProposalUser' below.
-  unless (isExternal pub.sender) $ throw ConversationSubsystemErrorMLSUnsupportedMessage
+  -- checked. External proposals are retained for the join flow, where clients
+  -- propose to add themselves, and are restricted by 'checkExternalProposal'
+  -- below.
+  unless (pub.sender == SenderNewMemberProposal) $ throw ConversationSubsystemErrorMLSUnsupportedMessage
 
   case cnvmlsActiveData mlsMeta of
     Nothing -> throw $ mlsProtocolError "Bare proposals at epoch 0 are not supported"
@@ -259,7 +261,7 @@ processProposal qusr lConvOrSub groupId epoch pub prop = do
 
       -- FUTUREWORK: validate the member's conversation role
       checkProposal activeData.ciphersuite (tUnqualified lConvOrSub).indexMap prop.value
-      when (isExternal pub.sender) $ checkExternalProposalUser qusr prop.value
+      checkExternalProposal qusr lConvOrSub activeData.ciphersuite pub prop.value
       let propRef =
             authContentRef
               activeData.ciphersuite
@@ -281,39 +283,61 @@ getKeyPackageIdentity =
   either (\_ -> throw ConversationSubsystemErrorMLSUnsupportedProposal) pure
     . keyPackageIdentity
 
-isExternal :: Sender -> Bool
-isExternal (SenderMember _) = False
-isExternal _ = True
-
--- check owner/subject of the key package exists and belongs to the user
-checkExternalProposalUser ::
+-- | Check that an external proposal is authentic and can be applied by a commit.
+--
+-- Internal commits have to reference all pending proposals, so storing one that
+-- clients or the commit validation reject would block internal commits until the
+-- next epoch.
+--
+-- This only covers what is known when the proposal is made. A proposal can still
+-- become impossible to commit afterwards, e.g. if the client is deleted, or if
+-- the same client is proposed again.
+checkExternalProposal ::
   ( Member BrigAPIAccess r,
+    Member (FederationAPIAccess FederatorClient) r,
     Member (Error ConversationSubsystemError) r,
-    Member (Input (Local ())) r
+    Member (Error FederationError) r,
+    Member (Error MLSProtocolError) r
   ) =>
   Qualified UserId ->
+  Local ConvOrSubConv ->
+  CipherSuiteTag ->
+  IncomingPublicMessageContent ->
   Proposal ->
   Sem r ()
-checkExternalProposalUser qusr prop = do
-  loc <- qualifyLocal ()
-  foldQualified
-    loc
-    ( \lusr -> case prop of
-        AddProposal kp -> do
-          groupMember <- getKeyPackageIdentity kp.value
-          case groupMember of
-            RegularClient (ClientIdentity {ciUser, ciClient}) -> do
-              -- requesting user must match key package owner
-              when (tUnqualified lusr /= ciUser) $ throw ConversationSubsystemErrorMLSUnsupportedProposal
-              -- client referenced in key package must be one of the user's clients
-              UserClients {userClients} <- lookupClients [ciUser]
-              maybe
-                (throw ConversationSubsystemErrorMLSUnsupportedProposal)
-                (flip when (throw ConversationSubsystemErrorMLSUnsupportedProposal) . Set.null . Set.filter (== ciClient))
-                $ userClients Map.!? ciUser
-            -- We currently do not support history-client adds in external proposals/commits.
-            HistoryClient _ -> throw ConversationSubsystemErrorMLSUnsupportedProposal
-        _ -> throw ConversationSubsystemErrorMLSUnsupportedProposal
-    )
-    (const $ pure ()) -- FUTUREWORK: check external proposals from remote backends
-    qusr
+checkExternalProposal qusr lConvOrSub ciphersuite pub prop = do
+  (conv, kp) <- case (tUnqualified lConvOrSub, prop) of
+    (Conv conv, AddProposal kp) -> pure (conv, kp.value)
+    -- Clients cannot be added to subconversations by proposals.
+    _ -> throw ConversationSubsystemErrorMLSUnsupportedProposal
+  cid <-
+    getKeyPackageIdentity kp >>= \case
+      RegularClient cid -> pure cid
+      -- We currently do not support history-client adds in external proposals/commits.
+      HistoryClient _ -> throw ConversationSubsystemErrorMLSUnsupportedProposal
+  -- requesting user must match key package owner
+  when (cidQualifiedUser cid /= qusr) $
+    throw ConversationSubsystemErrorMLSUnsupportedProposal
+  -- 1-1 conversations are looked up without checking membership
+  unless (isConvMember conv) $ throw ConversationSubsystemErrorConvNotFound
+  unless (verifyNonMemberSignature ciphersuite kp.leafNode.signatureKey pub.framedContent pub.authData.value) $
+    throw (mlsProtocolError "Invalid signature of external proposal")
+  let existingClients = fold $ cmLookup qusr conv.mcMembers
+  when (Map.member cid.ciClient existingClients) $
+    throw (mlsProtocolError "Cannot add a client that is already part of the group")
+  clientData <- fetchClientData lConvOrSub ciphersuite qusr
+  -- client referenced in key package must be one of the user's clients
+  unless (Set.member cid.ciClient clientData.allClients) $
+    throw ConversationSubsystemErrorMLSUnsupportedProposal
+  checkSignatureKey
+    clientData.keyPolicy
+    (Just kp.leafNode)
+    (Map.lookup cid.ciClient clientData.infoMap)
+  where
+    isConvMember :: MLSConversation -> Bool
+    isConvMember conv =
+      foldQualified
+        lConvOrSub
+        (\lusr -> any ((== tUnqualified lusr) . (.id_)) conv.mcLocalMembers)
+        (\rusr -> any ((== rusr) . (.id_)) conv.mcRemoteMembers)
+        qusr

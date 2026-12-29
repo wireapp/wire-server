@@ -368,6 +368,10 @@ createLocalMLSClient (tUntagged -> qusr) = do
     !!! const 200 === statusCode
   pure qcid
 
+-- | Pair clients with the public signature keys in their local key stores.
+withSignatureKeys :: (HasCallStack) => [ClientIdentity] -> MLSTest [(ClientIdentity, ByteString)]
+withSignatureKeys = traverse $ \cid -> (cid,) <$> mlscli cid ["public-key"] Nothing
+
 -- | Create new mls client and register with backend. If the user is remote,
 -- this only creates a fake client (see 'createFakeMLSClient').
 createMLSClient :: (HasCallStack) => Qualified UserId -> MLSTest ClientIdentity
