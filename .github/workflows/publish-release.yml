@@ -273,7 +273,7 @@ jobs:
             echo "v${VERSION} published: ${RELEASE_URL}. Images promoted by digest, charts pushed to oci://quay.io/wire/charts/${CHANNEL}, components declared to the release managers."
             echo
             if [[ "$LEGACY" != true ]]; then
-              echo "Released from \`$SOURCE_REF\`. S3 chart publication runs for releases from develop."
+              echo "Released from \`$SOURCE_REF\`. S3 chart publication runs for releases from develop and for GAs from release branches."
             elif [[ "$S3_OUTCOME" == success ]]; then
               echo "Charts published to the S3 Helm repository \`$S3_REPOSITORY\`."
             else
