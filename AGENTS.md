@@ -77,6 +77,11 @@ Remote agents will probably want to use this way.
 - Run tests for a single package (alternatives):
   - `make c package=<PACKAGE> test=1 | grep -vE 'Compiling|Linking|Preprocessing|Configuring|Building'`
   - `cabal test <TESTSUITE> | grep -vE 'Compiling|Linking|Preprocessing|Configuring|Building'`
+- If golden tests in wire-api fail, re-create the json files like
+  this: `rm -f ./libs/wire-api/test/golden/*.json && make c
+  package=wire-api test=1 || make c package=wire-api test=1` (the
+  second `make` should pass), then use `git diff` to review the
+  changes.
 
 ## Examples
 
