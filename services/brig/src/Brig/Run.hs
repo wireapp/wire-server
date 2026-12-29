@@ -258,6 +258,7 @@ scimInvitationClaimCleanup = do
 -- unavailable during a restore) are caught without terminating the worker.
 startPeriodicCleanup :: Env -> String -> AppT BrigCanonicalEffects () -> IO (Async.Async ())
 startPeriodicCleanup env jobName action =
+  -- TODO: start with an initial random delay, not with the action.
   Async.async $
     flip runReaderT env $
       forever $

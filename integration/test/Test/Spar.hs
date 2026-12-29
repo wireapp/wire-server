@@ -109,6 +109,29 @@ testTeamInvitationWhenScimInvitationExpired = do
     -- distinguish a deleted SCIM account from an account that is not found.
     shouldBeEmpty $ getUsersId domain [scid] >>= getJSON 200 >>= asList
 
+-- | Brig's pending activation cleanup deletes a whole cohort of expired SCIM
+-- invitations (WPB-30768).
+testPendingActivationCleanupDeletesExpiredCohort :: (HasCallStack) => App ()
+testPendingActivationCleanupDeletesExpiredCohort = do
+  let cohortSize = 20
+      settings =
+        def
+          { brigCfg =
+              setField "optSettings.setTeamInvitationTimeout" (2 :: Int)
+                . setField "optSettings.setExpiredUserCleanupTimeout" (2 :: Int)
+          }
+  withModifiedBackend settings $ \domain -> do
+    (owner, _tid, _) <- createTeam domain 1
+    token <- createScimToken owner def >>= getJSON 200 >>= (%. "token") >>= asString
+    scids <- replicateM cohortSize $ do
+      email <- randomEmail
+      scimUser <- randomExternalId >>= flip randomScimUserWithEmail email
+      createScimUser domain token scimUser >>= getJSON 201 >>= (%. "id") >>= asString
+
+    eventually $ do
+      users <- getUsersIdIncludingPending domain scids >>= getJSON 200 >>= asList
+      for_ users $ \user -> user %. "status" `shouldNotMatch` "pending-invitation"
+
 -- | Brig reclaims stale SCIM email claims without a SCIM request, including after restore.
 testScimInvitationClaimCleanup :: (HasCallStack) => App ()
 testScimInvitationClaimCleanup = do

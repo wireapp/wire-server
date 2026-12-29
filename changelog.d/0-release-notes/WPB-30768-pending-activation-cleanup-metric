@@ -1,0 +1,7 @@
+Brig's metric `user_enqueue_multi_delete_calls_total` is unchanged in
+meaning (one per page of the expired pending users cleanup), but pages
+are now capped by `optSettings.setExpiredUserCleanupMaxPerPass` and
+the job runs on one brig replica at a time, so expect lower rates of
+`user_enqueue_multi_delete_total` and
+`user_enqueue_multi_delete_calls_total` spread over longer periods.
+This behavior is desired to reduce request bursts to galley.
