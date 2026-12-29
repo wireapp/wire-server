@@ -36,7 +36,7 @@ propertiesStore: {{ $noDataMigrationStore }} # brig rejects migration-to-postgre
 notificationsStore: {{ $preferredStore }}
 federationDomainConfigStore: {{ $preferredStore }}
 userKeyStore: {{ $noDataMigrationStore }} # brig rejects migration-to-postgresql for userKey (no data migration)
-scimExternalIdsStore: {{ $noDataMigrationStore }} # spar rejects migration-to-postgresql for scimExternalIds (no data migration)
+scimExternalIdsStore: {{ $preferredStore }}
 scimUserMetaStore: {{ $noDataMigrationStore }} # spar rejects migration-to-postgresql for the SCIM user meta store (no data migration)
 proposalsStore: {{ $noDataMigrationStore }} # galley and background-worker reject migration-to-postgresql for proposals (no data migration)
 

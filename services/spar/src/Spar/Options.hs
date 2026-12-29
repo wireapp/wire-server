@@ -52,7 +52,7 @@ import Util.Options
 import Wire.API.Routes.Version
 import Wire.API.User.Orphans ()
 import Wire.API.User.Saml
-import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported)
+import Wire.PostgresMigrationOpts (PostgresMigrationOpts (..), StorageLocation (..), migrationToPostgresqlUnsupported, storageLocationString)
 
 data Opts = Opts
   { saml :: !SAML.Config,
@@ -126,23 +126,27 @@ scimExternalIdsLocation = storeLocation "scimExternalIds" (.scimExternalIds)
 scimUserMetaLocation :: Opts -> (Text, StorageLocation)
 scimUserMetaLocation = storeLocation "scimUserMeta" (.scimUserMeta)
 
--- | Rejects SCIM store settings spar cannot serve:
--- @migration-to-postgresql@ (these stores have no Cassandra -> Postgres data
--- migration) and @postgresql@ without a configured @postgresql@ connection.
+-- | Rejects SCIM store settings spar cannot serve: @migration-to-postgresql@
+-- for the SCIM user-meta store (it has no Cassandra -> Postgres data
+-- migration), and @postgresql@ or @migration-to-postgresql@ without a
+-- configured @postgresql@ connection.
 validateScimStores :: Opts -> Either String ()
-validateScimStores opts =
+validateScimStores opts = do
+  uncurry migrationToPostgresqlUnsupported (scimUserMetaLocation opts)
   traverse_
     (uncurry (validateStoreLocation opts) . ($ opts))
     [scimExternalIdsLocation, scimUserMetaLocation]
 
--- | Rejects @migration-to-postgresql@ (no data migration exists) and
--- @postgresql@ when spar has no PostgreSQL connection configured.
+-- | Rejects @postgresql@ and @migration-to-postgresql@ when spar has no
+-- PostgreSQL connection configured.
 validateStoreLocation :: Opts -> Text -> StorageLocation -> Either String ()
 validateStoreLocation opts key = \case
-  PostgresqlStorage
+  CassandraStorage -> Right ()
+  location
     | isNothing opts.postgresql ->
-        Left . Text.unpack $ key <> ": postgresql requires spar.yaml: postgresql to be set"
-  location -> migrationToPostgresqlUnsupported key location
+        Left . Text.unpack $
+          key <> ": " <> Text.pack (storageLocationString location) <> " requires spar.yaml: postgresql to be set"
+    | otherwise -> Right ()
 
 validateScimStoresOrThrow :: Opts -> IO ()
 validateScimStoresOrThrow = either (throwIO . ErrorCall) pure . validateScimStores

@@ -187,6 +187,17 @@ instance MigrationLockable (TeamId, Text) where
   lockScope = "team_feature"
   toText (tid, feat) = idToText tid <> ":" <> feat
 
+-- | Lock key for one SCIM external-id mapping (team + external id). Contends
+-- with the scim-external-id copy loop (exclusive) and the dual-write mapping
+-- mutations (shared).
+newtype ScimExternalIdLockKey = ScimExternalIdLockKey (TeamId, Text)
+
+instance MigrationLockable ScimExternalIdLockKey where
+  lockKey (ScimExternalIdLockKey (team, eid)) =
+    hashUUID team `xor` rotateL (fromIntegral (hash eid)) 1
+  lockScope = "scim_external_id"
+  toText (ScimExternalIdLockKey (team, eid)) = idToText team <> ":" <> eid
+
 instance MigrationLockable ConvId where
   lockKey = hashUUID
   lockScope = "conv"
