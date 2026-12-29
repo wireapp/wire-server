@@ -31,6 +31,7 @@ import Test.Properties qualified as Properties
 import Test.Qualified qualified as Qualified
 import Test.SizedHashMap qualified as SizedHashMap
 import Test.Tasty
+import Test.Util.RTS qualified as RTS
 
 main :: IO ()
 main =
@@ -45,5 +46,6 @@ main =
         PEMKeys.tests,
         Mailbox.tests,
         Secret.tests,
-        Password.tests
+        Password.tests,
+        RTS.tests
       ]

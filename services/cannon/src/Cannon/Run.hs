@@ -60,6 +60,7 @@ import System.Logger.Extended qualified as L
 import System.Posix.Signals
 import System.Posix.Signals qualified as Signals
 import System.Random.MWC (createSystemRandom)
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Wire.API.Routes.Internal.Cannon qualified as Internal
 import Wire.API.Routes.Public.Cannon
 import Wire.API.Routes.Version
@@ -82,6 +83,7 @@ run o = lowerCodensity $ do
       E.bracket
         (L.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat))
         L.close
+  lift $ limitCapabilitiesToCPUQuota g
   cassandra <- lift $ defInitCassandra (o ^. cassandraOpts) g
 
   e <- do

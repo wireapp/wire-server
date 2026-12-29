@@ -73,6 +73,7 @@ import qualified Servant.Client as Servant
 import System.Logger.Class hiding (settings)
 import qualified System.Logger.Extended as Log
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Util.SuffixNamer
 import Wire.API.Routes.Internal.Brig (BrigInternalClient)
 import qualified Wire.API.Routes.Internal.Brig as IBrig
@@ -96,6 +97,7 @@ makeLensesWith (lensRules & lensField .~ suffixNamer) ''Env
 newEnv :: Opts -> IO Env
 newEnv opts = do
   logger <- Log.mkLogger opts.logLevel opts.logNetStrings opts.logFormat
+  limitCapabilitiesToCPUQuota logger
   checkOpts opts logger
   httpMgr <- initHttpManager opts.aws.s3Compatibility
   http2Mgr <- initHttp2Manager

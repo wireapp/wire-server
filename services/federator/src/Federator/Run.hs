@@ -53,6 +53,7 @@ import System.Logger.Extended qualified as LogExt
 import System.Posix (installHandler)
 import System.Posix.Signals qualified as Sig
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Wire.API.Federation.Component
 import Wire.Network.DNS.Helper qualified as DNS
 
@@ -66,6 +67,7 @@ run opts = do
   let resolvConf = mkResolvConf (optSettings opts) DNS.defaultResolvConf
   DNS.withCachingResolver resolvConf $ \res -> do
     logger <- LogExt.mkLogger (Opt.logLevel opts) (Opt.logNetStrings opts) (Opt.logFormat opts)
+    limitCapabilitiesToCPUQuota logger
     cleanupActionsRef <- newIORef []
     bracket (newEnv opts res logger) closeEnv $ \env -> do
       let externalServer = serveInward env portExternal cleanupActionsRef

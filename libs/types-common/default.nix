@@ -14,6 +14,7 @@
 , bytestring-conversion
 , cassandra-util
 , cereal
+, cgroup-rts-threads
 , containers
 , cryptohash-md5
 , cryptohash-sha1
@@ -36,6 +37,7 @@
 , optparse-applicative
 , polysemy
 , polysemy-time
+, prometheus-client
 , protobuf
 , QuickCheck
 , quickcheck-instances
@@ -54,6 +56,7 @@
 , time-locale-compat
 , tinylog
 , unix
+, unliftio
 , unordered-containers
 , uri-bytestring
 , utf8-string
@@ -75,6 +78,7 @@ mkDerivation {
     bytestring
     bytestring-conversion
     cassandra-util
+    cgroup-rts-threads
     containers
     cryptohash-md5
     cryptohash-sha1
@@ -96,6 +100,7 @@ mkDerivation {
     optparse-applicative
     polysemy
     polysemy-time
+    prometheus-client
     protobuf
     QuickCheck
     quickcheck-instances
@@ -112,6 +117,7 @@ mkDerivation {
     time-locale-compat
     tinylog
     unix
+    unliftio
     unordered-containers
     uri-bytestring
     utf8-string
@@ -126,6 +132,7 @@ mkDerivation {
     cereal
     email-validate
     imports
+    prometheus-client
     protobuf
     string-conversions
     tasty
@@ -133,6 +140,8 @@ mkDerivation {
     tasty-quickcheck
     text
     time
+    tinylog
+    unliftio
     unordered-containers
     utf8-string
     uuid

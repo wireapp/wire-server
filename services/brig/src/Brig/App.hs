@@ -166,6 +166,7 @@ import System.Logger.Class hiding (Settings, settings)
 import System.Logger.Class qualified as LC
 import System.Logger.Extended qualified as Log
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Util.SuffixNamer
 import Wire.API.Federation.Error (federationNotImplemented)
 import Wire.API.Federation.Version qualified as Federation
@@ -285,6 +286,7 @@ newEnv opts = do
   Just sha256 <- getDigestByName "SHA256"
   Just sha512 <- getDigestByName "SHA512"
   lgr <- initLogger opts
+  limitCapabilitiesToCPUQuota lgr
   cas <- initCassandra opts lgr
   mgr <- initHttpManager
   h2Mgr <- initHttp2Manager

@@ -46,6 +46,7 @@ import System.Logger.Class hiding (Error, info)
 import System.Logger.Class qualified as LC
 import System.Logger.Extended qualified as Log
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Util.SuffixNamer
 
 data Env = Env
@@ -65,6 +66,7 @@ makeLensesWith (lensRules & lensField .~ suffixNamer) ''Env
 newEnv :: Opts -> IO Env
 newEnv opts = do
   l <- Log.mkLogger opts.logLevel opts.logNetStrings opts.logFormat
+  limitCapabilitiesToCPUQuota l
   manager <- newManager
   pure $
     Env

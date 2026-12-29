@@ -61,6 +61,7 @@ import Servant hiding (route)
 import System.Logger qualified as Log
 import System.Logger.Extended (mkLogger)
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Wire.API.Federation.Version (federationVersionMiddleware)
 import Wire.API.Federation.Version qualified as Federation
 import Wire.API.Routes.API
@@ -104,6 +105,7 @@ mkApp :: Opts -> Codensity IO (Application, Env)
 mkApp opts =
   do
     logger <- lift $ mkLogger (opts ^. logLevel) (opts ^. logNetStrings) (opts ^. logFormat)
+    lift $ limitCapabilitiesToCPUQuota logger
     env <- lift $ App.createEnv opts logger
     otelMiddleware <- lift Otel.newOpenTelemetryWaiMiddleware
     lift $ runClient (env ^. cstate) $ versionCheck schemaVersion
