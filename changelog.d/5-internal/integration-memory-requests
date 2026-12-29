@@ -1,0 +1,1 @@
+Integration test deployments: raise the memory requests of cassandra-ephemeral, elasticsearch-ephemeral and opensearch to match their real use, so that nodes are less likely to run out of memory
