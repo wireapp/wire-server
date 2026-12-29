@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -Wno-ambiguous-fields #-}
+
 -- This file is part of the Wire Server implementation.
 --
 -- Copyright (C) 2025 Wire Swiss GmbH <opensource@wire.com>
@@ -19,6 +21,7 @@ module Wire.UserStore.Cassandra (interpretUserStoreCassandra) where
 
 import Cassandra
 import Cassandra.Exec (prepared)
+import Cassandra.Settings qualified as C
 import Control.Lens ((^.))
 import Data.Handle
 import Data.Id
@@ -36,13 +39,13 @@ import Wire.API.User.Search (SetSearchable (SetSearchable))
 import Wire.StoredUser
 import Wire.UserStore
 import Wire.UserStore.IndexUser hiding (userId)
-import Wire.UserStore.Unique
 
 interpretUserStoreCassandra :: (Member (Embed IO) r) => ClientState -> InterpreterFor UserStore r
 interpretUserStoreCassandra casClient =
   interpret $
     runEmbedded (runClient casClient) . embed . \case
       CreateUser new mbConv -> createUserImpl new mbConv
+      CreateUserWithHandle new h -> createUserWithHandleImpl new h
       GetUsers uids -> getUsersImpl uids
       DoesUserExist uid -> doesUserExistImpl uid
       GetIndexUser uid -> getIndexUserImpl uid
@@ -91,6 +94,14 @@ createUserImpl new mbConv = retry x5 . batch $ do
     addPrepQuery insertServiceUser (pid, sid, BotId new.id, cid, mbTid)
     for_ mbTid $ \tid ->
       addPrepQuery insertServiceTeam (pid, sid, BotId new.id, cid, tid)
+
+createUserWithHandleImpl :: NewStoredUser -> Handle -> Client Bool
+createUserWithHandleImpl new h = do
+  claimed <- reserveHandleImpl new.id h
+  -- Write the handle with the row: a separate @UPDATE@ in the same batch would share the
+  -- timestamp with the @null@ handle of the insert and lose against its tombstone.
+  when claimed $ retry x5 $ write insertUser (params LocalQuorum (asTuple (new {handle = Just h} :: NewStoredUser)))
+  pure claimed
 
 upsertHashedPasswordImpl :: (MonadClient m) => UserId -> Password -> m ()
 upsertHashedPasswordImpl u p = do
@@ -292,37 +303,33 @@ updateFeatureConferenceCallingImpl uid mStatus =
 -- | Claim a new handle for an existing 'User': validate it, and in case of success, assign it
 -- to user and mark it as taken.
 claimHandleImpl :: UserId -> Maybe Handle -> Handle -> Client Bool
-claimHandleImpl uid oldHandle newHandle =
-  isJust <$> do
-    owner <- lookupHandleImpl LocalQuorum newHandle
-    case owner of
-      Just uid' | uid /= uid' -> pure Nothing
-      _ -> do
-        let key = "@" <> fromHandle newHandle
-        withClaim uid key (30 # Minute) $
-          do
-            -- Record ownership
-            retry x5 $ write handleInsert (params LocalQuorum (newHandle, uid))
-            -- Update profile
-            result <- updateHandle uid newHandle
-            -- Free old handle (if it changed)
-            for_ (mfilter (/= newHandle) oldHandle) $
-              freeHandleImpl uid
-            pure result
-  where
-    updateHandle :: UserId -> Handle -> Client ()
-    updateHandle u h = retry x5 $ write userHandleUpdate (params LocalQuorum (h, u))
+claimHandleImpl uid oldHandle newHandle = do
+  claimed <- reserveHandleImpl uid newHandle
+  when claimed $ do
+    retry x5 $ write userHandleUpdate (params LocalQuorum (newHandle, uid))
+    for_ (mfilter (/= newHandle) oldHandle) $ freeHandleImpl uid
+  pure claimed
 
--- | Free a 'Handle', making it available to be claimed again.
+-- | Account creation and handle changes contend on the same global ownership row.
+reserveHandleImpl :: UserId -> Handle -> Client Bool
+reserveHandleImpl uid h = do
+  rows <- trans handleInsert (lwtParams (h, uid))
+  case rows of
+    [row]
+      | C.fromRow 0 row == Right (Just True) -> pure True
+      -- A rejected insert returns the current row: @[applied], handle, user@.
+      | otherwise -> pure $ C.fromRow 2 row == Right (Just uid)
+    _ -> pure False
+
+-- | Free a 'Handle' only if it still belongs to this user.
 freeHandleImpl :: UserId -> Handle -> Client ()
-freeHandleImpl uid h = do
-  mbHandleUid <- lookupHandleImpl LocalQuorum h
-  case mbHandleUid of
-    Just handleUid | handleUid == uid -> do
-      retry x5 $ write handleDelete (params LocalQuorum (Identity h))
-      let key = "@" <> fromHandle h
-      deleteClaim uid key (30 # Minute)
-    _ -> pure () -- this shouldn't happen, the call side should always check that `h` and `uid` belong to the same account.
+freeHandleImpl uid h = void $ trans handleDelete (lwtParams (h, uid))
+
+-- | Parameters for lightweight transactions on @user_handle@.  @LOCAL_SERIAL@
+-- (instead of the driver default @SERIAL@) keeps handle changes available
+-- when a remote data centre is down, like the other LWTs in this code base.
+lwtParams :: a -> QueryParams a
+lwtParams p = (params LocalQuorum p) {serialConsistency = Just LocalSerialConsistency}
 
 -- | Sending an empty 'Handle' here causes C* to throw "Key may not be empty"
 -- error.
@@ -496,14 +503,14 @@ userLocaleUpdate = "UPDATE user SET language = ?, country = ? WHERE id = ?"
 userSupportedProtocolsUpdate :: PrepQuery W (Imports.Set BaseProtocolTag, UserId) ()
 userSupportedProtocolsUpdate = "UPDATE user SET supported_protocols = ? WHERE id = ?"
 
-handleInsert :: PrepQuery W (Handle, UserId) ()
-handleInsert = "INSERT INTO user_handle (handle, user) VALUES (?, ?)"
+handleInsert :: PrepQuery W (Handle, UserId) Row
+handleInsert = "INSERT INTO user_handle (handle, user) VALUES (?, ?) IF NOT EXISTS"
 
 handleSelect :: PrepQuery R (Identity Handle) (Identity (Maybe UserId))
 handleSelect = "SELECT user FROM user_handle WHERE handle = ?"
 
-handleDelete :: PrepQuery W (Identity Handle) ()
-handleDelete = "DELETE FROM user_handle WHERE handle = ?"
+handleDelete :: PrepQuery W (Handle, UserId) Row
+handleDelete = "DELETE FROM user_handle WHERE handle = ? IF user = ?"
 
 userHandleUpdate :: PrepQuery W (Handle, UserId) ()
 userHandleUpdate = "UPDATE user SET handle = ? WHERE id = ?"

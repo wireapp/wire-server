@@ -302,6 +302,21 @@ CREATE TABLE public.schema_migrations (
 ALTER TABLE public.schema_migrations OWNER TO "wire-server";
 
 --
+-- Name: scim_invitation_claim; Type: TABLE; Schema: public; Owner: wire-server
+--
+
+CREATE TABLE public.scim_invitation_claim (
+    team uuid NOT NULL,
+    email text NOT NULL,
+    invitation uuid NOT NULL,
+    claim_status integer NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE public.scim_invitation_claim OWNER TO "wire-server";
+
+--
 -- Name: subconversation; Type: TABLE; Schema: public; Owner: wire-server
 --
 
@@ -477,6 +492,14 @@ ALTER TABLE ONLY public.remote_conversation_local_member
 
 
 --
+-- Name: scim_invitation_claim scim_invitation_claim_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
+--
+
+ALTER TABLE ONLY public.scim_invitation_claim
+    ADD CONSTRAINT scim_invitation_claim_pkey PRIMARY KEY (team, email);
+
+
+--
 -- Name: subconversation subconversation_pkey; Type: CONSTRAINT; Schema: public; Owner: wire-server
 --
 
@@ -613,6 +636,13 @@ CREATE INDEX idx_meetings_end_time ON public.meetings USING btree (end_time);
 --
 
 CREATE INDEX idx_meetings_start_time ON public.meetings USING btree (start_time);
+
+
+--
+-- Name: scim_invitation_claim_expiry_idx; Type: INDEX; Schema: public; Owner: wire-server
+--
+
+CREATE INDEX scim_invitation_claim_expiry_idx ON public.scim_invitation_claim USING btree (expires_at, team, email);
 
 
 --

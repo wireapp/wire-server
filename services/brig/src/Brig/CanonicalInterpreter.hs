@@ -110,7 +110,7 @@ import Wire.HashPassword.Interpreter
 import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
-import Wire.InvitationStore.Cassandra (interpretInvitationStoreToCassandra)
+import Wire.InvitationStore.Postgres (interpretInvitationStore)
 import Wire.MigrationLock
 import Wire.NotificationSubsystem
 import Wire.NotificationSubsystem.Interpreter (defaultNotificationSubsystemConfig, runNotificationSubsystemGundeck)
@@ -447,7 +447,7 @@ runBrigToIO e (AppT ma) = do
               . connectionStoreToCassandra
               . interpretSFT e.httpManager
               . interpretPropertyStoreCassandra e.casClient
-              . interpretInvitationStoreToCassandra e.casClient
+              . (mapError postgresUsageErrorToHttpError . interpretInvitationStore e.casClient . raiseUnder)
               . interpretActivationCodeStoreToCassandra e.casClient
               . interpretVerificationCodeStoreCassandra e.casClient
               . interpretPasswordStore e.casClient

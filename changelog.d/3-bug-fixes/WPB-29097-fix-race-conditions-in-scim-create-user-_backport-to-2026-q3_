@@ -1,0 +1,4 @@
+Concurrent SCIM `POST /scim/v2/Users` with the same `externalId`, the
+same email address, or the same handle now create one user and send
+one invitation; the others get 409 without side effects (backport of
+#5762 to 2026-q3)

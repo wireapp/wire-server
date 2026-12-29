@@ -20,13 +20,17 @@
 module Wire.UserStoreSpec (spec) where
 
 import Data.Default
+import Data.Handle (Handle)
+import Data.Id
 import Imports
+import Polysemy
 import Polysemy.State
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Wire.API.User
 import Wire.MiniBackend
+import Wire.MockInterpreters.UserStore (inMemoryUserStoreInterpreter)
 import Wire.StoredUser
 import Wire.UserStore
 
@@ -74,3 +78,44 @@ spec = do
               updateEmailUnvalidated (user1.id) email1
               gets users
        in result === [updatedUser1, user2]
+
+  describe "CreateUserWithHandle (in-memory mock)" $ do
+    prop "a taken handle returns False and stores nothing" $ \owner' uid name loc h ->
+      let owner = owner' {handle = Just h} :: StoredUser
+       in runCreateUserWithHandle [owner] (scimNewStoredUser uid name loc) h === ([owner], False)
+    prop "a free handle creates the account with that handle" $ \uid name loc h ->
+      let (stored, created) = runCreateUserWithHandle [] (scimNewStoredUser uid name loc) h
+       in (created, map (\u -> (u.id, u.handle)) stored) === (True, [(uid, Just h)])
+
+runCreateUserWithHandle :: [StoredUser] -> NewStoredUser -> Handle -> ([StoredUser], Bool)
+runCreateUserWithHandle users new h =
+  run . evalState mempty . runState users . inMemoryUserStoreInterpreter $
+    createUserWithHandle new h
+
+-- | Like brig's @newStoredUserViaScim@, without email.
+scimNewStoredUser :: UserId -> Name -> Locale -> NewStoredUser
+scimNewStoredUser uid name loc =
+  NewStoredUser
+    { id = uid,
+      userType = UserTypeRegular,
+      email = Nothing,
+      ssoId = Nothing,
+      name,
+      textStatus = Nothing,
+      pict = Pict [],
+      assets = [],
+      accentId = defaultAccentId,
+      password = Nothing,
+      activated = True,
+      status = PendingInvitation,
+      language = loc.lLanguage,
+      country = loc.lCountry,
+      providerId = Nothing,
+      serviceId = Nothing,
+      handle = Nothing,
+      expires = Nothing,
+      teamId = Nothing,
+      managedBy = ManagedByScim,
+      supportedProtocols = mempty,
+      searchable = True
+    }

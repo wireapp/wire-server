@@ -135,6 +135,7 @@ data BrigAPIAccess m a where
     Maybe Locale ->
     Role ->
     BrigAPIAccess m UserId
+  -- | Returns a conflict only when Brig rejected a claim before creating the invitation.
   CreateNoSAML ::
     Text ->
     EmailAddress ->
@@ -143,7 +144,8 @@ data BrigAPIAccess m a where
     Name ->
     Maybe Locale ->
     Role ->
-    BrigAPIAccess m UserId
+    Handle ->
+    BrigAPIAccess m (Either ScimInvitationConflict UserId)
   UpdateEmail :: UserId -> EmailAddress -> EmailActivation -> BrigAPIAccess m ()
   GetAccount :: HavePendingInvitations -> UserId -> BrigAPIAccess m (Maybe User)
   GetAccountByHandle :: Handle -> BrigAPIAccess m (Maybe User)
@@ -163,6 +165,8 @@ data BrigAPIAccess m a where
   GetDefaultUserLocale :: BrigAPIAccess m Locale
   CheckAdminGetTeamId :: UserId -> BrigAPIAccess m (Either Wai.Error TeamId)
   SendSAMLIdPChangedEmail :: IdpChangedNotification -> BrigAPIAccess m ()
+
+data ScimInvitationConflict = ScimInviteEmailTaken | ScimInviteHandleTaken
 
 makeSem ''BrigAPIAccess
 
