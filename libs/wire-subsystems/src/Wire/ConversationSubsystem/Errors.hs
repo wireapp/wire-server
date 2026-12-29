@@ -22,6 +22,7 @@ module Wire.ConversationSubsystem.Errors
     cseToGalleyError,
     galleyErrorToCSE,
     mapErrors,
+    cellsBlocksRemoteMembers,
     ConversationSubsystemError (..),
   )
 where
@@ -32,6 +33,7 @@ import Imports
 import Network.Wai.Utilities.JSONResponse (JSONResponse)
 import Polysemy
 import Polysemy.Error
+import Wire.API.Conversation.CellsState (CellsState (..))
 import Wire.API.Conversation.Role qualified as ConvRole
 import Wire.API.Error
 import Wire.API.Error.Galley
@@ -67,6 +69,7 @@ cseToGalleyError = \case
   ConversationSubsystemErrorNoBindingTeamMembers -> Just NoBindingTeamMembers
   ConversationSubsystemErrorTeamNotFound -> Just TeamNotFound
   ConversationSubsystemErrorInvalidOperation -> Just InvalidOperation
+  ConversationSubsystemErrorRemoteMembersNotAllowedWithCells -> Just RemoteMembersNotAllowedWithCells
   ConversationSubsystemErrorConvNotFound -> Just ConvNotFound
   ConversationSubsystemErrorChannelsNotEnabled -> Just ChannelsNotEnabled
   ConversationSubsystemErrorNotAnMlsConversation -> Just NotAnMlsConversation
@@ -132,6 +135,7 @@ galleyErrorToCSE = \case
   NoBindingTeamMembers -> Just ConversationSubsystemErrorNoBindingTeamMembers
   TeamNotFound -> Just ConversationSubsystemErrorTeamNotFound
   InvalidOperation -> Just ConversationSubsystemErrorInvalidOperation
+  RemoteMembersNotAllowedWithCells -> Just ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
   ConvNotFound -> Just ConversationSubsystemErrorConvNotFound
   ChannelsNotEnabled -> Just ConversationSubsystemErrorChannelsNotEnabled
   NotAnMlsConversation -> Just ConversationSubsystemErrorNotAnMlsConversation
@@ -182,6 +186,10 @@ galleyErrorToCSE = \case
   MLSHistoryClientDuplication -> Just ConversationSubsystemErrorMLSHistoryClientDuplication
   _ -> Nothing
 
+-- | Temporary federation guard while Drive routing for remote users is unsupported.
+cellsBlocksRemoteMembers :: CellsState -> Bool
+cellsBlocksRemoteMembers = (/= CellsDisabled)
+
 data ConversationSubsystemError
   = ConversationSubsystemErrorConvAccessDenied
   | ConversationSubsystemErrorNotATeamMember
@@ -194,6 +202,7 @@ data ConversationSubsystemError
   | ConversationSubsystemErrorNoBindingTeamMembers
   | ConversationSubsystemErrorTeamNotFound
   | ConversationSubsystemErrorInvalidOperation
+  | ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
   | ConversationSubsystemErrorConvNotFound
   | ConversationSubsystemErrorChannelsNotEnabled
   | ConversationSubsystemErrorNotAnMlsConversation
@@ -267,6 +276,7 @@ instance APIError ConversationSubsystemError where
       ConversationSubsystemErrorNoBindingTeamMembers -> toResponse $ Tagged @'NoBindingTeamMembers ()
       ConversationSubsystemErrorTeamNotFound -> toResponse $ Tagged @'TeamNotFound ()
       ConversationSubsystemErrorInvalidOperation -> toResponse $ Tagged @'InvalidOperation ()
+      ConversationSubsystemErrorRemoteMembersNotAllowedWithCells -> toResponse $ Tagged @'RemoteMembersNotAllowedWithCells ()
       ConversationSubsystemErrorConvNotFound -> toResponse $ Tagged @'ConvNotFound ()
       ConversationSubsystemErrorChannelsNotEnabled -> toResponse $ Tagged @'ChannelsNotEnabled ()
       ConversationSubsystemErrorNotAnMlsConversation -> toResponse $ Tagged @'NotAnMlsConversation ()

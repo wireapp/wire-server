@@ -121,7 +121,7 @@ import Wire.ConversationSubsystem.Action.Kick
 import Wire.ConversationSubsystem.Action.Leave
 import Wire.ConversationSubsystem.Action.Notify
 import Wire.ConversationSubsystem.Action.Reset
-import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
+import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..), cellsBlocksRemoteMembers)
 import Wire.ConversationSubsystem.MLS.Conversation
 import Wire.ConversationSubsystem.MLS.Migration
 import Wire.ConversationSubsystem.MLS.Removal
@@ -662,6 +662,9 @@ performConversationJoin ::
   Sem r (BotsAndMembers, ConversationJoin)
 performConversationJoin qusr lconv (ConversationJoin invited role joinType) = do
   let newMembers = ulNewMembers lconv conv . toUserList lconv $ invited
+
+  when (cellsBlocksRemoteMembers conv.metadata.cnvmCellsState && not (null (ulRemotes newMembers))) $
+    throw ConversationSubsystemErrorRemoteMembersNotAllowedWithCells
 
   lusr <- ensureLocal lconv qusr
   ensureMemberLimit (convProtocolTag conv) (toList conv.localMembers) newMembers
