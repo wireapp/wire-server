@@ -560,15 +560,15 @@ testAppReceivesMemberJoinNotification = do
   -- With websockets open for both owner and app, add a new regular member.
   -- Both should receive the team.member-join notification.
   withWebSockets [owner, app] $ \[wsOwner, wsApp] -> do
-    newMember <- addUserToTeam owner
+    newMemberId <- addUserToTeam owner >>= objId
+    let isNewMemberJoinNotif :: (HasCallStack) => Value -> App Bool
+        isNewMemberJoinNotif n =
+          isTeamMemberJoinNotif n &&~ fieldEquals n "payload.0.data.user" newMemberId
 
-    memberJoinOwner <- awaitMatch isTeamMemberJoinNotif wsOwner
-    memberJoinOwner %. "payload.0.team" `shouldMatch` tid
-    memberJoinOwner %. "payload.0.data.user" `shouldMatch` objId newMember
-
-    memberJoinApp <- awaitMatch isTeamMemberJoinNotif wsApp
-    memberJoinApp %. "payload.0.team" `shouldMatch` tid
-    memberJoinApp %. "payload.0.data.user" `shouldMatch` objId newMember
+    -- The owner can also still receive the join event of the app itself.
+    for_ [wsOwner, wsApp] $ \ws -> do
+      memberJoin <- awaitMatch isNewMemberJoinNotif ws
+      memberJoin %. "payload.0.team" `shouldMatch` tid
 
 testTeamSizeWithApps :: (HasCallStack) => TaggedBool "test internal api" -> App ()
 testTeamSizeWithApps (TaggedBool testInternalApi) = do
