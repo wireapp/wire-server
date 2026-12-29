@@ -79,6 +79,7 @@ type AllEffects =
     State (Map (TeamId, InvitationId) StoredInvitation),
     State (Map (InvitationCode) StoredInvitation),
     State (Map (TeamId, EmailAddress) [UserId]),
+    State (Map (TeamId, Text) (InvitationId, Bool)),
     Now,
     State UTCTime,
     Error TeamInvitationSubsystemError,
@@ -144,6 +145,7 @@ runAllEffectsWithUserKeys initialUsers args =
     . evalState mempty
     . evalState mempty
     . evalState mempty
+    . evalState mempty
     . (evalState mempty . inMemoryUserKeyStoreInterpreter . raiseUnder)
     . inMemoryInvitationStoreInterpreter
     . evalState (mkStdGen 3)
@@ -157,7 +159,7 @@ runInviteScenarioObserved ::
   InviteScenarioInput ->
   Either LocalErrors InviteScenarioObservation
 runInviteScenarioObserved input =
-  runAllEffectsWithUserKeys [input.inviter] args . runTeamInvitationSubsystem config $ do
+  runAllEffectsWithUserKeys [input.inviter] args . runTeamInvitationSubsystem config (\_ _ createAccount -> createAccount) $ do
     for_ input.liveInvitations $ \inv -> void $ insertInvitation inv 3_000_000
     for_ input.pendingScimUsers $ \(indexTeam, email, uid) ->
       deleteKey (mkEmailKey email) >> insertPendingScimUser indexTeam email uid
@@ -218,6 +220,37 @@ runLocalErrors = fmap toLocalErrors . runError . runError . runError
 
 spec :: Spec
 spec = do
+  prop "does not replace an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner expiresAt
+            completeScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender expiresAt
+            completeScimInvitation tid email owner
+            -- The completed claim's invitation is no longer present.
+            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
+  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner expiresAt
+            cancelScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender expiresAt
+            cancelScimInvitation tid email owner
+            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
+  prop "only the owner can cancel an unfinished SCIM invitation claim" $ \tid email owner contender expiresAt ->
+    owner /= contender ==>
+      let actual = runAllEffects (RunAllEffectsArgs mempty [] Nothing) $ do
+            reserved <- reserveScimInvitation tid email owner expiresAt
+            cancelScimInvitation tid email contender
+            blocked <- reserveScimInvitation tid email contender expiresAt
+            cancelScimInvitation tid email owner
+            reclaimed <- reserveScimInvitation tid email contender expiresAt
+            pure (reserved, blocked, reclaimed)
+       in actual === Right (True, False, True)
   describe "InviteUser" $ do
     prop "rejects a manual invitation when a matching SCIM invitation is pending" $
       \(tid :: TeamId)
@@ -541,7 +574,7 @@ spec = do
               -- run the test
               --
               outcome :: Either LocalErrors ()
-              outcome = runAllEffects args . runTeamInvitationSubsystem cfg $ do
+              outcome = runAllEffects args . runTeamInvitationSubsystem cfg (\_ _ createAccount -> createAccount) $ do
                 void $ inviteUser inviterLuid tid invReq
 
               -- result invariants
@@ -632,6 +665,6 @@ spec = do
                   }
 
               outcome :: Either LocalErrors ()
-              outcome = runAllEffects interpreterArgs . runTeamInvitationSubsystem config $ do
+              outcome = runAllEffects interpreterArgs . runTeamInvitationSubsystem config (\_ _ createAccount -> createAccount) $ do
                 void $ inviteUser inviterLuid tid invitationRequest
            in pure $ outcome === Left (ESubsystem TeamInvitationBlockedDomain)

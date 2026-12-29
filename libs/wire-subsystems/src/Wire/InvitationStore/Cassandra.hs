@@ -14,9 +14,21 @@
 --
 -- You should have received a copy of the GNU Affero General Public License along
 -- with this program. If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE QuasiQuotes #-}
 
 module Wire.InvitationStore.Cassandra
-  ( interpretInvitationStoreToCassandra,
+  ( insertInvitationImpl,
+    lookupInvitationImpl,
+    updateInvitationRoleImpl,
+    lookupInvitationsByEmailImpl,
+    insertPendingScimUserImpl,
+    lookupPendingScimUsersImpl,
+    deletePendingScimUserImpl,
+    lookupInvitationByCodeImpl,
+    lookupInvitationsPaginatedImpl,
+    countInvitationsImpl,
+    deleteInvitationImpl,
+    deleteInvitationsImpl,
   )
 where
 
@@ -29,30 +41,11 @@ import Data.Json.Util (UTCTimeMillis)
 import Data.Range (Range, fromRange)
 import Database.CQL.Protocol (Record (..), TupleType, asRecord)
 import Imports
-import Polysemy
-import Polysemy.Embed
 import UnliftIO.Async (pooledMapConcurrentlyN_)
 import Util.Timeout
 import Wire.API.Team.Role (Role)
 import Wire.API.User
 import Wire.InvitationStore
-
-interpretInvitationStoreToCassandra :: (Member (Embed IO) r) => ClientState -> InterpreterFor InvitationStore r
-interpretInvitationStoreToCassandra casClient =
-  interpret $
-    runEmbedded (runClient casClient) . \case
-      InsertInvitation newInv timeout -> embed $ insertInvitationImpl newInv timeout
-      LookupInvitation tid iid -> embed $ lookupInvitationImpl tid iid
-      UpdateInvitationRole tid iid role -> embed $ updateInvitationRoleImpl tid iid role
-      LookupInvitationsByEmail email -> embed $ lookupInvitationsByEmailImpl email
-      InsertPendingScimUser tid email uid -> embed $ insertPendingScimUserImpl tid email uid
-      LookupPendingScimUsers tid email -> embed $ lookupPendingScimUsersImpl tid email
-      DeletePendingScimUser tid email uid -> embed $ deletePendingScimUserImpl tid email uid
-      LookupInvitationByCode code -> embed $ lookupInvitationByCodeImpl code
-      LookupInvitationsPaginated mSize tid miid -> embed $ lookupInvitationsPaginatedImpl mSize tid miid
-      CountInvitations tid -> embed $ countInvitationsImpl tid
-      DeleteInvitation tid invId -> embed $ deleteInvitationImpl tid invId
-      DeleteAllTeamInvitations tid -> embed $ deleteInvitationsImpl tid
 
 insertInvitationImpl ::
   InsertInvitation ->
