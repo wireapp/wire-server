@@ -187,12 +187,15 @@ releases:
     namespace: '{{ .Values.namespace1 }}'
     inherit:
       - template: cassandra-ephemeral
+    values:
+      - './helm_vars/cassandra-ephemeral/values.yaml'
 
   - name: 'elasticsearch-ephemeral'
     namespace: '{{ .Values.namespace1 }}'
     inherit:
       - template: elasticsearch-ephemeral
     values:
+      - './helm_vars/elasticsearch-ephemeral/values.yaml'
       - tls:
           enabled: true
           issuerRef:
@@ -204,6 +207,7 @@ releases:
     inherit:
       - template: elasticsearch-ephemeral
     values:
+      - './helm_vars/elasticsearch-ephemeral/values.yaml'
       - tls:
           enabled: true
           issuerRef:
@@ -224,6 +228,8 @@ releases:
     namespace: '{{ .Values.namespace2 }}'
     inherit:
       - template: cassandra-ephemeral
+    values:
+      - './helm_vars/cassandra-ephemeral/values.yaml'
 
   - name: "postgresql"
     namespace: "{{ .Values.namespace1 }}"

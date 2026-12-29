@@ -1,0 +1,4 @@
+cassandra-ephemeral:
+  resources:
+    requests:
+      memory: 2.5Gi

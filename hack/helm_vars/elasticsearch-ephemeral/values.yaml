@@ -1,0 +1,3 @@
+resources:
+  requests:
+    memory: 1.5Gi
