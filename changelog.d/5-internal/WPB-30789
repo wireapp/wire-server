@@ -1,0 +1,1 @@
+`make upload-sboms` now uses release-specific Dependency-Track project trees with stable names, while concurrent CI jobs no longer create duplicate projects. `DEPENDENCY_TRACK_URL` is configurable.

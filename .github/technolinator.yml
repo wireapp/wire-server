@@ -1,0 +1,2 @@
+# Release SBOMs are uploaded by `make upload-sboms`, see hack/bin/upload-all-sboms.sh.
+enable: false
