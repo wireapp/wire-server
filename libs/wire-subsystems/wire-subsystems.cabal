@@ -386,6 +386,7 @@ library
     Wire.GundeckAPIAccess
     Wire.HashPassword
     Wire.HashPassword.Argon2id
+    Wire.HashPassword.Argon2id.FFI
     Wire.HashPassword.Interpreter
     Wire.HashPassword.Scrypt
     Wire.IdPConfigStore
@@ -704,6 +705,7 @@ test-suite wire-subsystems-tests
     Wire.FederationAPIAccess.GalleySpec
     Wire.FederationConfigSubsystem.InterpreterSpec
     Wire.FederationSubsystem.InternalsSpec
+    Wire.HashPassword.Argon2id.FFISpec
     Wire.HashPassword.InterpreterSpec
     Wire.IdPSubsystem.InterpreterSpec
     Wire.MeetingNotifierSpec

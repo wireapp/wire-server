@@ -27,6 +27,7 @@ import Imports
 import Polysemy
 import Wire.API.Password
 import Wire.API.Password.Argon2id
+import Wire.HashPassword.Argon2id.FFI qualified as FFI
 import Wire.Sem.Random (Random)
 import Wire.Sem.Random qualified as Random
 
@@ -46,7 +47,7 @@ hashPasswordArgon2idWithSalt opts salt pwd = do
 hashPasswordWithOptions :: Argon2.Options -> ByteString -> ByteString -> ByteString
 hashPasswordWithOptions opts password salt = do
   let tagSize = 16
-  case (Argon2.hash opts password salt tagSize) of
+  case FFI.hash opts password salt tagSize of
     -- CryptoFailed occurs when salt, output or input are too small/big.
     -- since we control those values ourselves, it should never have a runtime error
     CryptoFailed cErr -> error $ "Impossible error: " <> show cErr

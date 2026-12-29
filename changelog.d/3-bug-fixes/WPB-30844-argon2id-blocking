@@ -1,0 +1,1 @@
+Hashing a password with argon2id no longer blocks all other requests on the same CPU core

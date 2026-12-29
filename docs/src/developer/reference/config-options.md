@@ -1328,6 +1328,8 @@ galley:
 **Performance implications:** argon2id typically takes longer and uses more
 memory than scrypt. So when migrating to it brig and galley pods must be
 allocated more resouces according to the chosen paramters.
+Each pod computes at most as many argon2id hashes at once as it uses CPU cores,
+so plan for `memory` times the number of cores.
 
 When configured to use argon2id, the DB will be migrated slowly over time as the
 users enter their passwords (either to login or to do other operations which
