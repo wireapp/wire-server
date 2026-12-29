@@ -1,0 +1,1 @@
+The `limitedEventFanout` feature flag is now enabled by default in the `wire-server` Helm chart. `team.member-leave` events are sent only to team admins and owners instead of to all team members. To restore the previous behaviour, e.g. to support old clients that rely on these events, set `galley.config.settings.featureFlags.limitedEventFanout.defaults.status` to `disabled`.
