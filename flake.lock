@@ -487,11 +487,11 @@
     "text-icu-translit": {
       "flake": false,
       "locked": {
-        "lastModified": 1732177438,
-        "narHash": "sha256-wOZMz0yv29WgQyUuJ8fDejR11GopAUWkeh3nV0zlrow=",
+        "lastModified": 1798484449,
+        "narHash": "sha256-rqe7HsgFJnTGP5stDhw2178Ly++ymDiJ780+L5opDl4=",
         "owner": "wireapp",
         "repo": "text-icu-translit",
-        "rev": "2392d8d1500cd16e12aede1e0a3863ad3c1a7e37",
+        "rev": "3211a1cd572b5bc7c29efa7bd8759e5c11d26b54",
         "type": "github"
       },
       "original": {
