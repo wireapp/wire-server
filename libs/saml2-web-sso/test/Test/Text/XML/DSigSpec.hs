@@ -23,7 +23,8 @@ module Test.Text.XML.DSigSpec
   )
 where
 
-import Control.Exception (ErrorCall (..))
+import Control.Concurrent (runInBoundThread)
+import Control.Exception (ErrorCall (..), evaluate, finally)
 import Data.ByteString.Base64.Lazy qualified as EL
 import Data.Either
 import Data.Hourglass qualified as Hourglass
@@ -31,6 +32,7 @@ import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map qualified as Map
 import Data.String.Conversions
+import Data.Text.Lazy qualified as LT
 import Data.UUID qualified as UUID
 import Data.X509 qualified as X509
 import Imports
@@ -38,11 +40,15 @@ import SAML2.WebSSO.Test.Util
 import SAML2.XML
 import SAML2.XML.Signature qualified as HS
 import Samples qualified
+import System.IO (Handle, hPutStrLn)
+import System.IO.Silently (hCapture)
+import System.IO.Unsafe (unsafeInterleaveIO)
 import Test.Hspec
 import Text.Hamlet.XML (xml)
 import Text.XML
 import Text.XML.DSig
 import Text.XML.HXT.DOM.TypeDefs qualified as HXTC
+import Text.XML.Util (mkDocument)
 
 spec :: Spec
 spec = describe "xml:dsig" $ do
@@ -100,6 +106,54 @@ spec = describe "xml:dsig" $ do
       Right keyinfo <- (parseKeyInfo True >=> certToCreds) <$> readSampleIO "microsoft-idp-keyinfo.xml"
       raw <- cs <$> readSampleIO "microsoft-authnresponse-2.xml"
       verify (keyinfo :| [cert]) raw "_c79c3ec8-1c26-4752-9443-1f76eb7d5dd6" `shouldSatisfy` isRight
+
+  describe "verify while another thread writes to stdout or stderr" $ do
+    forM_ [stdout, stderr] $ \h -> do
+      let verifyDuringOutput :: SignCreds -> (LT -> LT) -> IO (Either String ())
+          verifyDuringOutput creds tamper = do
+            lazyCreds <- outputBeforeCreds h creds
+            raw <- cs . tamper <$> readSampleIO "microsoft-authnresponse-2.xml"
+            pure . void $ verify (NonEmpty.singleton lazyCreds) raw "_c79c3ec8-1c26-4752-9443-1f76eb7d5dd6"
+          matchingCreds = either error pure . (parseKeyInfo True >=> certToCreds) =<< readSampleIO "microsoft-idp-keyinfo.xml"
+          rejected = Left "all credentials failed to verify signature"
+      it ("accepts a valid signature: " <> show h) $ do
+        creds <- matchingCreds
+        verifyDuringOutput creds id `shouldReturn` Right ()
+      it ("rejects a tampered document: " <> show h) $ do
+        creds <- matchingCreds
+        verifyDuringOutput creds (LT.replace "fisxt1@" "fisxt2@") `shouldReturn` rejected
+      it ("rejects a signature made with another key: " <> show h) $ do
+        creds <- snd <$> mkSignCreds 192
+        verifyDuringOutput creds id `shouldReturn` rejected
+
+  describe "verify when libxml2 only reports a problem as a diagnostic" $ do
+    let signWithXmlId :: ST -> IO (SignCreds, LByteString)
+        signWithXmlId xmlId = do
+          (privCreds, pubCreds) <- mkSignCreds 192
+          let xmlIdName = Name "id" (Just "http://www.w3.org/XML/1998/namespace") (Just "xml")
+              child = Element "child" (Map.singleton xmlIdName xmlId) []
+              root = Element "root" (Map.singleton "ID" "root-id") [NodeElement child]
+          signed <- runMonadSign $ renderLBS def <$> signRootAt 0 privCreds (mkDocument root)
+          (pubCreds,) <$> either error pure signed
+    it "accepts a valid xml:id" $ do
+      (creds, signed) <- signWithXmlId "valid-id"
+      verifyRoot (NonEmpty.singleton creds) signed `shouldSatisfy` isRight
+    it "rejects an invalid xml:id without printing it, even though the signature matches" $ do
+      (creds@(SignCreds _ (SignKeyRSA key)), signed) <- signWithXmlId "not an id"
+      doc <- either error pure $ xmlToDocE signed
+      verifySignatureUnenvelopedSigs (HS.PublicKeys Nothing (Just key)) "root-id" doc >>= (`shouldSatisfy` isRight)
+      (output, result) <- hCapture [stderr] . evaluate $ verifyRoot (NonEmpty.singleton creds) signed
+      result `shouldSatisfy` isLeft
+      output `shouldBe` ""
+    it "does not reject a valid document because of an earlier invalid one" $ do
+      (invalidCreds, invalid) <- signWithXmlId "not an id"
+      (validCreds, valid) <- signWithXmlId "valid-id"
+      (invalidResult, validResult) <- runInBoundThread $ do
+        invalidResult <- evaluate $ verifyRoot (NonEmpty.singleton invalidCreds) invalid
+        validResult <- evaluate $ verifyRoot (NonEmpty.singleton validCreds) valid
+        pure (invalidResult, validResult)
+      invalidResult `shouldSatisfy` isLeft
+      validResult `shouldSatisfy` isRight
 
   describe "verifyRoot (verify without the subtree picker)" $ do
     it "works" $ do
@@ -159,6 +213,15 @@ spec = describe "xml:dsig" $ do
 
   describe "signature verification helpers cloned from hsaml2" $ do
     runVerifyExample `mapM_` examples
+
+-- | The result is lazy: another thread writes to the handle once verification inspects the
+-- credentials, so the output is guaranteed to happen while verification is running.
+outputBeforeCreds :: Handle -> SignCreds -> IO SignCreds
+outputBeforeCreds h creds = unsafeInterleaveIO $ do
+  written <- newEmptyMVar
+  void . forkIO $ (hPutStrLn h "output of another thread" >> hFlush h) `finally` putMVar written ()
+  takeMVar written
+  pure creds
 
 data VerifyExample
   = VerifyExample
