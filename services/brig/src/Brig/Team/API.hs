@@ -102,7 +102,7 @@ import Wire.UserSubsystem.Error
 import Wire.UserSubsystem.HandleBlacklist (isBlacklistedHandle)
 
 servantAPI ::
-  forall p r.
+  forall r.
   ( Member GalleyAPIAccess r,
     Member TeamInvitationSubsystem r,
     Member UserSubsystem r,
@@ -124,7 +124,7 @@ servantAPI ::
     Member UserStore r,
     Member UserKeyStore r,
     Member (ConnectionStore InternalPaging) r,
-    Member (UserPendingActivationStore p) r
+    Member UserPendingActivationStore r
   ) =>
   ServerT TeamsAPI (Handler r)
 servantAPI =
@@ -242,7 +242,7 @@ logInvitationRequest context action =
         pure (Right result)
 
 deleteInvitation ::
-  forall p r.
+  forall r.
   ( Member InvitationStore r,
     Member (ConnectionStore InternalPaging) r,
     Member (Error UserSubsystemError) r,
@@ -259,7 +259,7 @@ deleteInvitation ::
     Member UserSubsystem r,
     Member UserStore r,
     Member UserKeyStore r,
-    Member (UserPendingActivationStore p) r,
+    Member UserPendingActivationStore r,
     Member (Input (Local ())) r
   ) =>
   UserId ->

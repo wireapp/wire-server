@@ -192,6 +192,7 @@ import Wire.UserKeyStore.Postgres (interpretUserKeyStoreToPostgres)
 import Wire.UserPendingActivationStore (UserPendingActivation (..), UserPendingActivationStore)
 import Wire.UserPendingActivationStore qualified as PendingActivation
 import Wire.UserPendingActivationStore.Cassandra (userPendingActivationStoreToCassandra)
+import Wire.UserPendingActivationStore.Postgres (interpretUserPendingActivationStoreToPostgres)
 import Wire.UserStore
 import Wire.UserStore.Cassandra
 import Wire.UserStore.Postgres (interpretUserStorePostgres)
@@ -291,7 +292,7 @@ type BrigLowerLevelEffects =
      Jwk,
      JwtTools,
      BudgetStore,
-     UserPendingActivationStore InternalPaging,
+     UserPendingActivationStore,
      Now,
      Delay,
      Random,
@@ -519,6 +520,16 @@ runBrigToIO e (AppT ma) = do
         MigrationToPostgresql ->
           error "brig.yaml: postgresMigration.mlsKeyPackages: 'migration-to-postgresql' should have been rejected at startup (Brig.App.newEnv)"
         PostgresqlStorage -> interpretMlsKeyPackageStoreToPostgres
+      -- There is no dual-write for pending activations, so
+      -- 'MigrationToPostgresql' keeps using Cassandra.
+      userPendingActivationStoreInterpreter = case e.postgresMigration.userPendingActivation of
+        CassandraStorage -> userPendingActivationStoreToCassandra
+        MigrationToPostgresql -> userPendingActivationStoreToCassandra
+        PostgresqlStorage ->
+          runInputConst e.hasqlPool
+            . mapError postgresUsageErrorToHttpError
+            . interpretUserPendingActivationStoreToPostgres
+            . raiseUnder2
 
       -- PasswordResetCodeStore must be peeled at this slot in the stack (between
       -- interpretGalleyAPIAccessToRpc and randomToIO), which precedes the global
@@ -610,7 +621,7 @@ runBrigToIO e (AppT ma) = do
               . randomToIO
               . runDelay
               . nowToIOAction e.currentTime
-              . userPendingActivationStoreToCassandra
+              . userPendingActivationStoreInterpreter
               . budgetStoreInterpreter
               . interpretJwtTools
               . interpretJwk
@@ -688,9 +699,9 @@ runBrigToIO e (AppT ma) = do
                 teamInvitationSubsystemConfig
                 ( \uid expiresAt createAccount -> do
                     -- Register expiry first so GC can find an account even if creation is interrupted.
-                    PendingActivation.add @InternalPaging (UserPendingActivation uid expiresAt)
+                    PendingActivation.add (UserPendingActivation uid expiresAt)
                     created <- createAccount
-                    unless created $ PendingActivation.remove @InternalPaging uid
+                    unless created $ PendingActivation.remove uid
                     pure created
                 )
           )

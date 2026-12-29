@@ -69,7 +69,8 @@ testEnv = do
             userKey = CassandraStorage,
             scimExternalIds = CassandraStorage,
             scimUserMeta = CassandraStorage,
-            proposals = CassandraStorage
+            proposals = CassandraStorage,
+            userPendingActivation = CassandraStorage
           }
   statuses <- newIORef mempty
   backendNotificationMetrics <- mkBackendNotificationMetrics
