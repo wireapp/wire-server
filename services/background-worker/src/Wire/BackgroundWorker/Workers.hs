@@ -22,11 +22,13 @@
 module Wire.BackgroundWorker.Workers (startWorker) where
 
 import Arbiter.Core qualified as ArbiterCore
+import Arbiter.Core.Exceptions (throwRetryable)
 import Arbiter.Core.Job.Types.Internal qualified as ArbiterCore
 import Arbiter.Worker qualified as ArbiterWorker
 import Arbiter.Worker.Config qualified as ArbiterWorkerConfig
 import Arbiter.Worker.Cron qualified as ArbiterWorkerCron
 import Control.Exception (throwIO)
+import Data.Id (RequestId)
 import Data.Misc (Duration, duration)
 import Data.Range (fromRange)
 import Data.Text qualified as T
@@ -36,14 +38,19 @@ import System.Cron (CronSchedule, serializeCronSchedule)
 import System.IO.Error (userError)
 import System.Logger qualified as Log
 import UnliftIO.Async qualified as Async
+import Wire.API.BackgroundJobs (BackgroundJobPayload (..))
 import Wire.API.Jobs
 import Wire.AdminlessJobsWorker (runAdminlessDeletionJob, runAdminlessReminderJob, runAdminlessSetupJob)
+import Wire.BackgroundJobsPublisher.Arbiter (interpretBackgroundJobPublisherArbiter)
+import Wire.BackgroundJobsRunner (runJob)
+import Wire.BackgroundJobsRunner.Interpreter (interpretBackgroundJobRunner)
 import Wire.BackgroundWorker.Env (AppT, Env (..), runAppT)
 import Wire.BackgroundWorker.Options (JobConfig (..), JobJitter (..), MeetingsCleanupConfig (..))
 import Wire.BackgroundWorker.Util
+import Wire.Effects (runBackgroundWorkerEffects)
 import Wire.ExpirationsCleanupWorker
 import Wire.ExternalAccess.External
-import Wire.JobSubsystem (arbiterSchemaName)
+import Wire.JobSubsystem (JobSubsystemConfig (..), arbiterSchemaName)
 import Wire.JobSubsystem.ArbiterAdapter
 import Wire.JobSubsystem.Migrations (runJobMigrations)
 import Wire.MeetingsCleanupWorker
@@ -136,7 +143,7 @@ runJobRunner ::
 runJobRunner env extEnv runnerConfig cleanupConfig = do
   Log.info runnerConfig.jobRunnerLogger $
     Log.msg (Log.val "Starting job worker")
-      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName, expirationsQueueName])
+      . Log.field "queue_names" (T.intercalate "," [meetingsQueueName, conversationsQueueName, expirationsQueueName, userGroupsQueueName])
       . Log.field "schedule" (show runnerConfig.jobRunnerSchedule)
 
   let arbiterEnv = mkNewWireArbiterEnv runnerConfig.jobRunnerSchemaName env.hasqlPool
@@ -164,6 +171,19 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
             . Log.field "queue_name" expirationsQueueName
             . Log.field "job" (fromMaybe mempty job.groupKey)
         runAppT env $ runExpirationsCleanup (fromMaybe mempty job.groupKey)
+
+      userGroupsWorkerHandler _conn job = liftIO $ do
+        Log.info runnerConfig.jobRunnerLogger $
+          Log.msg (Log.val "Running job")
+            . Log.field "queue_name" userGroupsQueueName
+            . Log.field "payload_type" (userGroupsJobPayloadTypeName job.payload)
+        case job.payload of
+          UserGroupsSyncUserGroup payload ->
+            runUserGroupsJob env extEnv runnerConfig.jobRunnerSchemaName payload.userGroupsSyncUserGroupJobRequestId $
+              BackgroundJobSyncUserGroup payload.userGroupsSyncUserGroupJobData
+          UserGroupsSyncUserGroupAndChannel payload ->
+            runUserGroupsJob env extEnv runnerConfig.jobRunnerSchemaName payload.userGroupsSyncUserGroupAndChannelJobRequestId $
+              BackgroundJobSyncUserGroupAndChannel payload.userGroupsSyncUserGroupAndChannelJobData
 
   cronJob <- case ArbiterWorkerCron.cronJob
     "meetings-cleanup"
@@ -215,6 +235,17 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
           )
     )
 
+  userGroupsWorkerConfig <-
+    ( ArbiterWorker.transactionalWorkerConfig
+        runnerConfig.jobRunnerSettings.jobWorkerThreads
+        userGroupsWorkerHandler ::
+        IO
+          ( ArbiterWorker.WorkerConfig
+              (WireArbiter JobRegistry)
+              UserGroupsJobPayload
+          )
+    )
+
   let meetingsWorkerConfig' =
         applyExplicitDefaults
           runnerConfig.jobRunnerSettings
@@ -234,7 +265,9 @@ runJobRunner env extEnv runnerConfig cleanupConfig = do
       workerPools =
         [ ArbiterWorker.namedWorkerPool meetingsWorkerConfig',
           ArbiterWorker.namedWorkerPool conversationsWorkerConfig',
-          ArbiterWorker.namedWorkerPool expirationsWorkerConfig'
+          ArbiterWorker.namedWorkerPool expirationsWorkerConfig',
+          ArbiterWorker.namedWorkerPool $
+            applyExplicitDefaults runnerConfig.jobRunnerSettings userGroupsWorkerConfig
         ]
 
   workerAsync <-
@@ -255,6 +288,11 @@ conversationsJobPayloadTypeName = \case
   AdminlessSetup _ -> "adminless_setup"
   AdminlessDeletion _ -> "adminless_deletion"
   AdminlessReminder _ -> "adminless_reminder"
+
+userGroupsJobPayloadTypeName :: UserGroupsJobPayload -> Text
+userGroupsJobPayloadTypeName = \case
+  UserGroupsSyncUserGroup _ -> "sync_user_group"
+  UserGroupsSyncUserGroupAndChannel _ -> "sync_user_group_and_channel"
 
 mapJobPayload :: (a -> b) -> ArbiterCore.JobRead a -> ArbiterCore.JobRead b
 mapJobPayload f job =
@@ -281,6 +319,18 @@ mapJobPayload f job =
       ArbiterCore.payloadKeys = job.payloadKeys,
       ArbiterCore.claimSeq = job.claimSeq
     }
+
+-- | Run a user-groups sync job through the standard dispatch pipeline,
+-- publishing any chained syncs back onto the Arbiter user-groups queue.
+-- Failures are raised as retryable so Arbiter retries up to 'maxAttempts'.
+runUserGroupsJob :: Env -> ExtEnv -> Text -> RequestId -> BackgroundJobPayload -> IO ()
+runUserGroupsJob env extEnv schemaName requestId payload = do
+  result <-
+    runBackgroundWorkerEffects env extEnv requestId Nothing
+      . interpretBackgroundJobPublisherArbiter requestId (JobSubsystemConfig schemaName)
+      . interpretBackgroundJobRunner
+      $ runJob payload
+  either throwRetryable pure result
 
 applyExplicitDefaults ::
   JobWorkerSettings ->
