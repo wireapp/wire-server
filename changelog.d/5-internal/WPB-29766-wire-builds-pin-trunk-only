@@ -1,0 +1,1 @@
+The dev build workflow pins its charts in wire-builds `dev` only for a build of `develop`. A dev build of a `release/X.Y` branch goes to Quay and to the release managers.
