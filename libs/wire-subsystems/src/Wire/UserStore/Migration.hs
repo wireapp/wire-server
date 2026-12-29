@@ -29,6 +29,7 @@ import Data.Handle
 import Data.Id
 import Data.Json.Util (UTCTimeMillis)
 import Data.Misc
+import Data.Text qualified as Text
 import Data.Time
 import Database.CQL.Protocol (Record (..), TupleType)
 import Hasql.Pool.Extended
@@ -59,6 +60,7 @@ import Wire.Sem.Concurrency
 import Wire.Sem.Concurrency.IO (unsafelyPerformConcurrency)
 import Wire.Sem.Logger
 import Wire.Sem.Logger.TinyLog (loggerToTinyLog)
+import Wire.UserStore.Migration.StripNul
 import Wire.UserStore.Migration.Types
 import Wire.UserStore.Postgres
 
@@ -154,7 +156,8 @@ migrateUser migTimeout migCounter migDuration uid =
               Log.msg (Log.val "Invalid user found, skipping")
                 . Log.field "id" (idToText cassData.id)
                 . Log.field "error" (show e)
-          Right pgRow -> do
+          Right unstrippedRow -> do
+            let (pgRow, strippedFields) = stripNulFromUserRow unstrippedRow
             case cassData.handleClaimValidity of
               HandleClaimValid -> pure ()
               HandleNotClaimed ->
@@ -169,6 +172,10 @@ migrateUser migTimeout migCounter migDuration uid =
                     . Log.field "handle" (show $ fromHandle <$> cassData.user.handle)
                     . Log.field "legitimate_claim_by" (idToText claimedBy)
             saveToPostgres pgRow cassData.serviceConv
+            unless (null strippedFields) . warn $
+              Log.msg (Log.val "NUL characters removed from migrated user")
+                . Log.field "user" (idToText pgRow.id_)
+                . Log.field "fields" (Text.intercalate "," strippedFields)
             let mServiceTeam = (.teamId) =<< cassData.serviceConv
             runClient cState $ deleteFromCassandra pgRow.id_ pgRow.handle ((,,mServiceTeam) <$> pgRow.providerId <*> pgRow.serviceId)
             markDeletionComplete pgRow.id_
