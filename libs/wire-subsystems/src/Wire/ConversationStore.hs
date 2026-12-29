@@ -40,6 +40,7 @@ import Wire.API.MLS.SubConversation
 import Wire.API.Pagination
 import Wire.API.Provider.Service
 import Wire.ConversationStore.MLS.Types
+import Wire.MigrationLock (MigrationLockToken)
 import Wire.Sem.Paging.Cassandra
 import Wire.StoredConversation
 import Wire.UserList
@@ -49,9 +50,22 @@ data LockAcquired
   | NotAcquired
   deriving (Show, Eq)
 
+-- | Proof that this process holds the commit lock for a group at an epoch;
+-- created by 'AcquireCommitLock', consumed by 'ReleaseCommitLock'.
+data CommitLockToken = CommitLockToken
+  { cltGroupId :: !GroupId,
+    cltEpoch :: !Epoch,
+    cltAdvisoryLock :: !MigrationLockToken
+  }
+
 data MLSCommitLockStore m a where
-  AcquireCommitLock :: GroupId -> Epoch -> NominalDiffTime -> MLSCommitLockStore m LockAcquired
-  ReleaseCommitLock :: GroupId -> Epoch -> MLSCommitLockStore m ()
+  -- | Tries to take the commit lock for @(groupId, epoch)@. 'Nothing' without
+  -- holding anything when another holder is active or this process already
+  -- holds its share of commit locks (callers respond 'MLSStaleMessage').
+  -- @ttl@ bounds the cassandra lock in case the holder dies.
+  AcquireCommitLock :: GroupId -> Epoch -> NominalDiffTime -> MLSCommitLockStore m (Maybe CommitLockToken)
+  -- | Releases a lock taken with 'AcquireCommitLock'.
+  ReleaseCommitLock :: CommitLockToken -> MLSCommitLockStore m ()
 
 data ConversationSearch = ConversationSearch
   { team :: TeamId,
