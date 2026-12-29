@@ -1,1 +1,1 @@
-Update `text-icu-translit`: fix the transliteration of some names containing Japanese iteration marks, and a memory leak
+Update `text-icu-translit`: fix the transliteration of some names containing Japanese iteration marks, and a memory leak.
