@@ -57,6 +57,7 @@ import System.Logger (Logger)
 import qualified System.Logger.Extended as Log
 import qualified URI.ByteString as URI
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import qualified Web.Scim.Schema.Common as Scim
 import Wire.API.Routes.Version (expandVersionExp)
 import Wire.API.Routes.Version.Wai
@@ -101,6 +102,7 @@ mkApp sparCtxOpts = do
   validateScimStoresOrThrow sparCtxOpts
   let logLevel = saml sparCtxOpts ^. SAML.cfgLogLevel
   sparCtxLogger <- Log.mkLogger logLevel (logNetStrings sparCtxOpts) (logFormat sparCtxOpts)
+  limitCapabilitiesToCPUQuota sparCtxLogger
   sparCtxCas <- initCassandra sparCtxOpts sparCtxLogger
   sparCtxHasqlPool <- initPostgresPoolFromOpts sparCtxOpts
   sparCtxHttpManager <- Bilge.newManager Bilge.defaultManagerSettings

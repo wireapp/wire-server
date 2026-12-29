@@ -21,7 +21,6 @@ import Imports
 import OpenSSL (withOpenSSL)
 import Options.Applicative
 import Util.Options
-import Util.RTS (limitCapabilitiesToCPUQuota)
 import Wire.BackgroundWorker
 
 configPathsParser :: FilePath -> FilePath -> Parser (FilePath, FilePath)
@@ -43,7 +42,6 @@ configPathsParser backgroundWorkerConfigPath defaultGalleyConfigPath =
 
 main :: IO ()
 main = withOpenSSL $ do
-  limitCapabilitiesToCPUQuota
   let desc = "Background Worker"
       backgroundWorkerConfigPath = "/etc/wire/background-worker/conf/background-worker.yaml"
       defaultGalleyConfigPath = "/etc/wire/galley/conf/galley.yaml"

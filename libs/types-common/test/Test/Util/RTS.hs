@@ -21,10 +21,15 @@ module Test.Util.RTS
 where
 
 import Data.Ratio ((%))
+import GHC.Conc (getNumCapabilities, setNumCapabilities)
 import Imports
+import Prometheus (getGauge)
+import System.Logger qualified as Log
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck
+import UnliftIO.Exception (bracket)
+import UnliftIO.Temporary (withSystemTempDirectory)
 import Util.RTS
 
 tests :: TestTree
@@ -46,5 +51,33 @@ tests =
       testProperty "stays between 1 and the current number" $
         \(Positive current) (NonNegative quota) (Positive period) ->
           let n = capabilitiesForQuota current (CPUQuota (quota % period))
-           in n >= 1 && n <= current
+           in n >= 1 && n <= current,
+      testCase "applies, logs and exports the number of capabilities" $
+        bracket getNumCapabilities setNumCapabilities $ \_ -> do
+          setNumCapabilities 2
+
+          fallbackLogs <- logsOf $ limitCapabilitiesWith (fail "no v1") (fail "no v2")
+          assertCapabilities 2
+          for_ ["no v1", "no v2", "keeping the number"] $ \expected ->
+            assertBool (expected <> " is logged") (expected `isInfixOf` fallbackLogs)
+
+          void . logsOf $ limitCapabilitiesWith (pure NoQuota) (fail "unused")
+          assertCapabilities 2
+
+          limitLogs <- logsOf $ limitCapabilitiesWith (fail "no v1") (pure (CPUQuota 1))
+          assertCapabilities 1
+          assertBool "the limit is logged" ("previous_capabilities" `isInfixOf` limitLogs)
     ]
+
+assertCapabilities :: Int -> Assertion
+assertCapabilities expected = do
+  getNumCapabilities >>= (@?= expected)
+  getGauge capabilitiesGauge >>= (@?= fromIntegral expected)
+
+logsOf :: (Log.Logger -> IO ()) -> IO String
+logsOf action =
+  withSystemTempDirectory "rts-logs" $ \dir -> do
+    let path = dir <> "/log"
+    bracket (Log.new $ Log.setOutput (Log.Path path) Log.defSettings) Log.close action
+    logs <- readFile path
+    length logs `seq` pure logs

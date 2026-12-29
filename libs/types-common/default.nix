@@ -37,6 +37,7 @@
 , optparse-applicative
 , polysemy
 , polysemy-time
+, prometheus-client
 , protobuf
 , QuickCheck
 , quickcheck-instances
@@ -99,6 +100,7 @@ mkDerivation {
     optparse-applicative
     polysemy
     polysemy-time
+    prometheus-client
     protobuf
     QuickCheck
     quickcheck-instances
@@ -130,6 +132,7 @@ mkDerivation {
     cereal
     email-validate
     imports
+    prometheus-client
     protobuf
     string-conversions
     tasty
@@ -137,6 +140,8 @@ mkDerivation {
     tasty-quickcheck
     text
     time
+    tinylog
+    unliftio
     unordered-containers
     utf8-string
     uuid

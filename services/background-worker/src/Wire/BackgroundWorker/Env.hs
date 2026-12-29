@@ -46,6 +46,7 @@ import System.Logger qualified as Log
 import System.Logger.Class (Logger, MonadLogger (..))
 import System.Logger.Extended qualified as Log
 import Util.Options
+import Util.RTS (limitCapabilitiesToCPUQuota)
 import Wire.API.Conversation.Config (ConversationSubsystemConfig (..))
 import Wire.API.Conversation.Protocol (ProtocolTag)
 import Wire.API.Federation.Version qualified as Federation
@@ -150,6 +151,7 @@ mkWorkerRunningGauge =
 mkEnv :: Opts -> Galley.Opts -> IO Env
 mkEnv opts galleyOpts = do
   logger <- Log.mkLogger opts.logLevel Nothing opts.logFormat
+  limitCapabilitiesToCPUQuota logger
   -- The integration harness captures stdout/stderr and includes them in the
   -- "Timed out waiting for service ... to come up" failure message. Emitting
   -- the blocking startup steps makes a hung startup name its culprit (e.g. a

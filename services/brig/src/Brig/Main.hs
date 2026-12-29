@@ -24,11 +24,9 @@ import Data.Yaml qualified as Yaml
 import Imports
 import OpenSSL
 import Options.Applicative
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main = withOpenSSL $ do
-  limitCapabilitiesToCPUQuota
   let desc = "Brig - User Service"
       parser = (,) <$> configParser <*> commandParser
   (configFile, cmd) <- execParser (info (parser <**> helper) (fullDesc <> progDesc desc))

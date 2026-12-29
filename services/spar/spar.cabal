@@ -238,7 +238,6 @@ executable spar
       base
     , imports
     , spar
-    , types-common
 
   default-language:   Haskell2010
 

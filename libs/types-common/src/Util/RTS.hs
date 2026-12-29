@@ -17,7 +17,9 @@
 
 module Util.RTS
   ( limitCapabilitiesToCPUQuota,
+    limitCapabilitiesWith,
     capabilitiesForQuota,
+    capabilitiesGauge,
     CPUQuota (..),
   )
 where
@@ -25,9 +27,12 @@ where
 import Control.Exception (evaluate)
 import GHC.Conc (getNumCapabilities, setNumCapabilities)
 import Imports
+import Prometheus qualified as Prom
 import System.CGroup.Types (CPUQuota (..))
 import System.CGroup.V1.CPU qualified as V1
 import System.CGroup.V2.CPU qualified as V2
+import System.Logger (Logger)
+import System.Logger qualified as Log
 import UnliftIO.Exception (tryAny)
 
 -- | Lower the number of RTS capabilities to the CPU quota of the current cgroup
@@ -37,17 +42,47 @@ import UnliftIO.Exception (tryAny)
 -- below the quota is kept. If there is no quota, or it cannot be read (e.g. on
 -- macOS), nothing changes.
 --
+-- The resulting number is logged and exported as 'capabilitiesGauge'.
+--
 -- 'Control.Concurrent.CGroup.initRTSThreads' is not used because it overrides
 -- @-N\<k\>@ even if there is no quota.
-limitCapabilitiesToCPUQuota :: IO ()
-limitCapabilitiesToCPUQuota = do
+limitCapabilitiesToCPUQuota :: Logger -> IO ()
+limitCapabilitiesToCPUQuota =
+  limitCapabilitiesWith V1.getProcessCPUQuota V2.getProcessEffectiveCPUQuota
+
+-- | 'limitCapabilitiesToCPUQuota' with the given actions to read the cgroup v1
+-- and v2 quotas. The second one is only used if the first one fails.
+limitCapabilitiesWith :: IO CPUQuota -> IO CPUQuota -> Logger -> IO ()
+limitCapabilitiesWith readV1 readV2 logger = do
   current <- getNumCapabilities
   let target readQuota = tryAny $ evaluate . capabilitiesForQuota current =<< readQuota
-  wanted <-
-    target V1.getProcessCPUQuota >>= \case
-      Right n -> pure n
-      Left _ -> fromRight current <$> target V2.getProcessEffectiveCPUQuota
-  when (wanted < current) $ setNumCapabilities wanted
+      apply wanted = do
+        when (wanted < current) $ setNumCapabilities wanted
+        Log.info logger $
+          Log.msg (Log.val "Set the number of RTS capabilities from the CPU quota")
+            . Log.field "previous_capabilities" current
+            . Log.field "capabilities" wanted
+  target readV1 >>= \case
+    Right wanted -> apply wanted
+    Left errorV1 ->
+      target readV2 >>= \case
+        Right wanted -> apply wanted
+        Left errorV2 ->
+          Log.warn logger $
+            Log.msg (Log.val "Could not read the CPU quota, keeping the number of RTS capabilities")
+              . Log.field "capabilities" current
+              . Log.field "cgroup_v1_error" (displayException errorV1)
+              . Log.field "cgroup_v2_error" (displayException errorV2)
+  Prom.setGauge capabilitiesGauge . fromIntegral =<< getNumCapabilities
+
+{-# NOINLINE capabilitiesGauge #-}
+capabilitiesGauge :: Prom.Gauge
+capabilitiesGauge =
+  Prom.unsafeRegister . Prom.gauge $
+    Prom.Info
+      { Prom.metricName = "rts_capabilities",
+        Prom.metricHelp = "Number of RTS capabilities (CPU cores) used by the service"
+      }
 
 -- | The number of capabilities to use, given the current number and the CPU
 -- quota. Fractional quotas are rounded down to avoid CPU throttling, but the

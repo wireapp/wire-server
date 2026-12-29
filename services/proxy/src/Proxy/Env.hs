@@ -38,6 +38,7 @@ import Network.HTTP.Client
 import Network.HTTP.Client.TLS (tlsManagerSettings)
 import Proxy.Options
 import System.Logger.Extended qualified as Logger
+import Util.RTS (limitCapabilitiesToCPUQuota)
 
 data Env = Env
   { _reqId :: !RequestId,
@@ -53,6 +54,7 @@ makeLenses ''Env
 createEnv :: Opts -> IO Env
 createEnv o = do
   g <- Logger.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat)
+  limitCapabilitiesToCPUQuota g
   n <-
     newManager
       tlsManagerSettings

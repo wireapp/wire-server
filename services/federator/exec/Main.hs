@@ -24,11 +24,9 @@ import Federator.Run (run)
 import Imports
 import OpenSSL
 import Util.Options (getOptions)
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main = withOpenSSL $ do
-  limitCapabilitiesToCPUQuota
   let desc = "Federation Service"
       defaultPath = "/etc/wire/federator/conf/federator.yaml"
   options <- getOptions desc Nothing defaultPath

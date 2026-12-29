@@ -24,11 +24,9 @@ import Gundeck.Run (run)
 import Imports
 import OpenSSL (withOpenSSL)
 import Util.Options
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main = withOpenSSL $ do
-  limitCapabilitiesToCPUQuota
   options <- getOptions desc Nothing defaultPath
   run options
   where

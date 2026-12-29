@@ -23,12 +23,9 @@ where
 import Cannon.Run (run)
 import Imports
 import Util.Options
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
-main = do
-  limitCapabilitiesToCPUQuota
-  getOptions desc Nothing defaultPath >>= run
+main = getOptions desc Nothing defaultPath >>= run
   where
     desc = "Cannon - Websocket Push Service"
     defaultPath = "/etc/wire/cannon/conf/cannon.yaml"

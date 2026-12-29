@@ -183,6 +183,10 @@ table below, except wire-server-enterprise, lower this number to the limit when
 they start. Fractional limits are rounded down, but at least one core is used:
 a limit of `2500m` gives two cores and `500m` gives one.
 
+These services log the resulting number when they start, and export it as the
+Prometheus gauge `rts_capabilities`. If the CPU limit cannot be read, they log a
+warning and keep the original number.
+
 You may want to pin a lower core count instead — e.g. to avoid scheduler
 contention when many pods are packed onto the same node. Do this by appending
 `+RTS -NX -RTS` (replace `X` with the desired number of cores) to the service's

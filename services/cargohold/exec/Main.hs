@@ -24,12 +24,10 @@ import CargoHold.Run (run)
 import Imports
 import OpenSSL (withOpenSSL)
 import Util.Options
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main =
-  withOpenSSL $ do
-    limitCapabilitiesToCPUQuota
+  withOpenSSL $
     getOptions desc Nothing defaultPath >>= run
   where
     desc = "Cargohold - Asset Storage"

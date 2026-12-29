@@ -24,11 +24,9 @@ import Galley.Run (run)
 import Imports
 import OpenSSL (withOpenSSL)
 import Util.Options
-import Util.RTS (limitCapabilitiesToCPUQuota)
 
 main :: IO ()
 main = withOpenSSL $ do
-  limitCapabilitiesToCPUQuota
   let desc = "Galley - Conversation service"
       defaultPath = "/etc/wire/galley/conf/galley.yaml"
   options <- getOptions desc Nothing defaultPath

@@ -50,6 +50,7 @@ import Network.TLS as TLS
 import Network.TLS.Extra qualified as TLS
 import System.Logger qualified as Log
 import System.Logger.Extended qualified as Logger
+import Util.RTS (limitCapabilitiesToCPUQuota)
 
 data Env = Env
   { _reqId :: !RequestId,
@@ -72,6 +73,7 @@ createEnv :: Opts -> IO ([Async ()], Env)
 createEnv o = do
   pgSettings <- either fail pure (postgresSettings o)
   l <- Logger.mkLogger (o ^. logLevel) (o ^. logNetStrings) (o ^. logFormat)
+  limitCapabilitiesToCPUQuota l
   n <-
     newManager
       tlsManagerSettings
