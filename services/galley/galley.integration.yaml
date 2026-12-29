@@ -299,3 +299,4 @@ postgresMigration:
   scimExternalIds: cassandra
   scimUserMeta: cassandra
   proposals: postgresql
+  invitations: postgresql

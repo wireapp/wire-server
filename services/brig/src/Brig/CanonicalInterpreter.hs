@@ -120,7 +120,7 @@ import Wire.HashPassword.Interpreter
 import Wire.IndexedUserStore
 import Wire.IndexedUserStore.ElasticSearch
 import Wire.InvitationStore (InvitationStore)
-import Wire.InvitationStore.Postgres (interpretInvitationStore)
+import Wire.InvitationStore.Postgres (interpretInvitationStore, interpretInvitationStoreToPostgres)
 import Wire.JwtTools
 import Wire.MigrationLock
 import Wire.MlsKeyPackageStore (MlsKeyPackageStore)
@@ -584,6 +584,21 @@ runBrigToIO e (AppT ma) = do
           PostgresqlStorage -> interpretUserKeyStoreToPostgres
           MigrationToPostgresql -> error "brig.yaml: postgresMigration.userKey: 'migration-to-postgresql' should have been rejected at startup"
 
+      -- Invitations have no data migration: 'MigrationToPostgresql' is rejected
+      -- at startup by 'Brig.Options.validateInvitationStorage'. SCIM invitation
+      -- claims are in Postgres with either store.
+      invitationStoreInterpreter =
+        case e.postgresMigration.invitations of
+          CassandraStorage ->
+            mapError postgresUsageErrorToHttpError
+              . interpretInvitationStore e.casClient
+              . raiseUnder
+          PostgresqlStorage ->
+            mapError postgresUsageErrorToHttpError
+              . interpretInvitationStoreToPostgres
+              . raiseUnder
+          MigrationToPostgresql ->
+            error "brig.yaml: postgresMigration.invitations: 'migration-to-postgresql' should have been rejected at startup"
   ( either throwM pure
       <=< ( runFinal
               . unsafelyPerformConcurrency
@@ -627,7 +642,7 @@ runBrigToIO e (AppT ma) = do
               . connectionsStoreInterpreter
               . interpretSFT e.httpManager
               . propertyStoreInterpreter
-              . (mapError postgresUsageErrorToHttpError . interpretInvitationStore e.casClient . raiseUnder)
+              . invitationStoreInterpreter
               . interpretActivationCodeStoreToCassandra e.casClient
               . interpretVerificationCodeStoreCassandra e.casClient
               . interpretPasswordStore e.casClient
