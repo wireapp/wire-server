@@ -76,12 +76,9 @@ type AllEffects =
     State StdGen,
     InvitationStore,
     UserKeyStore,
-    State (Map (TeamId, InvitationId) StoredInvitation),
     State (Map (InvitationCode) StoredInvitation),
     State (Map (TeamId, EmailAddress) [UserId]),
     State (Map (TeamId, Text) (InvitationId, Bool)),
-    Now,
-    State UTCTime,
     Error TeamInvitationSubsystemError,
     ErrorS 'TeamMemberNotFound,
     ErrorS 'TeamNotFound,
@@ -90,7 +87,12 @@ type AllEffects =
     UserSubsystem,
     UserStore,
     State [UserId],
-    UserKeyStore
+    UserKeyStore,
+    -- shared by the mock InvitationStore and the mock UserStore
+    State (Map (TeamId, InvitationId) StoredInvitation),
+    State InvitationExpiries,
+    Now,
+    State UTCTime
   ]
 
 data RunAllEffectsArgs = RunAllEffectsArgs
@@ -129,6 +131,10 @@ runAllEffects args = runAllEffectsWithUserKeys args.initialUsers args
 runAllEffectsWithUserKeys :: [StoredUser] -> RunAllEffectsArgs -> Sem AllEffects a -> Either LocalErrors a
 runAllEffectsWithUserKeys initialUsers args =
   run
+    . evalState defaultTime
+    . interpretNowAsState
+    . evalState mempty
+    . evalState mempty
     . runInMemoryUserKeyStoreIntepreterWithStoredUsers initialUsers
     . evalState ([] :: [UserId])
     . evalState mempty
@@ -140,9 +146,6 @@ runAllEffectsWithUserKeys initialUsers args =
     . evalState mempty
     . noopEmailSubsystemInterpreter
     . runLocalErrors
-    . evalState defaultTime
-    . interpretNowAsState
-    . evalState mempty
     . evalState mempty
     . evalState mempty
     . evalState mempty
