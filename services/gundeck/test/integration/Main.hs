@@ -91,14 +91,17 @@ runTests run = defaultMainWithIngredients ings $
         : defaultIngredients
 
 main :: IO ()
-main = withOpenSSL $ runTests go
+main = withOpenSSL $ do
+  store <- fromMaybe PresenceRedis <$> presenceStoreFromEnv
+  runTests (go store)
   where
-    go g i = withResource (getOpts g i) releaseOpts $ \opts ->
-      testGroup
-        "Gundeck"
-        [ API.tests opts,
-          Metrics.tests opts
-        ]
+    go store g i =
+      withResource (getOpts g i) releaseOpts $ \opts ->
+        testGroup
+          "Gundeck"
+          [ API.tests store opts,
+            Metrics.tests opts
+          ]
     getOpts :: FilePath -> FilePath -> IO TestSetup
     getOpts gFile iFile = do
       m <-

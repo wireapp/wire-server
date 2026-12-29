@@ -89,6 +89,9 @@ run :: Opts -> IO ()
 run opts = withTracer \tracer -> do
   (rThreads, env) <- createEnv opts
   let logger = env ^. applog
+  Log.info logger $
+    Log.msg (Log.val "Presence store selected")
+      . Log.field "presence_store" (presenceBackendName (env ^. presenceBackend))
 
   for_ env._hasqlPool \pool -> runAllMigrations pool.rawPool env._applog
 
@@ -111,10 +114,18 @@ run opts = withTracer \tracer -> do
     Async.cancel wCollectAuth
     forM_ wtbs Async.cancel
     forM_ rThreads Async.cancel
-    Redis.disconnect =<< takeMVar (env ^. rstate)
-    whenJust (env ^. rstateAdditionalWrite) $ (=<<) Redis.disconnect . takeMVar
+    case env ^. presenceBackend of
+      PresenceBackendRedis r mAdd -> do
+        Redis.disconnect =<< takeMVar r
+        whenJust mAdd $ (=<<) Redis.disconnect . takeMVar
+      PresenceBackendPostgres -> pure ()
     Log.close (env ^. applog)
   where
+    presenceBackendName :: PresenceBackend -> Text
+    presenceBackendName = \case
+      PresenceBackendRedis {} -> "redis"
+      PresenceBackendPostgres -> "postgresql"
+
     setUpRabbitMqExchangesAndQueues :: Gundeck ()
     setUpRabbitMqExchangesAndQueues = do
       chan <- getRabbitMqChan
