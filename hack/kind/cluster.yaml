@@ -1,0 +1,30 @@
+# kind cluster for running the wire-server integration setup locally (see
+# `make kind-cluster` and docs/src/developer/developer/how-to.md).
+#
+# Every kind node reports the full CPU and memory of the host as allocatable.
+# The two federated backends request more CPU than a typical workstation has,
+# so the worker nodes multiply the schedulable capacity. Real usage stays far
+# below the requests while the backends are idle.
+#
+# The default CNI (kindnet) routes pod traffic between nodes with pod IPs as
+# source addresses. Hosts with a strict reverse-path filter (e.g. the NixOS
+# default firewall) drop that traffic. hack/bin/kind-bootstrap.sh installs
+# Cilium in VXLAN tunnel mode instead, which sends node-to-node traffic between
+# node IPs.
+#
+# The node image is pinned to a kind 0.33 image (containerd 2.3), which needs
+# kind >= 0.32 (provided by nix/overlay.nix). The kind 0.31 node images ship
+# containerd 2.2.0, which cannot start the wire-server images, whose /etc/passwd
+# is an absolute symlink into /nix/store ("openat etc/passwd: path escapes from
+# parent", containerd/containerd#12683, fixed in 2.2.3 and 2.3.0).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+  - role: worker
+    image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+  - role: worker
+    image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0

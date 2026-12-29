@@ -237,6 +237,11 @@ cannon:
     cassandra:
       host: {{ .Values.cassandraHost }}
       replicaCount: 1
+    {{- if .Values.useK8ssandraSSL.enabled }}
+      tlsCaSecretRef:
+          name: "cassandra-jks-keystore"
+          key: "ca.crt"
+    {{- end }}
     disabledAPIVersions: []
     rabbitmq:
       port: 5671
@@ -771,6 +776,9 @@ background-worker:
       password: {{ .Values.rabbitmqPassword }}
 
 integration:
+  {{- if hasKey .Values "enabledLegacyFederationVersions" }}
+  enabledLegacyFederationVersions: {{ .Values.enabledLegacyFederationVersions | toJson }}
+  {{- end }}
   envoy:
     enabled: {{ ne (env "WIRE_INGRESS_MODE") "nginx" }}
     controllerNamespace: {{ env "ENVOY_GATEWAY_NAMESPACE" }}

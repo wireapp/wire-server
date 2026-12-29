@@ -109,21 +109,30 @@ make kube-integration-setup
 
 #### Deploy your local code to a kind cluster
 
-This can be useful to get quicker feedback while working on multi-backend code or configuration (e.g. helm charts) than to wait an hour for CI. This allows you to test code without uploading it to github and waiting an hour for CI.
+This gives quicker feedback on multi-backend code or configuration (e.g. helm charts) than waiting for CI, without pushing your code. It deploys the same two federated backends as the CI integration setup into a local [kind](https://kind.sigs.k8s.io/) cluster.
 
-FUTUREWORK: this process is in development (update this section after it’s confirmed to work):
+Requirements: Docker, the nix dev environment of this repository (it provides `kind`, `kubectl`, `helm` and `helmfile`), the `protected` git submodule (wire-server-enterprise) checked out, and `fs.inotify.max_user_instances` of at least 200 (`make kind-integration-setup` tells you how to raise it).
+
+##### Profiles
+
+`KIND_PROFILE` selects the size of the setup:
+
+- `lean` (default): for a workstation with 8 CPUs and 16 GB of RAM. The cluster uses about 11 GB, so close memory-hungry applications while the tests run. It runs OpenSearch only (the brig test that migrates the search index to a second cluster runs against the same cluster), no ingress-nginx controller in envoy mode, and a Cassandra heap of 768 MB.
+- `full`: the same services and sizing as CI, including a second search cluster (Elasticsearch). Plan for about 16 CPUs and 32 GB of RAM.
+
+Neither profile deploys the legacy `wire-federation-v<N>` backends of the CI cluster, so the tests against those versions are disabled. To test with TLS connections to Cassandra (the local counterpart of the CI environment `default-ssl`), create the cluster with `K8SSANDRA=1 make kind-cluster`, which also installs the k8ssandra operator, and set `HELMFILE_ENV=kind-ssl` for `make kind-integration-setup` and `make kind-integration-test`. Cassandra then runs via k8ssandra and accepts only TLS connections. The k8ssandra Cassandra nodes keep the CI sizing (4 GiB of memory each, one per backend), also in the `lean` profile.
 
 ##### Run tests in kind
 
-1. Create a local kind cluster with `make kind-cluster`
-2. Upload images in docker-daemon running inside kind with `make kind-upload-images`
+1. Create the cluster with `make kind-cluster`. It uses `hack/kind/cluster.yaml` (one control plane, two workers) and then runs `make kind-bootstrap`, which installs what the CI clusters provide: Cilium, MetalLB, cert-manager with the federation CA, and Envoy Gateway.
+2. Build the images and load them into the cluster with `make kind-upload-images`. After a change to one service, rebuild and load only that image with `make kind-upload-image-<name>` (e.g. `make kind-upload-image-brig`). Code from `develop` comes from the nix binary cache; changed packages are compiled locally.
+3. Install the two backends with `make kind-integration-setup` (or `KIND_PROFILE=full make kind-integration-setup`).
+4. Run the tests with `make kind-integration-test`.
+5. Delete the cluster with `make kind-delete`.
 
-   *Note:* First time all the images need to be uploaded. When working on one
-   service it can be selectively uploaded using `make kind-upload-image-<name>`
-   (e.g. `make kind-upload-image-brig`).
-3. Install wire-server using `make kind-integration-setup`.
-4. Run tests using `make kind-integration-test`.
-5. Run end2end integration tests: `make kind-integration-e2e`.
+To restart the pods of one service in both backends after loading a new image, use `make kind-restart-<name>` (e.g. `make kind-restart-brig`), or `make kind-restart-all` for all wire-server pods.
+
+The extra nodes exist to provide CPU for scheduling: every kind node reports the full CPU and memory of the host, and the backends plus a test pod (2 CPUs each) request more CPU than a workstation has. For the same reason the bootstrap removes the control-plane taint, so regular pods run on all three nodes. The node image is pinned to a kind 0.33 image with containerd 2.3, and the nix environment provides kind 0.33 to match. The kind 0.31 node images ship containerd 2.2.0, which refuses to start the wire images (their `/etc/passwd` is an absolute symlink into the nix store; [containerd#12683](https://github.com/containerd/containerd/issues/12683), fixed in containerd 2.2.3 and 2.3.0). Cilium runs in VXLAN tunnel mode instead of the default kind CNI because hosts with a strict reverse-path filter (e.g. the NixOS default firewall) drop pod traffic between kind nodes otherwise.
 
 #### Deploy your local code to a kubernetes cluster
 

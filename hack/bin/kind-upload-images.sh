@@ -17,6 +17,7 @@ ROOT_DIR=$(cd -- "$SCRIPT_DIR/../../" &>/dev/null && pwd)
 readonly SCRIPT_DIR ROOT_DIR
 
 tmp_link_store=$(mktemp -d)
+trap 'rm -rf "$tmp_link_store"' EXIT
 image_list_file="$tmp_link_store/image-list"
 nix -v --show-trace -L build "$ROOT_DIR#wireServer.imagesList" -o "$image_list_file"
 

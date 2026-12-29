@@ -1,0 +1,11 @@
+# Used by the lean kind profile (KIND_PROFILE=lean, see hack/helmfile.yaml.gotmpl):
+# a smaller heap, enough for the integration tests.
+cassandra-ephemeral:
+  resources:
+    requests:
+      memory: "1.0Gi"
+    limits:
+      memory: "2.0Gi"
+  config:
+    max_heap_size: 768M
+    heap_new_size: 192M

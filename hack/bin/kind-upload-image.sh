@@ -17,6 +17,8 @@ ROOT_DIR=$(cd -- "$SCRIPT_DIR/../../" &>/dev/null && pwd)
 readonly SCRIPT_DIR ROOT_DIR
 
 tmp_link_store=$(mktemp -d)
+# The image archives are several GB per image; never leave them behind.
+trap 'rm -rf "$tmp_link_store"' EXIT
 
 image_stream_file="$tmp_link_store/image-stream"
 nix -v --show-trace -L build "$ROOT_DIR#$IMAGE_ATTR" -o "$image_stream_file"
@@ -25,4 +27,5 @@ image_file_tagged="$tmp_link_store/image-tagged"
 "$image_stream_file" > "$image_file"
 repo=$(skopeo list-tags "docker-archive://$image_file" | jq -r '.Tags[0] | split(":") | .[0]')
 skopeo copy --insecure-policy --additional-tag "$repo:$DOCKER_TAG" "docker-archive://$image_file" "docker-archive://$image_file_tagged"
+rm -f "$image_file"
 kind load image-archive "$image_file_tagged" --name "$KIND_CLUSTER_NAME"
