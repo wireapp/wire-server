@@ -48,7 +48,8 @@ spec = describe "validateScimStores" $ do
           m
             { conversation = MigrationToPostgresql,
               scimExternalIds = PostgresqlStorage,
-              scimUserMeta = PostgresqlStorage
+              scimUserMeta = PostgresqlStorage,
+              samlUsers = PostgresqlStorage
             }
       )
       `shouldBe` Right ()
@@ -56,7 +57,8 @@ spec = describe "validateScimStores" $ do
     scimStores :: [(String, StorageLocation -> PostgresMigrationOpts -> PostgresMigrationOpts)]
     scimStores =
       [ ("scimExternalIds", \location m -> m {scimExternalIds = location}),
-        ("scimUserMeta", \location m -> m {scimUserMeta = location})
+        ("scimUserMeta", \location m -> m {scimUserMeta = location}),
+        ("samlUsers", \location m -> m {samlUsers = location})
       ]
 
     isStoreError :: String -> Either String () -> Bool
@@ -94,5 +96,6 @@ spec = describe "validateScimStores" $ do
           userKey = CassandraStorage,
           scimExternalIds = CassandraStorage,
           scimUserMeta = CassandraStorage,
-          proposals = CassandraStorage
+          proposals = CassandraStorage,
+          samlUsers = CassandraStorage
         }

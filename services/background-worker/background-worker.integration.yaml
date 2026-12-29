@@ -117,3 +117,4 @@ postgresMigration:
   scimExternalIds: postgresql
   scimUserMeta: postgresql
   proposals: postgresql
+  samlUsers: postgresql
