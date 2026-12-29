@@ -35,6 +35,7 @@ import API.Brig
 import API.BrigInternal (getUsersByEmail)
 import API.Common (defPassword, randomEmail)
 import qualified API.Galley as Galley
+import API.GalleyInternal (setTeamFeatureStatus)
 import API.Spar
 import SetupHelpers
 import Testlib.Prelude
@@ -249,3 +250,24 @@ testNonScimManagedFieldsStayWritable = do
   getSelf scimUser `bindResponse` \resp -> do
     resp.status `shouldMatchInt` 200
     resp.json %. "accent_id" `shouldMatchInt` 5
+
+testScimRejectsNulInExternalId :: (HasCallStack) => TaggedBool "withIdP" -> App ()
+testScimRejectsNulInExternalId (TaggedBool withIdP) = do
+  (owner, tid, _) <- createTeam OwnDomain 1
+  when withIdP $ do
+    void $ setTeamFeatureStatus owner tid "sso" "enabled"
+    void $ registerTestIdPWithMeta owner >>= getJSON 201
+  tok <- createScimTokenV6 owner def >>= getJSON 200 >>= (%. "token") >>= asString
+  scimUser <- randomScimUser
+  extId <- scimUser %. "externalId" >>= asString
+  nulScimUser <- setField "externalId" (extId <> "\0") scimUser
+
+  let assertRejected resp = do
+        resp.status `shouldMatchInt` 400
+        resp.json %. "scimType" `shouldMatch` "invalidValue"
+        resp.json %. "detail" `shouldMatch` "externalId must not contain the NUL character"
+
+  createScimUser OwnDomain tok nulScimUser `bindResponse` assertRejected
+  uid <- createScimUser OwnDomain tok scimUser >>= getJSON 201 >>= (%. "id") >>= asString
+  updateScimUser OwnDomain tok uid nulScimUser `bindResponse` assertRejected
+  updateScimUser OwnDomain tok uid scimUser >>= assertSuccess

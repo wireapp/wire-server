@@ -1,0 +1,1 @@
+SCIM now rejects new or changed user `externalId`s containing the NUL character with a 400 `invalidValue` error, because PostgreSQL cannot store it. Unchanged values are still accepted, so existing users can be updated and deactivated.
