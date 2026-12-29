@@ -731,7 +731,7 @@ testMigrationOfInvalidUsers = do
     let domain = backend.berDomain
         brigKeyspace = backend.berBrigKeyspace
     let background = object ["key" .= "3-1-5cd81cc4-c643-4e9c-849c-c596a88c27fd", "type" .= "image", "size" .= "complete"]
-    (validUser, noName, noNameId, noActivated, noActivatedId, brokenAsset, withBackground, brokenBackground) <- runCodensity (startDynamicBackend backend phase1Overrides) $ \_ -> do
+    (validUser, noName, noNameId, noActivated, noActivatedId, brokenAsset, withBackground, brokenBackground, nulPicture) <- runCodensity (startDynamicBackend backend phase1Overrides) $ \_ -> do
       validUser <- randomUser domain def
 
       noName <- randomUser domain def
@@ -748,6 +748,9 @@ testMigrationOfInvalidUsers = do
 
       brokenBackground <- randomUser domain def
       Just brokenBackgroundId <- UUID.fromString <$> (brokenBackground %. "qualified_id.id" & asString)
+
+      nulPicture <- randomUser domain def
+      Just nulPictureId <- UUID.fromString <$> (nulPicture %. "qualified_id.id" & asString)
 
       -- Cause users to be invalid by poking into Cassandra
       let removeName :: PrepQuery W (Identity UUID) () = fromString $ "UPDATE " <> brigKeyspace <> ".user SET name = NULL WHERE id = ?"
@@ -772,13 +775,16 @@ testMigrationOfInvalidUsers = do
       let insertBrokenBackground :: PrepQuery W (Identity UUID) () =
             fromString $ "UPDATE " <> brigKeyspace <> ".user SET virtual_background = {typ: 0, key: 'invalid'} WHERE id = ?"
       write insertBrokenBackground $ defQueryParams LocalQuorum (Identity brokenBackgroundId)
+      let insertNulPicture :: PrepQuery W (Identity UUID) () =
+            fromString $ "UPDATE " <> brigKeyspace <> ".user SET picture = [textAsBlob('{\"k\\u0000ey\": \"val\\u0000ue\"}')] WHERE id = ?"
+      write insertNulPicture $ defQueryParams LocalQuorum (Identity nulPictureId)
 
       getSelf validUser >>= assertStatus 200
       getSelf noName >>= assertStatus 500
       getSelf noActivated >>= assertStatus 500
       getSelf brokenAsset >>= assertStatus 500
 
-      pure (validUser, noName, noNameId, noActivated, noActivatedId, brokenAsset, withBackground, brokenBackground)
+      pure (validUser, noName, noNameId, noActivated, noActivatedId, brokenAsset, withBackground, brokenBackground, nulPicture)
 
     runCodensity (startDynamicBackend backend phase3Overrides) $ \_ -> do
       waitForMigration domain userMigrationFinishedCounterName
@@ -802,6 +808,10 @@ testMigrationOfInvalidUsers = do
       getSelf brokenBackground `bindResponse` \resp -> do
         resp.status `shouldMatchInt` 200
         resp.json `assertFieldMissing` "virtual_background"
+      -- NUL characters are removed, the user is still migrated.
+      getSelf nulPicture `bindResponse` \resp -> do
+        resp.status `shouldMatchInt` 200
+        resp.json %. "picture" `shouldMatch` [object ["key" .= "value"]]
 
     -- Delete invalid users from cassandra so they don't trip other tests. These
     -- other tests are usually reindexing the users, the reindex code doesn't
