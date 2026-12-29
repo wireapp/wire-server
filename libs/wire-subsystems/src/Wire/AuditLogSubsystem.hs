@@ -27,6 +27,11 @@ module Wire.AuditLogSubsystem
     AuditLog (..),
     emitAudit,
 
+    -- * Triggers and discharge
+    newTrigger,
+    DischargeInfo (..),
+    discharge,
+
     -- * Config
     AuditLogConfig (..),
     defaultAuditLogConfig,
@@ -34,9 +39,17 @@ module Wire.AuditLogSubsystem
 where
 
 import Data.Aeson (FromJSON (..), withObject, (.!=), (.:?))
+import Data.Id (RequestId)
+import Data.Json.Util (toUTCTimeMillis)
 import Imports
 import Polysemy
-import Wire.API.AuditLog.Event (AuditEvent)
+import Wire.API.AuditLog.Actor
+import Wire.API.AuditLog.Event
+import Wire.API.AuditLog.Trigger
+import Wire.Sem.Now (Now)
+import Wire.Sem.Now qualified as Now
+import Wire.Sem.Random (Random)
+import Wire.Sem.Random qualified as Random
 
 data AuditLog m a where
   -- | Emit one audit event. Use @discharge@ instead of calling this directly,
@@ -63,3 +76,73 @@ defaultAuditLogConfig = AuditLogConfig {auditLogEnabled = False}
 instance FromJSON AuditLogConfig where
   parseJSON = withObject "AuditLogConfig" $ \o ->
     AuditLogConfig <$> o .:? "enabled" .!= defaultAuditLogConfig.auditLogEnabled
+
+--------------------------------------------------------------------------------
+-- Triggers and discharge
+
+-- | Builds a trigger with a fresh event ID. Call it once, at the handler
+-- boundary, and never inside a transaction that may be retried: the event ID
+-- must stay the same across retries, so the audit consumer can dedup.
+newTrigger ::
+  (Member Random r) =>
+  ActorContext o ->
+  RequestId ->
+  -- | The parent event, if this event is caused by another one.
+  Maybe AuditEventId ->
+  Sem r (Trigger o e)
+newTrigger actor rid parent = do
+  eid <- AuditEventId <$> Random.uuid
+  pure
+    Trigger
+      { triggerEventId = eid,
+        triggerActor = actor,
+        triggerRequestId = rid,
+        triggerParent = parent
+      }
+
+-- | What is only known when the event happens.
+data DischargeInfo (e :: EventKind) = DischargeInfo
+  { -- | Whose data was touched.
+    dischargeSubject :: Subject,
+    dischargeDetails :: Details e,
+    -- | The emitting service, e.g. @galley@.
+    dischargeService :: Text,
+    -- | Supplied by the caller; how instance and sequence number are assigned
+    -- is not decided here.
+    dischargeEmitter :: Emitter
+  }
+  deriving stock (Eq, Show)
+
+-- | Turns a trigger into one audit event and emits it. Call it after the
+-- change succeeded. Emits nothing if the actor is not logged (e.g. a user
+-- acting on their own data).
+discharge ::
+  forall o e r.
+  (KnownEventKind e, Member AuditLog r, Member Now r) =>
+  Trigger o e ->
+  DischargeInfo e ->
+  Sem r ()
+discharge trigger info =
+  case classifyActor trigger.triggerActor info.dischargeSubject of
+    NotLogged -> pure ()
+    Logged actor -> do
+      now <- Now.get
+      emitAudit
+        AuditEvent
+          { auditEventId = trigger.triggerEventId,
+            auditEventVersion = AuditV1,
+            auditEventTimestamp = toUTCTimeMillis now,
+            auditEventType = eventKindType @e,
+            auditEventOutcome = OutcomeSuccess,
+            auditEventDatapoint = eventKindDatapoint @e,
+            auditEventSubject = info.dischargeSubject,
+            auditEventActor = actor,
+            auditEventSource = Source (actorContextComponent trigger.triggerActor) info.dischargeService,
+            auditEventRequestId = trigger.triggerRequestId,
+            auditEventEmitter = info.dischargeEmitter,
+            auditEventChanges = detailsChanges info.dischargeDetails,
+            auditEventDisclosure = Nothing,
+            auditEventJustification = actorContextJustification trigger.triggerActor,
+            auditEventFailure = Nothing,
+            auditEventParentId = trigger.triggerParent
+          }
