@@ -71,6 +71,7 @@ library
     Wire.API.Allowlists
     Wire.API.ApplyMods
     Wire.API.Asset
+    Wire.API.AuditLog.Event
     Wire.API.BackgroundJobs
     Wire.API.Bot
     Wire.API.Bot.Service
@@ -629,6 +630,7 @@ test-suite wire-api-golden-tests
     Test.Wire.API.Golden.Manual.Activate_user
     Test.Wire.API.Golden.Manual.AdminlessJobs
     Test.Wire.API.Golden.Manual.App
+    Test.Wire.API.Golden.Manual.AuditEvent
     Test.Wire.API.Golden.Manual.CannonId
     Test.Wire.API.Golden.Manual.ClientCapability
     Test.Wire.API.Golden.Manual.ClientCapabilityList
@@ -722,6 +724,7 @@ test-suite wire-api-tests
   -- cabal-fmt: expand test/unit
   other-modules:
     Paths_wire_api
+    Test.Wire.API.AuditLog.Event
     Test.Wire.API.Call.Config
     Test.Wire.API.Conversation
     Test.Wire.API.Meeting

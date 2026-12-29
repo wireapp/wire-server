@@ -23,6 +23,7 @@ import Test.Tasty.HUnit
 import Test.Wire.API.Golden.Manual.Activate_user
 import Test.Wire.API.Golden.Manual.AdminlessJobs
 import Test.Wire.API.Golden.Manual.App
+import Test.Wire.API.Golden.Manual.AuditEvent
 import Test.Wire.API.Golden.Manual.CannonId
 import Test.Wire.API.Golden.Manual.ClientCapability
 import Test.Wire.API.Golden.Manual.ClientCapabilityList
@@ -141,6 +142,13 @@ tests =
         testObjects
           [ (testObject_AdminlessSetupJob_1, "testObject_AdminlessSetupJob_1.json"),
             (testObject_AdminlessSetupJob_2, "testObject_AdminlessSetupJob_2.json")
+          ],
+      testGroup "AuditEvent" $
+        testObjects
+          [ (testObject_AuditEvent_1, "testObject_AuditEvent_1.json"),
+            (testObject_AuditEvent_2, "testObject_AuditEvent_2.json"),
+            (testObject_AuditEvent_3, "testObject_AuditEvent_3.json"),
+            (testObject_AuditEvent_4, "testObject_AuditEvent_4.json")
           ],
       testGroup "MeetingsJobPayload" $
         testObjects

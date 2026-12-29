@@ -1,0 +1,33 @@
+{
+    "actor": {
+        "id": null,
+        "type": "internal_api"
+    },
+    "audit_v": 1,
+    "changes": null,
+    "datapoint": "team.member.role",
+    "disclosure": null,
+    "emitter": {
+        "instance": "galley-instance-1",
+        "seq": 18234
+    },
+    "event_id": "00000000-0000-0000-0000-00000000e003",
+    "event_type": "FAILED",
+    "failure": {
+        "reason": "permission_denied"
+    },
+    "justification": null,
+    "outcome": "failure",
+    "parent_event_id": null,
+    "request_id": "golden-audit-request",
+    "source": {
+        "component": "internal_api",
+        "service": "galley"
+    },
+    "subject": {
+        "id": "00000000-0000-0000-0000-00000000a002",
+        "team_id": "00000000-0000-0000-0000-00000000a001",
+        "type": "user"
+    },
+    "timestamp": "2026-12-07T10:15:30.123Z"
+}

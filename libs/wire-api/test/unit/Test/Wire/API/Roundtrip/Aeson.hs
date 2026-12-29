@@ -32,6 +32,7 @@ import Test.Tasty.HUnit (assertEqual, assertFailure, testCase)
 import Test.Tasty.QuickCheck (Arbitrary, counterexample, testProperty, (.&&.), (===))
 import Type.Reflection (typeRep)
 import Wire.API.Asset qualified as Asset
+import Wire.API.AuditLog.Event qualified as AuditLog
 import Wire.API.BackgroundJobs qualified as BackgroundJobs
 import Wire.API.Call.Config qualified as Call.Config
 import Wire.API.Connection qualified as Connection
@@ -166,6 +167,18 @@ tests =
       testRoundTrip @Conversation.Role.ConversationRolesList,
       testRoundTrip @Conversation.Typing.TypingStatus,
       testRoundTrip @CustomBackend.CustomBackend,
+      testRoundTripWithSwagger @AuditLog.AuditVersion,
+      testRoundTripWithSwagger @AuditLog.AuditEventId,
+      testRoundTripWithSwagger @AuditLog.EventType,
+      testRoundTripWithSwagger @AuditLog.Outcome,
+      testRoundTripWithSwagger @AuditLog.Subject,
+      testRoundTripWithSwagger @AuditLog.Actor,
+      testRoundTripWithSwagger @AuditLog.Source,
+      testRoundTripWithSwagger @AuditLog.Emitter,
+      testRoundTrip @AuditLog.Change,
+      testRoundTripWithSwagger @AuditLog.Disclosure,
+      testRoundTripWithSwagger @AuditLog.Failure,
+      testRoundTrip @AuditLog.AuditEvent,
       testRoundTrip @Jobs.MeetingsCleanupJob,
       testRoundTripWithSwagger @Jobs.AdminlessDeletionJob,
       testRoundTripWithSwagger @Jobs.AdminlessReminderJob,

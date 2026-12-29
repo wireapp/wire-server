@@ -1,0 +1,34 @@
+{
+    "actor": {
+        "id": "00000000-0000-0000-0000-00000000b001",
+        "type": "team_admin"
+    },
+    "audit_v": 1,
+    "changes": null,
+    "datapoint": "team.members",
+    "disclosure": {
+        "recipient": "scim-client",
+        "scope": "team.members"
+    },
+    "emitter": {
+        "instance": "spar-instance-1",
+        "seq": 42
+    },
+    "event_id": "00000000-0000-0000-0000-00000000e002",
+    "event_type": "DISCLOSURE",
+    "failure": null,
+    "justification": null,
+    "outcome": "success",
+    "parent_event_id": "00000000-0000-0000-0000-00000000e001",
+    "request_id": "golden-audit-request",
+    "source": {
+        "component": "scim",
+        "service": "spar"
+    },
+    "subject": {
+        "id": "00000000-0000-0000-0000-00000000a001",
+        "team_id": "00000000-0000-0000-0000-00000000a001",
+        "type": "team"
+    },
+    "timestamp": "2026-12-07T10:15:30.123Z"
+}

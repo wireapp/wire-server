@@ -20,6 +20,7 @@ module Test.Wire.API.Run (main) where
 import Imports
 import System.IO.Unsafe (unsafePerformIO)
 import Test.Tasty
+import Test.Wire.API.AuditLog.Event qualified as AuditLog.Event
 import Test.Wire.API.Call.Config qualified as Call.Config
 import Test.Wire.API.Conversation qualified as Conversation
 import Test.Wire.API.MLS qualified as MLS
@@ -54,7 +55,8 @@ main =
   defaultMain $
     testGroup
       "Tests"
-      [ Call.Config.tests,
+      [ AuditLog.Event.tests,
+        Call.Config.tests,
         Team.Member.tests,
         Team.Export.tests,
         Team.Feature.tests,
