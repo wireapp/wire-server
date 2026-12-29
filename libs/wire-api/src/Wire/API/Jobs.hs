@@ -199,6 +199,8 @@ deriving via (Schema MeetingsJobPayload) instance S.ToSchema MeetingsJobPayload
 instance Arbitrary MeetingsJobPayload where
   arbitrary = MeetingsCleanup <$> arbitrary
 
+-- REVIEW: Can't this be unit (`()`) as well with a `type`?
+
 -- | Empty payload because the schedule itself carries all execution context.
 data BackupsCleanupJob = BackupsCleanupJob
   deriving stock (Eq, Generic, Show)
@@ -207,6 +209,7 @@ data BackupsCleanupJob = BackupsCleanupJob
 instance ToSchema BackupsCleanupJob where
   schema = object $ pure BackupsCleanupJob
 
+-- REVIEW: This is not really "arbitrary". Actually, it's a constant. Do we this instance?
 instance Arbitrary BackupsCleanupJob where
   arbitrary = pure BackupsCleanupJob
 
@@ -216,6 +219,7 @@ data BackupsJobPayload
   = BackupsCleanup BackupsCleanupJob
   deriving stock (Eq, Generic, Show)
 
+-- REVIEW: Do we need tagging when there is only one value?
 data BackupsJobPayloadTag
   = BackupsCleanupTag
   deriving stock (Eq, Ord, Bounded, Enum, Show, Generic)

@@ -37,6 +37,7 @@ tests =
         schemaToJSON (def @AutomaticBackupsConfig)
           @?= object ["enforced" .= False, "serverOnly" .= False],
       testCase "schedule is encoded lowercase" $
+        -- REVIEW: Shouldn't this assert all possible values?
         schemaToJSON (mkCfg (Just BackupScheduleMonthly) True True)
           @?= object ["enforcedSchedule" .= ("monthly" :: Text), "enforced" .= True, "serverOnly" .= True],
       testCase "unknown or wrong-case schedule rejected" $

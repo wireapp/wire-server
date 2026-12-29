@@ -88,6 +88,7 @@ newtype BackupFileId = BackupFileId UUID
   deriving (ToJSON, FromJSON, S.ToSchema) via Schema BackupFileId
 
 instance ToSchema BackupFileId where
+  -- REVIEW: Use record dot syntax here?
   schema = (\(BackupFileId u) -> u) .= (BackupFileId <$> uuidSchema)
 
 instance S.ToParamSchema BackupFileId where
@@ -221,6 +222,8 @@ type BackupBody =
 epochAccepted :: Maybe BackupEpoch -> BackupEpoch -> Bool
 epochAccepted Nothing e = e == BackupEpoch 1
 epochAccepted (Just (BackupEpoch m)) (BackupEpoch e) = e == m || (m < maxBound && e == m + 1)
+
+-- REVIEW: Check what happens to `e - n, n > 2`
 
 -- | Epochs @<= staleEpochs e@ are removed when @e@ is created. Callers must only use it
 -- when @e >= 3@.

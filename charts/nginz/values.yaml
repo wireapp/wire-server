@@ -191,6 +191,8 @@ nginx_conf:
     - path: /backups
       envs:
       - all
+      # REVIEW: Do we need this for all endpoints under /backups or would it
+      # make sense to limit it by endpoint
       max_body_size: "0"
       disable_request_buffering: true
     cannon:

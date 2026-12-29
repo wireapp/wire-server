@@ -30,6 +30,8 @@ import UnliftIO (try)
 import UnliftIO.Async (mapConcurrently)
 import UnliftIO.Concurrent (threadDelay)
 
+-- REVIEW: Order helper functions under the tests (public functions)
+
 -- | A team owner with the feature @automaticBackups@ enabled and a client.
 setupBackupUser :: (HasCallStack) => App (Value, String)
 setupBackupUser = setupBackupUserOn OwnDomain
@@ -76,6 +78,7 @@ testBackupEpochRules = do
     resp.status `shouldMatchInt` 200
     resp.json %. "id" & asString
   assertBool "replacing a full yields a new id" (firstId /= secondId)
+  -- REVIEW: Use dedicated assert* function
   for_ [2, 3] $ \epoch -> bindResponse (upload epoch) $ \resp -> resp.status `shouldMatchInt` 200
   getBackupEpoch owner cid cid 1 >>= assertLabel 404 "backup-not-found"
   bindResponse (getBackupEpoch owner cid cid 2) $ \resp -> resp.status `shouldMatchInt` 200
@@ -205,6 +208,8 @@ testBackupEpochFull = do
   replicateM_ 2 $ uploadIncrementalId owner cid 1 fullId 16
   uploadBackupIncremental owner cid cid 1 fullId (BC.replicate 16 'i')
     >>= assertLabel 409 "backup-epoch-full"
+
+-- REVIEW: Is this stabke? Or, can this be a flake?
 
 -- | The pre-check lets both pass; only the count under the lock in the commit stops one.
 testBackupConcurrentIncrementalsAtLimit :: (HasCallStack) => App ()
@@ -456,6 +461,7 @@ testBackupDeleteWhenDisabled = do
       bindResponse (Internal.setTeamFeatureStatus owner tid "automaticBackups" status) $ \resp ->
         resp.status `shouldMatchInt` 200
 
+-- REVIEW: Explain why we need this test.
 testBackupDeleteWithoutTeam :: (HasCallStack) => App ()
 testBackupDeleteWithoutTeam = do
   personal <- randomUser OwnDomain def

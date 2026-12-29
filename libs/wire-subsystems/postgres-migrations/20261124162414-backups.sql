@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS backup_orphans (
 
 CREATE INDEX IF NOT EXISTS backup_orphans_orphaned_at ON backup_orphans (orphaned_at);
 
+-- REVIEW: Wouldn't it be better to refer to the `kind` instead of `file_created_at`?
+-- This would probably be easier to grasp.
+
 -- Upload reservations of a client (blockReservations, listBackupClients)
 CREATE INDEX IF NOT EXISTS backup_orphans_reservations
   ON backup_orphans (user_id, client_id) WHERE file_created_at IS NULL;

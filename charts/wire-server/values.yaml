@@ -512,6 +512,7 @@ cargohold:
       user: wire-server
       dbname: wire-server
     postgresqlPool:
+      # REVIEW: Check how we came to this pool size
       size: 20
       acquisitionTimeout: 10s
       idlenessTimeout: 10m

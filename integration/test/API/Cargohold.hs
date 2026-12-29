@@ -59,12 +59,16 @@ uploadBackupFull ::
   user ->
   String ->
   String ->
+  -- REVIEW: This cannot be negative: Use a Word-type for epochs
   Int ->
   ByteString ->
   App Response
 uploadBackupFull user zClientId clientId epoch bytes = do
   req <- backupRequest user zClientId ["clients", clientId, "epochs", show epoch, "full"]
   submit "POST" $ req & addBody (HTTP.RequestBodyBS bytes) "application/octet-stream"
+
+-- REVIEW: Stating the arguments i a bit bogus, as the function parameters
+-- already carry names. Fix this for all Haddock commets.
 
 -- | Arguments: caller, Z-Client, client in the path, epoch.
 getBackupEpoch ::
@@ -137,6 +141,8 @@ postBackupsCleanup :: (HasCallStack, MakesValue domain) => domain -> App Respons
 postBackupsCleanup domain = do
   req <- baseRequest domain Cargohold Unversioned "/i/backups/cleanup"
   submit "POST" req
+
+-- REVIEW: Do we need this very specific function in this general module?
 
 -- | Upload a full that promises 1024 bytes, sends 512, stalls for 1 second and ends. The upload
 -- fails and leaves its reservation. Arguments: caller, Z-Client = client in the path, epoch.
@@ -547,6 +553,8 @@ beginMultipartBody sets t l =
 -- via 'beginMultipartBody'.
 endMultipartBody' :: Builder
 endMultipartBody' = byteString $ cs "\r\n--frontier--\r\n"
+
+-- REVIEW: Why is this not next to the other backup api functions?
 
 -- | Delete all backups of a client. Arguments: caller, Z-Client, client in the path.
 deleteClientBackups :: (HasCallStack, MakesValue user) => user -> String -> String -> App Response

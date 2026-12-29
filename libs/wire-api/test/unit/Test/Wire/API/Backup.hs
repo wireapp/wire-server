@@ -35,7 +35,8 @@ tests :: TestTree
 tests =
   testGroup
     "Backup"
-    [ testCase "BackupEpoch rejects 0" $ do
+    [ -- REVIEW: The test does more than the name says
+      testCase "BackupEpoch rejects 0" $ do
         assertBool "0 must be rejected" (isLeft (parseUrlPiece @BackupEpoch "0"))
         parseUrlPiece @BackupEpoch "1" @?= Right (BackupEpoch 1)
         parseUrlPiece @BackupEpoch "4294967295" @?= Right (BackupEpoch maxBound)

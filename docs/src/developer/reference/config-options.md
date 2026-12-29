@@ -629,9 +629,9 @@ The lock status for individual teams can be changed via the internal API (`PUT /
 The `automaticBackups` team feature tells clients whether and how to back up to
 the server. `config.enforcedSchedule` is optional (`daily`, `weekly` or
 `monthly`; omitted means no enforced schedule), `config.enforced` and
-`config.serverOnly` are booleans. The server does not check `serverOnly`. The
-code default is `disabled` / `unlocked`; the helm default is `disabled` /
-`locked`.
+`config.serverOnly` are booleans. The server does not check `serverOnly`, only
+clients act on it. The code default is `disabled` / `unlocked`; the helm
+default is `disabled` / `locked`.
 
 Configuration example (in Galley's config):
 
@@ -1563,7 +1563,7 @@ provides a lot of useful information.
 
 Cargohold stores the files of the Backup API (`/backups`, requires the team feature
 `automaticBackups`) in the same S3 bucket (prefix `backups/`) and tracks them in
-PostgreSQL. Make sure that no lifecycle rules (e.g. TTL) apply to this prefix.
+PostgreSQL. Make sure that no S3 lifecycle rules (e.g. TTL) apply to this prefix.
 
 - `postgresql` (map), `postgresqlPassword` (optional, path of a file with the password) and
   `postgresqlPool`: connection settings, same shape as in brig and galley. Cargohold needs the
