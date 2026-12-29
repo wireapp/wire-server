@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "wire.component-release/v1alpha2",
+  "component": "wire-server",
+  "version": "5.32.33",
+  "summary": "Maintenance release of the 2026-Q2 line: concurrent SCIM creates no longer send duplicate invitations, MLS commits and proposals are validated more strictly, and POST /list-users is rate limited per user. Before upgrading: add Brig's PostgreSQL database to your backups, pause SCIM provisioning during the rollout, review nginz overrides for /list-users, and set galley.galleyArgs if galley runs with a CPU limit.",
+  "upgrade_from": ">=5.32.0",
+  "changes": [
+    {
+      "kind": "fixed",
+      "description": "Concurrent SCIM creates with the same external ID, email address or handle now create one user and send one invitation; the others get a 409 without side effects.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5801",
+        "https://github.com/wireapp/wire-server/commit/a8c4bf44fdaa57995e52345ac30c26e4eb221b8c"
+      ]
+    },
+    {
+      "kind": "changed",
+      "description": "SCIM invitation reservations are stored in Brig's PostgreSQL database only, even when no data was migrated from Cassandra. Add that database to your backups and restore procedures. A PostgreSQL outage interrupts invitation-backed SCIM creates; existing accounts and invitations are not affected.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5801",
+        "https://github.com/wireapp/wire-server/commit/a8c4bf44fdaa57995e52345ac30c26e4eb221b8c"
+      ]
+    },
+    {
+      "kind": "changed",
+      "description": "POST /list-users is rate limited per user by its own nginz zone, reqs_per_user_list_users: a burst of 60 requests, then 60 requests per minute. A replaced brig upstream list does not get the limit, and declaring a zone with the same name makes nginx fail to start.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5848",
+        "https://github.com/wireapp/wire-server/commit/b0ef56a2ab6ebaebce93736b75928cc899448afe"
+      ]
+    },
+    {
+      "kind": "changed",
+      "description": "galley starts with +RTS -N -RTS by default and uses one RTS capability per CPU core of the node, regardless of the pod's CPU limit. Set galley.galleyArgs to an explicit -N<k> to match a CPU limit.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5806",
+        "https://github.com/wireapp/wire-server/commit/32450903594101a54b03de4815834cbbdaa758bb",
+        "https://github.com/wireapp/wire-server/pull/5852",
+        "https://github.com/wireapp/wire-server/commit/be91d35b7fcfc47db93774d9f0e7eb2c080eb705"
+      ]
+    },
+    {
+      "kind": "fixed",
+      "description": "Clients added to MLS conversations by commits and external add proposals are validated more strictly. Adding a client for an existing member on a remote backend that cannot be reached now fails with 533 unreachable_backends.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5851",
+        "https://github.com/wireapp/wire-server/commit/263488cde28512beab8a75c95d042049b7638509",
+        "https://github.com/wireapp/wire-server/pull/5857",
+        "https://github.com/wireapp/wire-server/commit/2e11d9e619b83ad9f4716037910f74e309010890"
+      ]
+    },
+    {
+      "kind": "fixed",
+      "description": "Proposals from existing members of an MLS conversation are only accepted as part of a commit bundle.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5520",
+        "https://github.com/wireapp/wire-server/commit/f0dbb70e36710bc53ccb0d76139c0bff09294cc8"
+      ]
+    },
+    {
+      "kind": "fixed",
+      "description": "The fake-aws-s3 chart takes its minio and mc images from quay.io/wire/mirror-images, because the original images are gone.",
+      "breaking": false,
+      "links": [
+        "https://github.com/wireapp/wire-server/pull/5835",
+        "https://github.com/wireapp/wire-server/commit/9a11883e802f79571e59bdad490a2b0a4abe48de"
+      ]
+    }
+  ],
+  "migrations": [
+    {
+      "kind": "manual",
+      "automatic": false,
+      "description": "Add Brig's PostgreSQL database to your regular backups and restore procedures, alongside Cassandra.",
+      "order": "before upgrading",
+      "downtime": "none",
+      "reversible": true
+    },
+    {
+      "kind": "manual",
+      "automatic": false,
+      "description": "Pause SCIM provisioning and handle changes until every brig and spar pod runs the new version.",
+      "order": "during the rollout",
+      "downtime": "none",
+      "reversible": true
+    },
+    {
+      "kind": "schema",
+      "automatic": true,
+      "description": "SQL migration 20261127110319-scim-invitation-claim creates the PostgreSQL table of the SCIM invitation reservations, used right away.",
+      "order": "at startup",
+      "downtime": "none",
+      "reversible": true
+    }
+  ],
+  "configuration": [
+    {
+      "key": "galley.galleyArgs",
+      "change": "added",
+      "required": false,
+      "default": "[\"+RTS\", \"-N\", \"-RTS\"]",
+      "description": "Extra arguments passed to galley. -N ignores the pod's CPU limit: use -N<k> to match it."
+    },
+    {
+      "key": "nginz.nginx_conf.rate_limit_reqs_per_user_list_users",
+      "change": "added",
+      "required": false,
+      "default": "60r/m",
+      "description": "Rate of the per-user limit on POST /list-users."
+    },
+    {
+      "key": "nginz.nginx_conf.upstreams.brig",
+      "change": "changed",
+      "required": false,
+      "default": "the chart default list",
+      "description": "The /list-users entry gains specific_user_rate_limit, specific_user_rate_limit_burst (60) and unlimited_requests_endpoint. Only matters if you override the list."
+    },
+    {
+      "key": "fake-aws-s3: minio.image, minio.mcImage",
+      "change": "changed",
+      "required": false,
+      "default": "quay.io/wire/mirror-images/minio/minio and mc",
+      "description": "The images come from the Wire mirror. Only matters if you override them."
+    }
+  ]
+}
