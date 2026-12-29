@@ -60,7 +60,10 @@ instance Exception PostgresMigrationError
 
 runAllMigrations :: Pool -> Logger -> IO ()
 runAllMigrations pool logger = do
-  let session = do
+  -- Several services bootstrap the same schema concurrently. Take the lock
+  -- before opening any transaction so each runner sees committed migrations,
+  -- including creation of schema_migrations itself.
+  let session = withLock "wire-postgres-migrations" $ do
         Log.info logger $ Log.msg (Log.val "Running migrations")
         forM_ (MigrationInitialization : allMigrations) $ \migrationCmd -> do
           mErr <-
@@ -102,7 +105,9 @@ runAllMigrations pool logger = do
     withLock name migration = do
       let lockId = fromIntegral $ Hashable.hash name
 
-      void . retrying (constantDelay 1_000_000) (const $ pure . not) $ \_ ->
+      -- Stagger simultaneous service starts without adding a second per waiter.
+      let backoff = capDelay 250_000 (fullJitterBackoff 20_000)
+      void . retrying backoff (const $ pure . not) $ \_ ->
         Session.statement lockId tryLockNonTransactionMigration
 
       migRes <- migration
