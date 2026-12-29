@@ -119,6 +119,10 @@ spec:
         name: wire-server-enterprise
 
   restartPolicy: Never
+  {{- with .Values.dnsConfig }}
+  dnsConfig:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 
   initContainers:
   - name: integration-setup

@@ -7,6 +7,17 @@ image:
 # Optional extra arguments passed to federator (e.g. ["+RTS", "-M2g", "-RTS"])
 extraArgs: []
 
+# Optional pod dnsConfig. The resolver waits 5s by default before it retries a
+# lost DNS reply, which is as long as config.optSettings.tcpConnectionTimeout,
+# so a single lost reply can fail a request. To retry earlier:
+# dnsConfig:
+#   options:
+#     - name: timeout
+#       value: "1"
+#     - name: attempts
+#       value: "3"
+dnsConfig: {}
+
 service:
   internalFederatorPort: 8080
   externalFederatorPort: 8081

@@ -2,6 +2,8 @@ image:
   repository: quay.io/wire/integration
   tag: do-not-use
 
+dnsConfig: {}
+
 podSecurityContext:
   allowPrivilegeEscalation: false
   capabilities:
