@@ -470,9 +470,10 @@ testAddRemotesSomeUnreachable = do
     commit <- createAddCommit alice1 [bob, charlie]
     bundle <- createBundle commit
     let unreachable = Set.singleton charlieDomain
+    clientKeys <- withSignatureKeys [bob1]
     void
       $ withTempMockFederator'
-        ( receiveCommitMockByDomain [bob1]
+        ( receiveCommitMockByDomain clientKeys
             <|> mockUnreachableFor unreachable
             <|> welcomeMockByDomain [bobDomain]
         )
@@ -839,8 +840,9 @@ testAppMessageUnreachable = do
     void $ setupMLSGroup alice1
 
     commit <- createAddCommit alice1 [bob]
+    clientKeys <- withSignatureKeys [bob1]
     ([event], _) <-
-      withTempMockFederator' (receiveCommitMock [bob1] <|> welcomeMock) $
+      withTempMockFederator' (receiveCommitMock clientKeys <|> welcomeMock) $
         sendAndConsumeCommitBundle commit
 
     message <- createApplicationMessage alice1 "hi, bob!"
@@ -929,7 +931,8 @@ testRemoteToLocal = do
     kpb <- claimKeyPackages alice1 bob
     mp <- createAddCommit alice1 [bob]
 
-    let mock = receiveCommitMock [bob1] <|> welcomeMock <|> claimKeyPackagesMock kpb
+    clientKeys <- withSignatureKeys [bob1]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock <|> claimKeyPackagesMock kpb
     void . withTempMockFederator' mock $
       sendAndConsumeCommitBundle mp
 
@@ -976,7 +979,8 @@ testRemoteToLocalWrongConversation = do
     void $ setupMLSGroup alice1
     mp <- createAddCommit alice1 [bob]
 
-    let mock = receiveCommitMock [bob1] <|> welcomeMock
+    clientKeys <- withSignatureKeys [bob1]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock
     void . withTempMockFederator' mock $ sendAndConsumeCommitBundle mp
     traverse_ consumeWelcome (mpWelcome mp)
     message <- createApplicationMessage bob1 "hello from another backend"
@@ -1266,7 +1270,8 @@ testBackendRemoveProposalLocalConvRemoteUser = do
     (_, qcnv) <- setupMLSGroup alice1
     commit <- createAddCommit alice1 [bob]
 
-    let mock = receiveCommitMock [bob1, bob2] <|> welcomeMock <|> messageSentMock
+    clientKeys <- withSignatureKeys [bob1, bob2]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock <|> messageSentMock
     void . withTempMockFederator' mock $ do
       mlsBracket [alice1] $ \[wsA] -> do
         void $ sendAndConsumeCommitBundle commit
@@ -1412,7 +1417,8 @@ testBackendRemoveProposalLocalConvRemoteLeaver = do
     (_, qcnv) <- setupMLSGroup alice1
     commit <- createAddCommit alice1 [bob]
 
-    let mock = receiveCommitMock [bob1, bob2] <|> welcomeMock <|> messageSentMock
+    clientKeys <- withSignatureKeys [bob1, bob2]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock <|> messageSentMock
     bobClients <- getClientsFromGroupState alice1 bob
     void . withTempMockFederator' mock $ do
       mlsBracket [alice1] $ \[wsA] -> void $ do
@@ -1480,7 +1486,8 @@ testBackendRemoveProposalLocalConvRemoteClient = do
     commit <- createAddCommit alice1 [bob]
 
     [(_, idxBob1)] <- getClientsFromGroupState alice1 bob
-    let mock = receiveCommitMock [bob1] <|> welcomeMock <|> messageSentMock
+    clientKeys <- withSignatureKeys [bob1]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock <|> messageSentMock
     void . withTempMockFederator' mock $ do
       mlsBracket [alice1] $ \[wsA] -> void $ do
         void $ sendAndConsumeCommitBundle commit
@@ -1554,7 +1561,8 @@ testFederatedGetGroupInfo = do
     commit <- createAddCommit alice1 [bob]
     groupState <- assertJust (mpGroupInfo commit)
 
-    let mock = receiveCommitMock [bob1] <|> welcomeMock
+    clientKeys <- withSignatureKeys [bob1]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock
     void . withTempMockFederator' mock $ do
       void $ sendAndConsumeCommitBundle commit
 
@@ -1927,8 +1935,9 @@ testRemoteSubConvNotificationWhenUserJoins = do
 
     State.put s
 
+    clientKeys <- withSignatureKeys [bob1]
     void $
-      withTempMockFederator' (receiveCommitMock [bob1] <|> welcomeMock) $
+      withTempMockFederator' (receiveCommitMock clientKeys <|> welcomeMock) $
         createAddCommit alice1 [bob] >>= sendAndConsumeCommitBundle
 
 testSendMessageSubConv :: (HasCallStack) => TestM ()
@@ -2001,7 +2010,8 @@ testRemoteMemberGetSubConv isAMember = do
     kpb <- claimKeyPackages alice1 bob
     mp <- createAddCommit alice1 [bob]
 
-    let mock = receiveCommitMock [bob1] <|> welcomeMock <|> claimKeyPackagesMock kpb
+    clientKeys <- withSignatureKeys [bob1]
+    let mock = receiveCommitMock clientKeys <|> welcomeMock <|> claimKeyPackagesMock kpb
     void . withTempMockFederator' mock $
       sendAndConsumeCommitBundle mp
 
