@@ -43,7 +43,8 @@ module Text.XML.DSig
 where
 
 import Control.Arrow.ArrowTree qualified as Arr
-import Control.Exception (ErrorCall (ErrorCall), SomeException, handle, throwIO, try)
+import Control.Concurrent (runInBoundThread)
+import Control.Exception (ErrorCall (ErrorCall), SomeException, bracket_, handle, throwIO, try)
 import Control.Lens
 import Control.Monad
 import Control.Monad.Except
@@ -71,14 +72,14 @@ import Data.Map qualified as Map
 import Data.String.Conversions
 import Data.UUID as UUID
 import Data.X509 qualified as X509
+import Foreign.Ptr (FunPtr, Ptr, nullPtr)
+import Foreign.Storable (peek)
 import GHC.Stack
 import Network.URI (URI (..), parseRelativeReference)
 import Network.Wai.Utilities.Exception
 import SAML2.XML qualified as HS hiding (Node, URI)
 import SAML2.XML.Canonical qualified as HS
 import SAML2.XML.Signature qualified as HS
-import System.IO (stderr, stdout)
-import System.IO.Silently (hCapture)
 import System.IO.Unsafe (unsafePerformIO)
 import System.Random (mkStdGen, random)
 import Text.XML as XML
@@ -236,8 +237,8 @@ mkSignCredsWithCertWithLifespan validSinceRaw validUntilRaw size = do
 --
 -- NB: The call to 'unsafePerformIO' in this function is sound under the assumption that
 -- 'verifyIO' has no effects in 'IO' other than throwing 'SomeException' (which are captured
--- by 'try'.  Technically, it does have other effects, like opening temp files for capturing
--- stderr (if any), but we do not care about those.  The only thing we care about is that the
+-- by 'try'.  Technically, it does have other effects, like changing the error state libxml2
+-- keeps per OS thread, but we do not care about those.  The only thing we care about is that the
 -- conceptually pure function of validating a signature will either be called twice with the
 -- same arguments and return the same result value, or not be called a second time with the
 -- same arguments, in which case that same value will be used.
@@ -266,17 +267,55 @@ verifyRoot creds el = do
 -- | Try a list of creds against a document.  If all fail, return a list of errors for each cert; if
 -- *any* succeed, return the empty list.
 verifyIO :: NonEmpty SignCreds -> LBS -> String -> IO (SignCreds, Either HS.SignatureError HXTC.XmlTree)
-verifyIO creds el sid = capture' $ do
+verifyIO creds el sid = failOnLibxml2Diagnostic $ do
   results <- NL.zip creds <$> forM creds (\cred -> verifyIO' cred el sid)
   case NL.filter (isRight . snd) results of
     [result] -> pure result
     _ -> throwIO . ErrorCall $ "all credentials failed to verify signature"
-  where
-    capture' :: IO a -> IO a
-    capture' action =
-      hCapture [stdout, stderr] action >>= \case
-        ("", out) -> pure out
-        (noise, _) -> throwIO . ErrorCall $ "noise on stdout/stderr from hsaml2 package: " <> noise
+
+-- | libxml2 reports some problems, like undeclared namespace prefixes or invalid xml:id values,
+-- only as diagnostics: it still returns a document, and hsaml2 carries on with it.  Such documents
+-- must be rejected.  They are not trusted yet, so libxml2 must not print excerpts of them.  The
+-- last diagnostic and the error handler are stored per OS thread, hence 'runInBoundThread'.
+failOnLibxml2Diagnostic :: IO a -> IO a
+failOnLibxml2Diagnostic action = runInBoundThread . withoutLibxml2Output $ do
+  xmlResetLastError
+  result <- action
+  diagnostic <- xmlGetLastError
+  when (diagnostic /= nullPtr) . throwIO . ErrorCall $
+    "libxml2 reported a problem with the signed document"
+  pure result
+
+withoutLibxml2Output :: IO a -> IO a
+withoutLibxml2Output action = do
+  handler <- peek =<< xmlStructuredError
+  context <- peek =<< xmlStructuredErrorContext
+  bracket_
+    (xmlSetStructuredErrorFunc nullPtr ignoreLibxml2Error)
+    (xmlSetStructuredErrorFunc context handler)
+    action
+
+data XmlError
+
+type XmlErrorHandler = Ptr () -> Ptr XmlError -> IO ()
+
+foreign import ccall unsafe "&saml2_web_sso_ignore_libxml2_error"
+  ignoreLibxml2Error :: FunPtr XmlErrorHandler
+
+foreign import ccall unsafe "xmlSetStructuredErrorFunc"
+  xmlSetStructuredErrorFunc :: Ptr () -> FunPtr XmlErrorHandler -> IO ()
+
+foreign import ccall unsafe "__xmlStructuredError"
+  xmlStructuredError :: IO (Ptr (FunPtr XmlErrorHandler))
+
+foreign import ccall unsafe "__xmlStructuredErrorContext"
+  xmlStructuredErrorContext :: IO (Ptr (Ptr ()))
+
+foreign import ccall unsafe "xmlResetLastError"
+  xmlResetLastError :: IO ()
+
+foreign import ccall unsafe "xmlGetLastError"
+  xmlGetLastError :: IO (Ptr XmlError)
 
 verifyIO' :: SignCreds -> LBS -> String -> IO (Either HS.SignatureError HXTC.XmlTree)
 verifyIO' (SignCreds SignDigestSha256 (SignKeyRSA key)) el sid = runExceptT $ do

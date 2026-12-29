@@ -1,0 +1,1 @@
+Unrelated process output no longer makes signature verification fail for valid SAML logins.

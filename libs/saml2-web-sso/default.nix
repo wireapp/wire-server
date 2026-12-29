@@ -37,6 +37,7 @@
 , invertible-hxt
 , lens
 , lib
+, libxml2
 , mtl
 , network-uri
 , openapi3
@@ -118,7 +119,6 @@ mkDerivation {
     servant
     servant-multipart
     servant-server
-    silently
     string-conversions
     temporary
     text
@@ -138,6 +138,7 @@ mkDerivation {
     xml-hamlet
     yaml
   ];
+  libraryPkgconfigDepends = [ libxml2 ];
   testHaskellDepends = [
     aeson
     base
@@ -162,6 +163,7 @@ mkDerivation {
     QuickCheck
     schema-profunctor
     servant-server
+    silently
     string-conversions
     text
     time-hourglass
