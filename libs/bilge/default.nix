@@ -11,6 +11,7 @@
 , cookie
 , errors
 , exceptions
+, hspec
 , http-client
 , http-types
 , imports
@@ -27,6 +28,7 @@
 , wai
 , wai-extra
 , wai-utilities
+, warp
 , wire-otel
 }:
 mkDerivation {
@@ -58,6 +60,16 @@ mkDerivation {
     wai-extra
     wai-utilities
     wire-otel
+  ];
+  testHaskellDepends = [
+    aeson
+    bytestring
+    hspec
+    http-client
+    http-types
+    imports
+    wai
+    warp
   ];
   description = "Library for composing HTTP requests";
   license = lib.licenses.agpl3Only;
