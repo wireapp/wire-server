@@ -468,6 +468,8 @@ library
     Wire.ProposalStore
     Wire.ProposalStore.Cassandra
     Wire.ProposalStore.Postgres
+    Wire.ProviderServiceStore
+    Wire.ProviderServiceStore.Cassandra
     Wire.RateLimit
     Wire.RateLimit.Interpreter
     Wire.Reporter
