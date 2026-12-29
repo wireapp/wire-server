@@ -71,7 +71,9 @@ library
     Wire.API.Allowlists
     Wire.API.ApplyMods
     Wire.API.Asset
+    Wire.API.AuditLog.Actor
     Wire.API.AuditLog.Event
+    Wire.API.AuditLog.Trigger
     Wire.API.BackgroundJobs
     Wire.API.Bot
     Wire.API.Bot.Service
@@ -724,6 +726,7 @@ test-suite wire-api-tests
   -- cabal-fmt: expand test/unit
   other-modules:
     Paths_wire_api
+    Test.Wire.API.AuditLog.Actor
     Test.Wire.API.AuditLog.Event
     Test.Wire.API.Call.Config
     Test.Wire.API.Conversation
