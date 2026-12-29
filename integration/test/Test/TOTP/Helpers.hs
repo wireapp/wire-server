@@ -34,18 +34,3 @@ credentialIdPlaceholder = "0f2e1b9c-6c6c-4a0e-9a3f-17a2cf15a001"
 responseHeader :: String -> Response -> Maybe ByteString
 responseHeader name resp =
   snd <$> find ((CI.mk (BSChar8.pack name) ==) . fst) resp.headers
-
--- | @xxxx-xxxx-xxxx-xxxx@ in Crockford base32 (no I, L, O, U).
-isRecoveryCodeShaped :: String -> Bool
-isRecoveryCodeShaped s =
-  (length groups == 4)
-    && all ((== 4) . length) groups
-    && all (all (`elem` crockford)) groups
-  where
-    crockford :: String
-    crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-    groups = splitOnDash s
-    splitOnDash t = case break (== '-') t of
-      (g, []) -> [g]
-      (g, _ : rest) -> g : splitOnDash rest
