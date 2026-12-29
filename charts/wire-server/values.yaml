@@ -120,6 +120,7 @@ galley:
       scimExternalIds: cassandra
       scimUserMeta: cassandra
       proposals: cassandra
+      providerPassword: cassandra
 
     settings:
       httpPoolSize: 128
