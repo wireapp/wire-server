@@ -53,33 +53,42 @@ data BrigBehavior
   = BrigCrashes
   | BrigUnused
 
+-- | The validation to run: 'checkClients' for MLS conversations,
+-- 'checkAddedClients' for those in the mixed migration state.
+data Check
+  = AllClients
+  | AddedClients
+  deriving stock (Bounded, Enum, Show)
+
 spec :: Spec
 spec = describe "Wire.ConversationSubsystem.MLS.CheckClients" do
-  it "aborts the commit when a concurrent brig client-data fetch crashes" $ do
-    result <- runCheckClients BrigCrashes
-    case result of
-      Right (Left (InternalErrorWithDescription _)) -> pure ()
-      _ ->
-        expectationFailure $
-          "expected InternalErrorWithDescription, got: " <> show result
+  for_ [minBound .. maxBound] $ \check -> describe (show check) do
+    it "aborts the commit when a concurrent brig client-data fetch crashes" $ do
+      result <- runCheck check BrigCrashes
+      case result of
+        Right (Left (InternalErrorWithDescription _)) -> pure ()
+        _ ->
+          expectationFailure $
+            "expected InternalErrorWithDescription, got: " <> show result
 
-  it "still treats a hushed FederationError as user-unreachable" $ do
-    result <- runCheckClients BrigUnused
-    case result of
-      Right (Right unreachable) ->
-        fmap qUnqualified unreachable `shouldBe` [userId]
-      _ ->
-        expectationFailure $
-          "expected unreachable user, got: " <> show result
+    it "still treats a hushed FederationError as user-unreachable" $ do
+      result <- runCheck check BrigUnused
+      case result of
+        Right (Right unreachable) ->
+          fmap qUnqualified unreachable `shouldBe` [userId]
+        _ ->
+          expectationFailure $
+            "expected unreachable user, got: " <> show result
 
--- | Runs 'checkClients' with a layering that mirrors galley's production
+-- | Runs the given check with a layering that mirrors galley's production
 -- stack (cf. Galley.App): all pure error interpreters ('runError' and
 -- 'runErrorS') sit outside 'asyncToIOFinal', so an 'Error'-effect throw
 -- inside a spawned child collapses to 'Nothing' instead of propagating.
-runCheckClients ::
+runCheck ::
+  Check ->
   BrigBehavior ->
   IO (Either TestBrigFailure (Either InternalError [Qualified UserId]))
-runCheckClients behavior =
+runCheck check behavior =
   runFinal @IO
     . runError @TestBrigFailure
     . runError @InternalError
@@ -91,7 +100,15 @@ runCheckClients behavior =
     . embedToFinal @IO
     . interpretTestBrig behavior
     . interpretTestFederation
-    $ checkClients lConv csSuite groupId (Epoch 0) (newCM (qUserId behavior))
+    $ ( case check of
+          AllClients -> checkClients
+          AddedClients -> checkAddedClients
+      )
+      lConv
+      csSuite
+      groupId
+      (Epoch 0)
+      (newCM (qUserId behavior))
 
 interpretTestBrig ::
   (Polysemy.Member (Error TestBrigFailure) r) =>

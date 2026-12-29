@@ -38,7 +38,7 @@ import Wire.API.MLS.SubConversation
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.ConversationStore
 import Wire.ConversationStore.MLS.Types
-import Wire.ConversationSubsystem.MLS.CheckClients
+import Wire.ConversationSubsystem.MLS.ClientInfo
 import Wire.FederationAPIAccess (FederationAPIAccess)
 import Wire.StoredConversation
 
