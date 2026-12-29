@@ -4,6 +4,9 @@ image:
   repository: quay.io/wire/wire-server-enterprise
   tag: do-not-use
 
+# Optional extra arguments passed to wire-server-enterprise (e.g. ["+RTS", "-M2g", "-RTS"])
+extraArgs: []
+
 resources:
   requests:
     memory: "200Mi"

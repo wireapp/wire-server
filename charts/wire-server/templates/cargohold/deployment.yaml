@@ -46,6 +46,8 @@ spec:
         - name: cargohold
           image: "{{ .Values.cargohold.image.repository }}:{{ .Values.cargohold.image.tag }}"
           imagePullPolicy: {{ default "" .Values.cargohold.imagePullPolicy | quote }}
+          args:
+            {{- toYaml .Values.cargohold.cargoholdArgs | nindent 12 }}
         {{- if eq (include "includeSecurityContext" .) "true" }}
           securityContext:
             {{- toYaml .Values.cargohold.podSecurityContext | nindent 12 }}

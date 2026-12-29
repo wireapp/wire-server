@@ -46,6 +46,8 @@ spec:
         - name: spar
           image: "{{ .Values.spar.image.repository }}:{{ .Values.spar.image.tag }}"
           imagePullPolicy: {{ default "" .Values.spar.imagePullPolicy | quote }}
+          args:
+            {{- toYaml .Values.spar.sparArgs | nindent 12 }}
         {{- if eq (include "includeSecurityContext" .) "true" }}
           securityContext:
             {{- toYaml .Values.spar.podSecurityContext | nindent 12 }}

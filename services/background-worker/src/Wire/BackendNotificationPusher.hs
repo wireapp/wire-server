@@ -133,7 +133,7 @@ pushNotification runningFlag targetDomain (msg, envelope) = do
         -- we are trying to cleanup workers for a shutdown, this will call will block
         -- and prevent the message from being sent out as we are tearing down resources.
         -- This removes one way that a message might be delivered twice.
-        UnliftIO.bracket_ (takeMVar runningFlag) (putMVar runningFlag ()) go
+        withMVar runningFlag (const go)
   where
     go :: AppT IO ()
     go = case A.eitherDecode @(PayloadBundle 'Brig) (Q.msgBody msg) of

@@ -225,7 +225,7 @@ claimPrekeyImpl u c = do
   mClaimedKey <-
     inputs (.prekeyLocking) >>= \case
       -- Use random prekey selection strategy
-      Left localLock -> embedFinal $ withLocalLock localLock $ do
+      Left localLock -> embedFinal $ withMVar localLock $ \_ -> do
         prekeys <- C.runClient cas $ retry x1 $ query userPrekeys (params LocalQuorum (u, c))
         prekey <- pickRandomPrekey prekeys
         C.runClient cas $ traverse removeAndReturnPreKey prekey

@@ -4,6 +4,9 @@ image:
   repository: quay.io/wire/federator
   tag: do-not-use
 
+# Optional extra arguments passed to federator (e.g. ["+RTS", "-M2g", "-RTS"])
+extraArgs: []
+
 service:
   internalFederatorPort: 8080
   externalFederatorPort: 8081
