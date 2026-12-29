@@ -485,6 +485,15 @@ spec = describe "ClientSubsystem.Interpreter" do
            in expectRight testResult.result $ \m ->
                 let clientMap = m.getUserClientPrekeyMap.userClientMap
                  in Map.size clientMap === length testData
+
+  prop "claim local multi prekey bundles includes a user requested with no clients" $ \user ->
+    let uid = user.id
+        userClients = UserClients (Map.singleton uid Set.empty)
+        testResult =
+          runClientSubsystemTest [user] do
+            claimLocalMultiPrekeyBundles (ProtectedUser uid) userClients
+     in expectRight testResult.result $ \m ->
+          m.getUserClientPrekeyMap.userClientMap === Map.singleton uid Map.empty
   where
     toUserClients (user, FakeLastPrekey lpk) = (user.id, Set.fromList [clientIdFromPrekey (unpackLastPrekey lpk)])
 

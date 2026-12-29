@@ -48,6 +48,7 @@ import Wire.API.User.Client.Prekey
 import Wire.API.UserMap
 import Wire.ClientStore (ClientStore (..), DuplicateMLSPublicKey (..))
 import Wire.ClientStore.DynamoDB
+import Wire.Sem.Concurrency
 import Wire.Sem.Logger qualified as Log
 import Wire.Sem.Metrics (Metrics)
 
@@ -59,7 +60,8 @@ data ClientStoreCassandraEnv = ClientStoreCassandraEnv
 interpretClientStoreCassandra ::
   ( Member TinyLog r,
     Member (Final IO) r,
-    Member Metrics r
+    Member Metrics r,
+    Member (Concurrency 'Unsafe) r
   ) =>
   ClientStoreCassandraEnv -> InterpreterFor ClientStore r
 interpretClientStoreCassandra env =
@@ -84,6 +86,7 @@ interpretClientStoreCassandra env =
       -- Proteus
       UpdatePrekeys uid cid prekeys -> runCasClient $ updatePrekeysImpl uid cid prekeys
       ClaimPrekey uid cid -> claimPrekeyImpl uid cid
+      ClaimPrekeyBulk pairs -> claimPrekeyBulkImpl pairs
       -- MLS
       AddMLSPublicKeys uid cid keys -> addMLSPublicKeysImpl uid cid keys
       LookupMLSPublicKey uid cid scheme -> runCasClient $ lookupMLSPublicKeyImpl uid cid scheme
@@ -225,37 +228,89 @@ claimPrekeyImpl u c = do
   mClaimedKey <-
     inputs (.prekeyLocking) >>= \case
       -- Use random prekey selection strategy
-      Left localLock -> embedFinal $ withMVar localLock $ \_ -> do
-        prekeys <- C.runClient cas $ retry x1 $ query userPrekeys (params LocalQuorum (u, c))
-        prekey <- pickRandomPrekey prekeys
-        C.runClient cas $ traverse removeAndReturnPreKey prekey
+      Left localLock -> embedFinal $ withMVar localLock $ \_ -> claimWithLocalLock cas u c
       -- Use DynamoDB based optimistic locking strategy
-      Right optLockEnv -> runInputConst optLockEnv . withOptLock u c . embedFinal . C.runClient cas $ do
-        prekey <- retry x1 $ query1 userPrekey (params LocalQuorum (u, c))
-        traverse removeAndReturnPreKey prekey
+      Right optLockEnv -> runInputConst optLockEnv $ claimWithOptLock cas u c
+  logLastResortUsage u c mClaimedKey
+  pure mClaimedKey
+
+-- | Bulk variant of 'claimPrekeyImpl'. Under the random-selection (MVar)
+-- strategy, the lock is acquired once for the whole batch instead of once
+-- per pair, so a bulk claim no longer serializes on the global 'MVar' as
+-- many times as it has clients; the per-pair Cassandra queries still run,
+-- but concurrently, under that single lock. The DynamoDB optimistic-lock
+-- strategy is already per-'(UserId, ClientId)', so pairs are simply claimed
+-- concurrently.
+claimPrekeyBulkImpl ::
+  forall r.
+  ( Member (Final IO) r,
+    Member (Input ClientStoreCassandraEnv) r,
+    Member Metrics r,
+    Member TinyLog r,
+    Member (Concurrency 'Unsafe) r
+  ) =>
+  [(UserId, ClientId)] ->
+  Sem r (Map (UserId, ClientId) ClientPrekey)
+claimPrekeyBulkImpl pairs = do
+  cas <- inputs (.casClient)
+  results <-
+    inputs (.prekeyLocking) >>= \case
+      Left localLock ->
+        embedFinal $
+          withMVar localLock $ \_ ->
+            pooledMapConcurrentlyN 16 (\(u, c) -> ((u, c),) <$> claimWithLocalLock cas u c) pairs
+      Right optLockEnv ->
+        runInputConst optLockEnv $
+          unsafePooledMapConcurrentlyN 16 (\(u, c) -> ((u, c),) <$> claimWithOptLock cas u c) pairs
+  let claimed = Map.fromList [(k, pk) | (k, Just pk) <- results]
+  for_ pairs $ \(u, c) -> logLastResortUsage u c (Map.lookup (u, c) claimed)
+  pure claimed
+
+claimWithLocalLock :: ClientState -> UserId -> ClientId -> IO (Maybe ClientPrekey)
+claimWithLocalLock cas u c = do
+  prekeys <- C.runClient cas $ retry x1 $ query userPrekeys (params LocalQuorum (u, c))
+  prekey <- pickRandomPrekey prekeys
+  C.runClient cas $ traverse (removeAndReturnPreKey u c) prekey
+
+claimWithOptLock ::
+  ( Member (Final IO) r,
+    Member (Input OptimisticLockEnv) r,
+    Member Metrics r,
+    Member TinyLog r
+  ) =>
+  ClientState ->
+  UserId ->
+  ClientId ->
+  Sem r (Maybe ClientPrekey)
+claimWithOptLock cas u c =
+  withOptLock u c . embedFinal . C.runClient cas $ do
+    prekey <- retry x1 $ query1 userPrekey (params LocalQuorum (u, c))
+    traverse (removeAndReturnPreKey u c) prekey
+
+logLastResortUsage :: (Member TinyLog r) => UserId -> ClientId -> Maybe ClientPrekey -> Sem r ()
+logLastResortUsage u c mClaimedKey =
   when (fmap (.prekeyData.prekeyId) mClaimedKey == Just lastPrekeyId) $
     Log.debug $
       field "user" (toByteString u)
         . field "client" (toByteString c)
         . msg (val "last resort prekey used")
-  pure mClaimedKey
-  where
-    removeAndReturnPreKey :: (PrekeyId, Text) -> C.Client ClientPrekey
-    removeAndReturnPreKey (i, k) = do
-      when (i /= lastPrekeyId) $
-        retry x1 $
-          write removePrekey (params LocalQuorum (u, c, i))
-      pure $ ClientPrekey c (UncheckedPrekeyBundle i k)
 
-    pickRandomPrekey :: [(PrekeyId, Text)] -> IO (Maybe (PrekeyId, Text))
-    pickRandomPrekey [] = pure Nothing
-    -- unless we only have one key left
-    pickRandomPrekey [pk] = pure $ Just pk
-    -- pick among list of keys, except lastPrekeyId
-    pickRandomPrekey pks = do
-      let pks' = filter (\k -> fst k /= lastPrekeyId) pks
-      ind <- randomRIO (0, length pks' - 1)
-      pure $ atMay pks' ind
+removeAndReturnPreKey :: UserId -> ClientId -> (PrekeyId, Text) -> C.Client ClientPrekey
+removeAndReturnPreKey u c (i, k) = do
+  when (i /= lastPrekeyId) $
+    retry x1 $
+      write removePrekey (params LocalQuorum (u, c, i))
+  pure $ ClientPrekey c (UncheckedPrekeyBundle i k)
+
+pickRandomPrekey :: [(PrekeyId, Text)] -> IO (Maybe (PrekeyId, Text))
+pickRandomPrekey [] = pure Nothing
+-- unless we only have one key left
+pickRandomPrekey [pk] = pure $ Just pk
+-- pick among list of keys, except lastPrekeyId
+pickRandomPrekey pks = do
+  let pks' = filter (\k -> fst k /= lastPrekeyId) pks
+  ind <- randomRIO (0, length pks' - 1)
+  pure $ atMay pks' ind
 
 lookupMLSPublicKeyImpl ::
   (MonadClient m) =>

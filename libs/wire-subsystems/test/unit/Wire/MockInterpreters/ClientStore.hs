@@ -128,6 +128,9 @@ handleClientStore = \case
         prekey : rest -> do
           modifyStoredClient uid cid \stored' -> stored' {prekeys = rest}
           pure (Just (ClientPrekey cid prekey))
+  ClaimPrekeyBulk pairs -> do
+    claimed <- for pairs $ \(uid, cid) -> ((uid, cid),) <$> handleClientStore (ClaimPrekey uid cid)
+    pure $ Map.fromList [(k, pk) | (k, Just pk) <- claimed]
   AddMLSPublicKeys uid cid keys -> do
     modifyStoredClient uid cid \stored ->
       let merged = Map.union stored.client.clientMLSPublicKeys (Map.fromList keys)
