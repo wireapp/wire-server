@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Lists the wire-server images the packaged charts deploy at TAG: every image
-whose tag make release-chart stamped with the version, found in the values files
-under CHARTS_DIR (the umbrella chart, its local subcharts and the other charts).
-Prints one repository per line, without tag, sorted; writes images=<space
-separated> to GITHUB_OUTPUT when set."""
+"""Lists the wire-server images to promote. Finds images stamped with TAG by
+make release-chart in values files under CHARTS_DIR and includes the standalone
+zauth CLI image. Prints sorted repositories without tags and writes
+images=<space separated> to GITHUB_OUTPUT when set."""
 import os
 import sys
 
@@ -55,6 +54,7 @@ def main():
     for required in ("quay.io/wire/brig", "quay.io/wire/nginz", "quay.io/wire/wire-server-enterprise"):
         if required not in found:
             die(f"{required} is not stamped with {tag} in {charts_dir}: the charts were not packaged at that version")
+    found.add("quay.io/wire/zauth")
     images = sorted(found)
     print("\n".join(images))
     output = os.environ.get("GITHUB_OUTPUT")
