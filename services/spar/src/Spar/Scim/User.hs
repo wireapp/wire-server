@@ -600,6 +600,7 @@ createValidScimUser tokeninfo@ScimTokenInfo {stiTeam} vsu@(ST.ValidScimUser {..}
     )
     logScimUserId
     $ do
+      assertExternalIdHasNoNul externalId
       previousOwner <-
         lift (ScimExternalIdStore.lookupStatus stiTeam externalId) >>= \case
           Just (uid, ScimUserCreated) ->
@@ -733,6 +734,9 @@ updateValidScimUser tokinfo@ScimTokenInfo {stiTeam} uid nvsu =
         Scim.getUser tokinfo uid
       oldValidScimUser :: ST.ValidScimUser <-
         validateScimUser "recover-old-value" tokinfo . Scim.value . Scim.thing $ oldScimStoredUser
+
+      when (nvsu.externalId.validScimIdExternal /= oldValidScimUser.externalId.validScimIdExternal) $
+        assertExternalIdHasNoNul nvsu.externalId
 
       -- if the locale of the new valid SCIM user is not set,
       -- we set it to default value from brig
@@ -981,6 +985,15 @@ calculateVersion uid usr = Scim.Weak (Text.pack (show h))
   where
     h :: Digest SHA256
     h = hashlazy (Aeson.encode (Scim.WithId uid usr))
+
+-- | PostgreSQL cannot store NUL.
+assertExternalIdHasNoNul :: (Monad m) => ST.ValidScimId -> Scim.ScimHandler m ()
+assertExternalIdHasNoNul veid =
+  when (Text.elem '\NUL' veid.validScimIdExternal) $
+    throwError $
+      Scim.badRequest
+        Scim.InvalidValue
+        (Just "externalId must not contain the NUL character")
 
 -- |
 -- Check that the UserRef is not taken.
