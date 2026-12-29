@@ -17,6 +17,7 @@
 
 module Wire.ConversationSubsystem.MLS.CheckClientsSpec (spec) where
 
+import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Domain (Domain (..))
 import Data.Id
 import Data.Map qualified as Map
@@ -33,7 +34,7 @@ import Wire.API.Conversation.Protocol
 import Wire.API.Error (runErrorS)
 import Wire.API.Error.Galley (GalleyError (MLSIdentityMismatch), MLSProtocolError)
 import Wire.API.Federation.Client (FederatorClient)
-import Wire.API.Federation.Error (FederationError (..))
+import Wire.API.Federation.Error (FederationError (..), FederatorClientError (..))
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage (KeyPackage)
 import Wire.API.MLS.LeafNode (LeafIndex)
@@ -43,7 +44,7 @@ import Wire.ConversationStore.MLS.Types
 import Wire.ConversationSubsystem.Errors (ConversationSubsystemError (..))
 import Wire.ConversationSubsystem.MLS.CheckClients
 import Wire.FederationAPIAccess (FederationAPIAccess (..))
-import Wire.MockInterpreters.TinyLog (noopLogger)
+import Wire.Sem.Logger.TinyLog (LogRecorder (..), newLogRecorder, recordLogs)
 import Wire.StoredConversation (MLSMigrationState (..))
 
 data TestBrigFailure = TestBrigFailure
@@ -56,7 +57,7 @@ data BrigBehavior
 spec :: Spec
 spec = describe "Wire.ConversationSubsystem.MLS.CheckClients" do
   it "aborts the commit when a concurrent brig client-data fetch crashes" $ do
-    result <- runCheckClients BrigCrashes
+    (_, result) <- runCheckClients BrigCrashes
     case result of
       Right (Left (InternalErrorWithDescription _)) -> pure ()
       _ ->
@@ -64,7 +65,7 @@ spec = describe "Wire.ConversationSubsystem.MLS.CheckClients" do
           "expected InternalErrorWithDescription, got: " <> show result
 
   it "still treats a hushed FederationError as user-unreachable" $ do
-    result <- runCheckClients BrigUnused
+    (_, result) <- runCheckClients BrigUnused
     case result of
       Right (Right unreachable) ->
         fmap qUnqualified unreachable `shouldBe` [userId]
@@ -72,26 +73,38 @@ spec = describe "Wire.ConversationSubsystem.MLS.CheckClients" do
         expectationFailure $
           "expected unreachable user, got: " <> show result
 
+  it "logs why a user is unreachable" $ do
+    (logs, _) <- runCheckClients BrigUnused
+    case logs of
+      [line] -> do
+        line `shouldContain` "other.example.com"
+        line `shouldContain` "Endpoint version mismatch in federation client"
+      _ -> expectationFailure $ "expected one log line, got: " <> show logs
+
 -- | Runs 'checkClients' with a layering that mirrors galley's production
 -- stack (cf. Galley.App): all pure error interpreters ('runError' and
 -- 'runErrorS') sit outside 'asyncToIOFinal', so an 'Error'-effect throw
 -- inside a spawned child collapses to 'Nothing' instead of propagating.
 runCheckClients ::
   BrigBehavior ->
-  IO (Either TestBrigFailure (Either InternalError [Qualified UserId]))
-runCheckClients behavior =
-  runFinal @IO
-    . runError @TestBrigFailure
-    . runError @InternalError
-    . (fmap (fromMaybe (error "unexpected MLSIdentityMismatch")) . runErrorS @'MLSIdentityMismatch)
-    . (fmap (either (error "unexpected ConversationSubsystemError") id) . runError @ConversationSubsystemError)
-    . (fmap (either (error "unexpected MLSProtocolError") id) . runError @MLSProtocolError)
-    . noopLogger
-    . asyncToIOFinal
-    . embedToFinal @IO
-    . interpretTestBrig behavior
-    . interpretTestFederation
-    $ checkClients lConv csSuite groupId (Epoch 0) (newCM (qUserId behavior))
+  IO ([String], Either TestBrigFailure (Either InternalError [Qualified UserId]))
+runCheckClients behavior = do
+  recorder <- newLogRecorder
+  result <-
+    runFinal @IO
+      . embedToFinal @IO
+      . runError @TestBrigFailure
+      . runError @InternalError
+      . (fmap (fromMaybe (error "unexpected MLSIdentityMismatch")) . runErrorS @'MLSIdentityMismatch)
+      . (fmap (either (error "unexpected ConversationSubsystemError") id) . runError @ConversationSubsystemError)
+      . (fmap (either (error "unexpected MLSProtocolError") id) . runError @MLSProtocolError)
+      . recordLogs recorder
+      . asyncToIOFinal
+      . interpretTestBrig behavior
+      . interpretTestFederation
+      $ checkClients lConv csSuite groupId (Epoch 0) (newCM (qUserId behavior))
+  logs <- readIORef recorder.recordedLogs
+  pure (LBS8.unpack . snd <$> logs, result)
 
 interpretTestBrig ::
   (Polysemy.Member (Error TestBrigFailure) r) =>
@@ -113,7 +126,7 @@ interpretTestFederation =
     -- Mirrors the production federation failure path: getRemoteMLSClients
     -- throws the returned FederationError in client code, where
     -- getClientData hushes it into an inner 'Nothing'.
-    RunFederatedEither _ _ -> pure (Left FederationNotImplemented)
+    RunFederatedEither _ _ -> pure (Left (FederationCallFailure FederatorClientVersionMismatch))
     _ -> error "unexpected FederationAPIAccess call in test"
 
 ownDomain :: Domain

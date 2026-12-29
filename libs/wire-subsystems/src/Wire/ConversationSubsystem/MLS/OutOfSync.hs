@@ -29,6 +29,7 @@ import Imports
 import Polysemy
 import Polysemy.Error
 import Polysemy.Input
+import Polysemy.TinyLog (TinyLog)
 import Wire.API.Error.Galley
 import Wire.API.Federation.Client (FederatorClient)
 import Wire.API.MLS.CipherSuite
@@ -47,7 +48,8 @@ checkConversationOutOfSync ::
     Member BrigAPIAccess r,
     Member (FederationAPIAccess FederatorClient) r,
     Member (Error MLSOutOfSyncError) r,
-    Member (Input EnableOutOfSyncCheck) r
+    Member (Input EnableOutOfSyncCheck) r,
+    Member TinyLog r
   ) =>
   Set (Qualified UserId) ->
   Local ConvOrSubConv ->
@@ -68,7 +70,8 @@ checkConversationOutOfSync newMembers lConvOrSub ciphersuite = case tUnqualified
 
 checkOutOfSyncUser ::
   ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r
+    Member (FederationAPIAccess FederatorClient) r,
+    Member TinyLog r
   ) =>
   Local x ->
   CipherSuiteTag ->

@@ -1,0 +1,1 @@
+The federator and integration charts accept `dnsConfig`, for example to retry lost DNS replies before the TCP connection timeout. Failures to fetch the MLS clients of a remote user while processing a commit are now logged.

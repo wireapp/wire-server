@@ -675,6 +675,12 @@ spar:
 
 federator:
   replicaCount: 1
+  dnsConfig:
+    options:
+      - name: timeout
+        value: "1"
+      - name: attempts
+        value: "3"
   resources:
     requests:
       cpu: "1"
@@ -771,6 +777,12 @@ background-worker:
       password: {{ .Values.rabbitmqPassword }}
 
 integration:
+  dnsConfig:
+    options:
+      - name: timeout
+        value: "1"
+      - name: attempts
+        value: "3"
   envoy:
     enabled: {{ ne (env "WIRE_INGRESS_MODE") "nginx" }}
     controllerNamespace: {{ env "ENVOY_GATEWAY_NAMESPACE" }}

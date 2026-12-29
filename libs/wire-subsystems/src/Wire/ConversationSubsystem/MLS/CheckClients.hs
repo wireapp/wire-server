@@ -23,7 +23,8 @@ module Wire.ConversationSubsystem.MLS.CheckClients
 where
 
 import Control.Comonad
-import Control.Error.Util (hush)
+import Data.Aeson qualified as A
+import Data.Domain (domainText)
 import Data.Id
 import Data.Map qualified as Map
 import Data.Qualified
@@ -36,6 +37,8 @@ import Polysemy.Async (Async)
 import Polysemy.Async qualified as P
 import Polysemy.Error
 import Polysemy.TinyLog (TinyLog)
+import Polysemy.TinyLog qualified as P
+import System.Logger.Class qualified as Logger
 import Wire.API.Error.Galley
 import Wire.API.Federation.Client (FederatorClient)
 import Wire.API.Federation.Error
@@ -204,12 +207,19 @@ mkClientData clientInfo =
 -- | Get list of mls clients from Brig (local or remote).
 getClientData ::
   ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r
+    Member (FederationAPIAccess FederatorClient) r,
+    Member TinyLog r
   ) =>
   Local x ->
   CipherSuiteTag ->
   Qualified UserId ->
   Sem r (Maybe ClientData)
 getClientData loc ciphersuite qtarget =
-  fmap mkClientData . hush
-    <$> runError @FederationError (getClientInfo loc qtarget ciphersuite)
+  runError @FederationError (getClientInfo loc qtarget ciphersuite) >>= \case
+    Left err -> do
+      P.warn $
+        Logger.msg ("Could not fetch the MLS clients of a user" :: ByteString)
+          . Logger.field "domain" (domainText (qDomain qtarget))
+          . Logger.field "error" (A.encode (federationErrorToWai err))
+      pure Nothing
+    Right clientInfo -> pure (Just (mkClientData clientInfo))
