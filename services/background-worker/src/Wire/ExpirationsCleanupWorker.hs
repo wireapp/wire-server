@@ -35,6 +35,7 @@ import Polysemy.Error (runError)
 import Polysemy.Input (runInputConst)
 import System.IO.Error (userError)
 import System.Logger qualified as Log
+import Wire.ActivationCodeStore.Postgres (deleteExpiredActivationKeys)
 import Wire.BackgroundWorker.Env (AppT, Env (..))
 import Wire.OAuthAuthCodeStore.Postgres (deleteExpiredOAuthAuthCodes)
 import Wire.ProposalStore.Postgres (deleteExpiredProposalRefs)
@@ -43,7 +44,11 @@ import Wire.SessionStore.Postgres (deleteExpiredCookies)
 -- | The recurring cleanups of the expirations queue, one cron job each. The
 -- queue's payload is unit, so a job is told apart by its group key, which is
 -- the name of the cron job that enqueued it.
-data ExpirationsJob = ExpireUserCookies | ExpireOAuthAuthCode | ExpireMlsProposalRefs
+data ExpirationsJob
+  = ExpireUserCookies
+  | ExpireOAuthAuthCode
+  | ExpireMlsProposalRefs
+  | ExpireActivationKeys
   deriving stock (Eq, Ord, Bounded, Enum, Show)
 
 -- | Rows deleted per job run. One run is one statement, hence one short
@@ -57,6 +62,7 @@ expirationsJobName = \case
   ExpireUserCookies -> "expire-user-cookies"
   ExpireOAuthAuthCode -> "expire-oauth-auth-code"
   ExpireMlsProposalRefs -> "expire-mls-proposal-refs"
+  ExpireActivationKeys -> "expire-activation-keys"
 
 -- | Cron schedule of a cleanup (5-field, UTC). One run deletes one batch and
 -- returns, so a backlog is drained by the following runs; runs with nothing to
@@ -72,6 +78,7 @@ expirationsJobSchedule = \case
   -- Pending proposal refs expire 28 days after they are stored; reads already
   -- ignore expired rows, so the job only reclaims space.
   ExpireMlsProposalRefs -> "*/5 * * * *"
+  ExpireActivationKeys -> "*/5 * * * *"
 
 -- | The Arbiter cron job enqueueing a cleanup. Overlapping runs are skipped
 -- and a failing run is attempted at most three times, like the meetings
@@ -114,6 +121,7 @@ runExpirationsCleanup groupKey = case expirationsJobForGroupKey groupKey of
           ExpireUserCookies -> deleteExpiredCookies expirationsCleanupBatchSize
           ExpireOAuthAuthCode -> deleteExpiredOAuthAuthCodes expirationsCleanupBatchSize
           ExpireMlsProposalRefs -> deleteExpiredProposalRefs expirationsCleanupBatchSize
+          ExpireActivationKeys -> deleteExpiredActivationKeys expirationsCleanupBatchSize
     case result of
       Left err -> do
         Log.err env.logger $

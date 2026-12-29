@@ -73,7 +73,6 @@ import Brig.Data.User
 import Brig.IO.Intra qualified as Intra
 import Brig.Options hiding (internalEvents)
 import Brig.User.Auth.Cookie qualified as Auth
-import Cassandra hiding (Set)
 import Control.Error
 import Control.Lens (preview, to, (^.), _Just)
 import Control.Monad.Catch
@@ -114,8 +113,9 @@ import Wire.API.User.Activation
 import Wire.API.User.Client
 import Wire.API.User.RichInfo
 import Wire.API.UserEvent
-import Wire.ActivationCodeStore
+import Wire.ActivationCodeStore hiding (mkActivationKey)
 import Wire.ActivationCodeStore qualified as ActivationCode
+import Wire.ActivationCodeVerificationStore (ActivationCodeVerificationStore)
 import Wire.AuthenticationSubsystem (AuthenticationSubsystem, internalLookupPasswordResetCode)
 import Wire.BackendNotificationQueueAccess
 import Wire.BlockListStore as BlockListStore
@@ -140,6 +140,7 @@ import Wire.RateLimit
 import Wire.Sem.Concurrency
 import Wire.Sem.Now (Now)
 import Wire.Sem.Paging.Cassandra
+import Wire.Sem.Random
 import Wire.StoredUser
 import Wire.TeamSubsystem (TeamSubsystem)
 import Wire.TeamSubsystem qualified as TeamSubsystem
@@ -364,7 +365,9 @@ createUser ::
     Member PasswordResetCodeStore r,
     Member HashPassword r,
     Member InvitationStore r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member RateLimit r
   ) =>
   RateLimitKey ->
@@ -389,7 +392,9 @@ createUserV16 ::
     Member PasswordResetCodeStore r,
     Member HashPassword r,
     Member InvitationStore r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member RateLimit r
   ) =>
   RateLimitKey ->
@@ -416,7 +421,9 @@ createUserWith ::
     Member PasswordResetCodeStore r,
     Member HashPassword r,
     Member InvitationStore r,
+    Member ActivationCodeVerificationStore r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member RateLimit r
   ) =>
   (User -> NewUser PlainTextPassword8 -> ExceptT RegisterError (AppT r) (NewUser PlainTextPassword8)) ->
@@ -616,7 +623,7 @@ createUserWith normalizeScimDisplayName rateLimitKey new = do
                 . msg (val "Created email activation key/code pair")
             pure $ Just edata
         Just c -> do
-          ak <- liftIO $ Data.mkActivationKey ek
+          let ak = Data.mkActivationKey ek
           void $
             activateWithCurrency True (ActivateKey ak) c (Just uid) (bnuCurrency =<< newTeam)
               !>> activationErrorToRegisterError
@@ -759,7 +766,8 @@ activate ::
     Member PasswordResetCodeStore r,
     Member UserSubsystem r,
     Member UserStore r,
-    Member UserKeyStore r
+    Member UserKeyStore r,
+    Member ActivationCodeVerificationStore r
   ) =>
   ActivationTarget ->
   ActivationCode ->
@@ -775,7 +783,8 @@ activateNoVerifyEmailDomain ::
     Member PasswordResetCodeStore r,
     Member UserSubsystem r,
     Member UserStore r,
-    Member UserKeyStore r
+    Member UserKeyStore r,
+    Member ActivationCodeVerificationStore r
   ) =>
   ActivationTarget ->
   ActivationCode ->
@@ -791,7 +800,8 @@ activateWithCurrency ::
     Member PasswordResetCodeStore r,
     Member UserSubsystem r,
     Member UserStore r,
-    Member UserKeyStore r
+    Member UserKeyStore r,
+    Member ActivationCodeVerificationStore r
   ) =>
   Bool ->
   ActivationTarget ->
@@ -802,13 +812,13 @@ activateWithCurrency ::
   Maybe Currency.Alpha ->
   ExceptT ActivationError (AppT r) ActivationResult
 activateWithCurrency verifyEmailDomain tgt code usr cur = do
-  key <- wrapClientE $ mkActivationKey tgt
+  key <- mkActivationKey tgt
   lift . liftSem . Log.info $
     field "activation.key" (toByteString key)
       . field "activation.code" (toByteString code)
       . msg (val "Activating")
   when verifyEmailDomain $ do
-    (emailKey, _) <- wrapClientE (Data.verifyCode key code)
+    (emailKey, _) <- Data.verifyCode key code
     lift $ liftSem $ guardRegisterActivateUserEmailDomain (emailKeyOrig emailKey)
   event <- Data.activateKey key code usr
   case event of
@@ -825,12 +835,10 @@ activateWithCurrency verifyEmailDomain tgt code usr cur = do
       for_ tid $ \t -> liftSem $ GalleyAPIAccess.changeTeamStatus t Team.Active cur
 
 preverify ::
-  ( MonadClient m,
-    MonadReader Env m
-  ) =>
+  (Member ActivationCodeVerificationStore r) =>
   ActivationTarget ->
   ActivationCode ->
-  ExceptT ActivationError m (EmailKey, Maybe UserId)
+  ExceptT ActivationError (AppT r) (EmailKey, Maybe UserId)
 preverify tgt code = do
   key <- mkActivationKey tgt
   Data.verifyCode key code
@@ -865,6 +873,7 @@ sendActivationCode ::
     Member EmailSubsystem r,
     Member GalleyAPIAccess r,
     Member ActivationCodeStore r,
+    Member Random r,
     Member UserKeyStore r,
     Member (Polysemy.Error.Error UserSubsystemError) r,
     Member (Input UserSubsystemConfig) r,
@@ -901,7 +910,7 @@ sendActivationCode email loc = do
     mkPair k c u = do
       timeout <- asks (.settings.activationTimeout)
       case c of
-        Just c' -> liftIO $ (,c') <$> Data.mkActivationKey k
+        Just c' -> pure (Data.mkActivationKey k, c')
         Nothing -> lift . liftSem $ do
           dat <- newActivationCode k timeout u
           pure (activationKey dat, activationCode dat)
@@ -948,10 +957,9 @@ sendActivationCode email loc = do
       when (domain `elem` blocked) $
         Polysemy.Error.throw UserSubsystemBlockedDomain
 
-mkActivationKey :: (MonadClient m, MonadReader Env m) => ActivationTarget -> ExceptT ActivationError m ActivationKey
+mkActivationKey :: (Monad m) => ActivationTarget -> ExceptT ActivationError m ActivationKey
 mkActivationKey (ActivateKey k) = pure k
-mkActivationKey (ActivateEmail e) =
-  liftIO $ Data.mkActivationKey (mkEmailKey e)
+mkActivationKey (ActivateEmail e) = pure $ Data.mkActivationKey (mkEmailKey e)
 
 -------------------------------------------------------------------------------
 -- Password Management
@@ -1217,14 +1225,12 @@ deleteAccount user = do
 -- Lookups
 
 lookupActivationCode ::
-  ( Member ActivationCodeStore r,
-    Member (Embed IO) r
-  ) =>
+  (Member ActivationCodeStore r) =>
   EmailAddress ->
   Sem r (Maybe ActivationPair)
 lookupActivationCode email = do
   let uk = mkEmailKey email
-  k <- liftIO $ Data.mkActivationKey uk
+  let k = Data.mkActivationKey uk
   c <- fmap snd <$> ActivationCode.lookupActivationCode uk
   pure $ (k,) <$> c
 

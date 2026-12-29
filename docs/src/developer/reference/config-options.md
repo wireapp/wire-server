@@ -2478,6 +2478,7 @@ galley:
       scimExternalIds: postgresql
       scimUserMeta: postgresql
       proposals: postgresql
+      activationKeys: postgresql
 background-worker:
   config:
     migrateConversations: false
@@ -2522,6 +2523,13 @@ in Cassandra.
   migration is available. Migrating pending MLS proposals is not supported:
   Galley and background-worker reject `migration-to-postgresql` for `proposals`
   at startup.
+- **New installations.** Set `galley.config.postgresMigration.activationKeys`
+  to `postgresql` from the start to store activation codes in PostgreSQL.
+- **Existing Cassandra installations.** Activation codes are short-lived, so
+  `galley.config.postgresMigration.activationKeys` can be switched from
+  `cassandra` to `postgresql` directly. Codes pending at the switch are lost:
+  affected users have to request a new activation code. Brig rejects
+  `migration-to-postgresql` for `activationKeys` at startup.
 
 `spar` reads the same `galley.config.postgresMigration` block as `brig`,
 `gundeck`, and `background-worker`. Spar-owned stores (e.g. SAML users, SCIM
@@ -2584,6 +2592,7 @@ The current settings and their background-worker flags are:
 - `clients` -> none. Covers Brig's `ClientStore` and the `UserClientIndexStore` in Galley and background-worker. In PostgreSQL mode, Brig uses `clients` and Galley and background-worker use `user_client_index`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `mlsKeyPackages` -> none. Covers Brig's MLS key package store. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 - `proposals` -> none. Covers the pending MLS proposals used by Galley and background-worker. Data migration is not supported: only `cassandra` and `postgresql` are accepted, and Galley and background-worker refuse to start with `migration-to-postgresql`. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
+- `activationKeys` -> none. Covers Brig's activation codes (table `activation_keys`). Data migration is not supported: only `cassandra` and `postgresql` are accepted, and `brig` refuses to start with `migration-to-postgresql`. Pending activation codes are not carried over when switching from `cassandra` to `postgresql`; affected users have to request a new code. See [PostgreSQL stores without a Cassandra data migration](#postgresql-stores-without-a-cassandra-data-migration).
 
 `notifications` (gundeck NotificationStore) has no background-worker flag yet; its
 tables and migration arrive with the NotificationStore migration. Until then,
@@ -2935,4 +2944,4 @@ Notes
 - `jobs.workerThreads` controls the number of worker threads in each job queue. The default is `1`; increasing it allows jobs in that queue to run in parallel when their group keys permit it.
 - All job queues share the same PostgreSQL pool. Increasing `jobs.workerThreads` can increase the number of connections needed when more jobs run concurrently, but it does not create a permanently dedicated connection per thread or queue.
 - The job runner is poll-only and does not require an additional PostgreSQL listener connection.
-- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`), `expire-oauth-auth-code` (table `oauth_auth_code`) and `expire-mls-proposal-refs` (table `mls_proposal_refs`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. The first two replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
+- The `expirations` queue runs fixed periodic jobs that delete expired rows of PostgreSQL tables (the counterpart of Cassandra TTLs): `expire-user-cookies` (table `user_cookies`), `expire-oauth-auth-code` (table `oauth_auth_code`), `expire-mls-proposal-refs` (table `mls_proposal_refs`) and `expire-activation-keys` (table `activation_keys`, only populated when `postgresMigration.activationKeys` is `postgresql`), each every 5 minutes. Every read already ignores expired rows, so the jobs only reclaim space. Each run deletes one batch of at most 10 000 rows in a short transaction on a second pool connection, so a running expirations job briefly holds two connections from `postgresqlPool`; a backlog is drained by the following runs (at most 120 000 rows per hour for each job), and a failing run is retried by Arbiter. The first two replace the pg_cron jobs of the same names of earlier releases, which brig, galley and gundeck remove on every boot while pg_cron is installed (best effort: a failure is logged as a warning).
