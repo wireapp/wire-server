@@ -81,6 +81,7 @@ library
     , amazonka-sqs
     , base               >=4    && <5
     , base64-bytestring  >=1.0
+    , containers
     , imports
     , lens               >=4.10
     , proto-lens
@@ -96,5 +97,68 @@ library
   if flag(arbitrary)
     cpp-options:   -DWITH_ARBITRARY
     build-depends: QuickCheck >=2.9
+
+  default-language:   GHC2021
+
+test-suite spec
+  type:               exitcode-stdio-1.0
+  main-is:            Spec.hs
+  other-modules:      Paths_types_common_aws
+  hs-source-dirs:     test
+  default-extensions:
+    AllowAmbiguousTypes
+    BangPatterns
+    ConstraintKinds
+    DataKinds
+    DefaultSignatures
+    DeriveFunctor
+    DeriveGeneric
+    DeriveLift
+    DeriveTraversable
+    DerivingStrategies
+    DerivingVia
+    DuplicateRecordFields
+    EmptyCase
+    FlexibleContexts
+    FlexibleInstances
+    FunctionalDependencies
+    GADTs
+    InstanceSigs
+    KindSignatures
+    LambdaCase
+    MultiParamTypeClasses
+    MultiWayIf
+    NamedFieldPuns
+    NoImplicitPrelude
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PatternSynonyms
+    PolyKinds
+    QuasiQuotes
+    RankNTypes
+    ScopedTypeVariables
+    StandaloneDeriving
+    TupleSections
+    TypeApplications
+    TypeFamilies
+    TypeFamilyDependencies
+    TypeOperators
+    UndecidableInstances
+    ViewPatterns
+
+  ghc-options:
+    -O2 -Wall -Wincomplete-uni-patterns -Wincomplete-record-updates
+    -Wpartial-fields -fwarn-tabs -optP-Wno-nonportable-include-path
+    -threaded -rtsopts -with-rtsopts=-N -Wredundant-constraints
+    -Wunused-packages
+
+  build-depends:
+      base              >=4 && <5
+    , containers
+    , hspec
+    , imports
+    , text
+    , types-common-aws
 
   default-language:   GHC2021

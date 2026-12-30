@@ -7,6 +7,8 @@
 , amazonka-sqs
 , base
 , base64-bytestring
+, containers
+, hspec
 , imports
 , lens
 , lib
@@ -25,6 +27,7 @@ mkDerivation {
     amazonka-sqs
     base
     base64-bytestring
+    containers
     imports
     lens
     proto-lens
@@ -33,6 +36,7 @@ mkDerivation {
     time
     unliftio
   ];
+  testHaskellDepends = [ base containers hspec imports text ];
   description = "Shared AWS type definitions";
   license = lib.licenses.agpl3Only;
 }

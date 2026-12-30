@@ -32,6 +32,7 @@ import Control.Lens hiding ((.=))
 import Data.ByteString.Base64 qualified as B64
 import Data.List (delete)
 import Data.ProtoLens
+import Data.Set qualified as Set
 import Data.Text.Encoding qualified as Text
 import Imports
 import UnliftIO (Async, async)
@@ -56,6 +57,7 @@ data SQSWatcher a = SQSWatcher
 watchSQSQueue :: (Message a) => AWS.Env -> Text -> IO (SQSWatcher a)
 watchSQSQueue env queueName = do
   eventsRef <- newIORef []
+  seenRef <- newIORef Set.empty
 
   queueUrlRes <- execute env . sendEnv $ SQS.newGetQueueUrl queueName
   let queueUrl = view SQS.getQueueUrlResponse_queueUrl queueUrlRes
@@ -66,17 +68,13 @@ watchSQSQueue env queueName = do
     -- ~3 notifications per second. Which makes tests reallly slow. SQS scales
     -- pretty well with multiple consumers, so we start 5 consumers here to bump
     -- the max throughput to about ~15 notifications per second.
-    loop1 <- async $ receiveLoop queueUrl eventsRef
-    loop2 <- async $ receiveLoop queueUrl eventsRef
-    loop3 <- async $ receiveLoop queueUrl eventsRef
-    loop4 <- async $ receiveLoop queueUrl eventsRef
-    loop5 <- async $ receiveLoop queueUrl eventsRef
-    _ <- Async.waitAny [loop1, loop2, loop3, loop4, loop5]
+    loops <- replicateM 5 . async $ receiveLoop queueUrl seenRef eventsRef
+    _ <- Async.waitAny loops
     throwIO $ BackgroundThreadNotRunning $ "One of the SQS receive loops finished, all of them are supposed to run forever"
 
   pure $ SQSWatcher process eventsRef
   where
-    receiveLoop queueUrl ref = do
+    receiveLoop queueUrl seenRef eventsRef = do
       let rcvReq =
             SQS.newReceiveMessage queueUrl
               & set SQS.receiveMessage_waitTimeSeconds (Just 10)
@@ -84,15 +82,21 @@ watchSQSQueue env queueName = do
                 . set SQS.receiveMessage_visibilityTimeout (Just 1)
       rcvRes <- execute env $ sendEnv rcvReq
       let msgs = fromMaybe [] $ view SQS.receiveMessageResponse_messages rcvRes
-      parsedMsgs <- fmap catMaybes . execute env $ mapM (parseDeleteMessage queueUrl) msgs
-      case parsedMsgs of
-        [] -> pure ()
-        _ -> atomicModifyIORef ref $ \xs ->
-          (parsedMsgs <> xs, ())
-      receiveLoop queueUrl ref
+      for_ msgs $ \m -> do
+        isNew <- atomicModifyIORef' seenRef $ markSeen (m ^. SQS.message_messageId)
+        when isNew $
+          parseSQSMessage m >>= traverse_ (\evt -> atomicModifyIORef' eventsRef $ \evts -> (evt : evts, ()))
+        execute env $ deleteMessage queueUrl m
+      receiveLoop queueUrl seenRef eventsRef
 
     ensureEmpty :: Text -> IO ()
     ensureEmpty queueUrl = void $ execute env $ sendEnv (SQS.newPurgeQueue queueUrl)
+
+-- | SQS delivers at least once and keeps the message ID across redeliveries.
+markSeen :: Maybe Text -> Set Text -> (Set Text, Bool)
+markSeen mMessageId seen = case mMessageId of
+  Nothing -> (seen, True)
+  Just messageId -> (Set.insert messageId seen, Set.notMember messageId seen)
 
 data SQSWatcherError = BackgroundThreadNotRunning String
   deriving (Show)
@@ -136,27 +140,23 @@ execute env = AWS.runResourceT . flip runReaderT env
 -- Internal. Most of these functions _can_ be used outside of this function
 -- but probably do not need to
 
-deleteMessage :: (MonadReader AWS.Env m, MonadResource m) => Text -> SQS.Message -> m ()
-deleteMessage url m = do
-  for_
-    (m ^. SQS.message_receiptHandle)
-    (void . sendEnv . SQS.newDeleteMessage url)
-
-parseDeleteMessage :: (Message a, MonadReader AWS.Env m, MonadResource m, MonadUnliftIO m) => Text -> SQS.Message -> m (Maybe a)
-parseDeleteMessage url m = do
+parseSQSMessage :: (Message a) => SQS.Message -> IO (Maybe a)
+parseSQSMessage m = do
   let decodedMessage = decodeMessage <=< (B64.decode . Text.encodeUtf8)
-  evt <- case decodedMessage <$> (m ^. SQS.message_body) of
+  case decodedMessage <$> (m ^. SQS.message_body) of
     Just (Right e) -> pure (Just e)
     _ -> do
-      liftIO $ putStrLn "Failed to parse SQS message or event"
+      putStrLn "Failed to parse SQS message or event"
       pure Nothing
-  deleteMessage url m
+
+deleteMessage :: (MonadReader AWS.Env m, MonadResource m, MonadUnliftIO m) => Text -> SQS.Message -> m ()
+deleteMessage url m =
+  for_ (m ^. SQS.message_receiptHandle) (void . sendEnv . SQS.newDeleteMessage url)
     `catch` \case
       (fromException @SomeAsyncException -> Just asyncExc) ->
         throwIO asyncExc
       e ->
         liftIO $ putStrLn $ "Failed to delete message, this error will be ignored. Message: " <> show m <> ", Exception: " <> displayException e
-  pure evt
 
 sendEnv ::
   ( MonadReader AWS.Env m,

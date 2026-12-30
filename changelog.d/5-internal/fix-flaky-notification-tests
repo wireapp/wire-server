@@ -1,0 +1,1 @@
+Fix races in the channel member replacement and app member-join integration tests, and make the SQS watcher used by the brig and galley integration tests ignore redelivered messages

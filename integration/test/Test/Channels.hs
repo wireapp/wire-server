@@ -548,12 +548,11 @@ testTeamAdminCanReplaceMembers = do
   -- create 2 user groups and assign the channel to them
   gid1 <- createUserGroup alice (object ["name" .= "ug 1", "members" .= [guenterId, horstId]]) >>= getJSON 200 >>= (%. "id") >>= asString
   gid2 <- createUserGroup alice (object ["name" .= "ug 2", "members" .= [horstId, ilonaId]]) >>= getJSON 200 >>= (%. "id") >>= asString
-  updateUserGroupChannels alice gid1 [convId.id_] >>= assertSuccess
-  updateUserGroupChannels alice gid2 [convId.id_] >>= assertSuccess
 
+  -- the users of the associated user groups are added to the channel asynchronously
   withWebSockets [guenter, horst, ilona] $ \wss -> do
-    -- let's add the users from the associated user group by hand for now (later this will be automatic)
-    addMembersToChannel alice channel def {users = [guenter, horst, ilona], role = Just "wire_member"} >>= assertSuccess
+    updateUserGroupChannels alice gid1 [convId.id_] >>= assertSuccess
+    updateUserGroupChannels alice gid2 [convId.id_] >>= assertSuccess
     for_ wss $ \ws -> awaitMatch isMemberJoinNotif ws
 
   withWebSockets [bob, charlie, dylan] $ \wss -> do
