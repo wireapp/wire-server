@@ -1,0 +1,1 @@
+wire-server chart: add `galley.galleyArgs` to pass extra arguments (e.g. RTS options) to galley. It defaults to `["+RTS", "-N", "-RTS"]`, so galley now uses as many capabilities as the host has cores, like the other services. Set it to `[]` to restore the previous single-capability behaviour.

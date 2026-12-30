@@ -64,6 +64,10 @@ spec:
           securityContext:
             {{- toYaml .Values.galley.podSecurityContext | nindent 12 }}
         {{- end }}
+          {{- if .Values.galley.galleyArgs }}
+          args:
+            {{- toYaml .Values.galley.galleyArgs | nindent 12 }}
+          {{- end }}
           volumeMounts:
           - name: "galley-config"
             mountPath: "/etc/wire/galley/conf"
