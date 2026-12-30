@@ -398,6 +398,45 @@ let
         allImages);
     };
 
+  # The compiled unit tests of the local packages, without running them:
+  # <package>/bin/<test-suite>
+  #
+  # Nix runs the tests of a package while building it, but does not keep the test
+  # binaries. So if a package is cached, there is no way to run its tests again
+  # or to get their output. With this, CI can compile the tests on a remote
+  # builder and run them itself.
+  #
+  # Run the test suites from the root directory of their package. Some of them
+  # also have the path of their sample files compiled in, which is below
+  # /build/source in the nix sandbox.
+  unitTestBinaries =
+    let
+      hasTests = drv: drv.getCabalDeps.testHaskellDepends != [ ];
+      testBinaries = name: drv: drv.overrideAttrs (_: {
+        pname = "${name}-unit-test-binaries";
+
+        # The tests are only compiled if doCheck is set, so keep it and skip the
+        # check itself.
+        checkPhase = ":";
+
+        installPhase = ''
+          for output in $(getAllOutputNames); do
+            mkdir -p "''${!output}"
+          done
+          mkdir -p "$out/bin"
+          for suite in $(sed -nE 's/^test-suite +([^ ]+).*/\1/p' ./*.cabal); do
+            cp "dist/build/$suite/$suite" "$out/bin/"
+          done
+        '';
+      });
+      binaries = attrsets.mapAttrs testBinaries
+        (attrsets.filterAttrs (_: hasTests)
+          (attrsets.genAttrs wireServerPackages (e: haskellPackagesUnoptimizedNoDocs.${e})));
+    in
+    binaries // {
+      all = pkgs.linkFarm "all-unit-test-binaries" binaries;
+    };
+
   localModsEnableAll = {
     enableOptimization = true;
     enableDocs = true;
@@ -576,7 +615,7 @@ let
   ];
 in
 {
-  inherit ciImage hoogleImage allImages haskellPackages haskellPackagesUnoptimizedNoDocs imagesList bomDependencies devEnvPkgs;
+  inherit ciImage hoogleImage allImages haskellPackages haskellPackagesUnoptimizedNoDocs unitTestBinaries imagesList bomDependencies devEnvPkgs;
 
   images = images localModsEnableAll;
   imagesUnoptimizedNoDocs = images localModsOnlyTests;
