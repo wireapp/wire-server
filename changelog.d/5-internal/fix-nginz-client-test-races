@@ -1,0 +1,1 @@
+Integration tests: wait for nginz to accept requests before using a dynamic backend, and wait for galley to remove a replaced temporary client before counting clients

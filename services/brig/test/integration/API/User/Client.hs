@@ -1346,7 +1346,7 @@ testAddMultipleTemporary brig galley cannon = do
       etype @?= Just "user.client-remove"
       (fromByteString . T.encodeUtf8 =<< eclient) @?= Just client.clientId
 
-  galleyClients2 <- numOfGalleyClients uid
+  galleyClients2 <- retryWhileN 10 (/= Just 1) (numOfGalleyClients uid)
   liftIO $ assertEqual "Too many clients found" (Just 1) galleyClients2
   where
     numOfBrigClients u = do
