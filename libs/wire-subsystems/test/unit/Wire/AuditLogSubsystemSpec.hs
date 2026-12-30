@@ -129,10 +129,11 @@ spec = describe "AuditLogSubsystem" $ do
       map (.auditEventId) evs `shouldBe` [trg.triggerEventId, trg.triggerEventId]
 
     it "different triggers get different event IDs" $ do
-      let (_, (t1, t2)) = withAuditLog auditOn $
-            (,)
-              <$> newTrigger @_ @_ @'TeamMemberRoleUpdated InternalCaller requestId Nothing
-              <*> newTrigger @_ @_ @'TeamMemberRoleUpdated InternalCaller requestId Nothing
+      let (_, (t1, t2)) =
+            withAuditLog auditOn $
+              (,)
+                <$> newTrigger @_ @_ @'TeamMemberRoleUpdated InternalCaller requestId Nothing
+                <*> newTrigger @_ @_ @'TeamMemberRoleUpdated InternalCaller requestId Nothing
       t1.triggerEventId `shouldNotBe` t2.triggerEventId
 
     it "nothing is emitted while the flag is off" $ do
