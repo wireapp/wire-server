@@ -42,21 +42,29 @@ import Wire.API.MLS.Credential
 import Wire.API.MLS.KeyPackage
 import Wire.API.User.Client
 
-receiveCommitMock :: [ClientIdentity] -> Mock LByteString
+-- | The clients are given together with their signature keys, which the mocked
+-- backend has to report: galley rejects added clients without a registered key.
+receiveCommitMock :: [(ClientIdentity, ByteString)] -> Mock LByteString
 receiveCommitMock clients =
   asum
     [ "on-conversation-updated" ~> EmptyResponse,
       "get-not-fully-connected-backends" ~> NonConnectedBackends mempty,
       "get-mls-clients"
         ~> Set.fromList
-          (map (\c -> ClientInfo c.ciClient mempty True) clients)
+          [ ClientInfo
+              { clientId = cid.ciClient,
+                mlsSignatureKey = Just key,
+                hasKeyPackages = True
+              }
+          | (cid, key) <- clients
+          ]
     ]
 
-receiveCommitMockByDomain :: [ClientIdentity] -> Mock LByteString
+receiveCommitMockByDomain :: [(ClientIdentity, ByteString)] -> Mock LByteString
 receiveCommitMockByDomain clients = do
   domain <- frTargetDomain <$> getRequest
-  guard (domain `elem` (ciDomain <$> clients))
-  let fClients = filter (\c -> domain == ciDomain c) clients
+  guard (domain `elem` (ciDomain . fst <$> clients))
+  let fClients = filter ((== domain) . ciDomain . fst) clients
   receiveCommitMock fClients
 
 messageSentMock :: Mock LByteString

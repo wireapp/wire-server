@@ -21,6 +21,7 @@ module Wire.API.MLS.AuthenticatedContent
     authContentRef,
     publicMessageRef,
     mkSignedPublicMessage,
+    verifyNonMemberSignature,
   )
 where
 
@@ -82,6 +83,26 @@ taggedSenderToSender TaggedSenderNewMemberCommit = SenderNewMemberCommit
 taggedSenderMembershipTag :: TaggedSender -> Maybe ByteString
 taggedSenderMembershipTag (TaggedSenderMember _ t) = Just t
 taggedSenderMembershipTag _ = Nothing
+
+-- | Verify the signature of a public message whose sender is not a member of the
+-- group. For such senders, the signature does not cover the group context.
+verifyNonMemberSignature ::
+  CipherSuiteTag ->
+  -- | public signature key of the sender
+  ByteString ->
+  RawMLS FramedContent ->
+  FramedContentAuthData ->
+  Bool
+verifyNonMemberSignature cs key content authData =
+  csVerifySignatureWithLabel cs key "FramedContentTBS" (mkRawMLS tbs) authData.signature_
+  where
+    tbs =
+      FramedContentTBS
+        { protocolVersion = defaultProtocolVersion,
+          wireFormat = WireFormatPublicTag,
+          content,
+          groupContext = Nothing
+        }
 
 -- | Craft a message with the backend itself as a sender. Return the message and its ref.
 mkSignedPublicMessage ::

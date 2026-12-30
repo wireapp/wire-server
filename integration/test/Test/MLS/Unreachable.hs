@@ -109,3 +109,26 @@ testAddUnreachableUserFromFederatingBackend = do
     bindResponse (postMLSCommitBundle mp.sender (mkBundle mp)) $ \resp -> do
       resp.status `shouldMatchInt` 533
       resp.json %. "unreachable_backends" `shouldMatchSet` [cDom.berDomain]
+
+-- | In a mixed-protocol conversation, adding a client of a user whose backend
+-- cannot be reached is rejected, as in MLS conversations.
+testMixedProtocolAddClientUnreachableBackend :: (HasCallStack) => App ()
+testMixedProtocolAddClientUnreachableBackend = do
+  (commit, remoteDomain) <- startDynamicBackends [mempty] $ \[thirdDomain] -> do
+    (alice, tid, _) <- createTeam OwnDomain 1
+    charlie <- randomUser thirdDomain def
+    connectUsers [alice, charlie]
+
+    mixedConvId <- createMixedConversation alice tid charlie
+
+    [aliceMLSC, charlieMLSC] <- traverse (createMLSClient def) [alice, charlie]
+    createGroup def aliceMLSC mixedConvId
+    void $ uploadNewKeyPackage def charlieMLSC
+
+    -- Claim the key package while the remote backend is still reachable.
+    commit <- createAddCommit aliceMLSC mixedConvId [charlie]
+    pure (commit, thirdDomain)
+
+  bindResponse (postMLSCommitBundle commit.sender (mkBundle commit)) $ \resp -> do
+    resp.status `shouldMatchInt` 533
+    resp.json %. "unreachable_backends" `shouldMatchSet` [remoteDomain]

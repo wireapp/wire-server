@@ -17,13 +17,11 @@
 
 module Wire.ConversationSubsystem.MLS.CheckClients
   ( checkClients,
-    getClientData,
-    ClientData (..),
+    checkAddedClients,
   )
 where
 
 import Control.Comonad
-import Control.Error.Util (hush)
 import Data.Id
 import Data.Map qualified as Map
 import Data.Qualified
@@ -35,14 +33,12 @@ import Polysemy.Error
 import Wire.API.Error
 import Wire.API.Error.Galley
 import Wire.API.Federation.Client (FederatorClient)
-import Wire.API.Federation.Error
 import Wire.API.MLS.CipherSuite
 import Wire.API.MLS.KeyPackage
 import Wire.API.MLS.LeafNode
-import Wire.API.User.Client
 import Wire.BrigAPIAccess (BrigAPIAccess)
 import Wire.ConversationStore.MLS.Types
-import Wire.ConversationSubsystem.MLS.Commit.Core
+import Wire.ConversationSubsystem.MLS.ClientInfo
 import Wire.FederationAPIAccess (FederationAPIAccess)
 
 checkClients ::
@@ -103,43 +99,44 @@ checkClients lConvOrSub ciphersuite newCM = do
           pure False
 
       -- Check that new leaf nodes are using the registered signature keys.
-      for_ mClientData $ \clientData ->
-        for_ (Map.assocs newclients) $ \(cid, (_, mKp)) ->
-          checkSignatureKey (fmap (.leafNode) mKp) (Map.lookup cid clientData.infoMap)
+      for_ mClientData $ \clientData -> checkSignatureKeys clientData newclients
 
       pure $ guard unreachable $> qtarget
 
-data ClientData = ClientData
-  { allClients :: Set (ClientId),
-    allMLSClients :: Set (ClientId),
-    infoMap :: Map ClientId ByteString
-  }
-
-mkClientData :: Set ClientInfo -> ClientData
-mkClientData clientInfo =
-  ClientData
-    { allClients = Set.map (.clientId) clientInfo,
-      allMLSClients =
-        Set.map
-          (.clientId)
-          (Set.filter (.hasKeyPackages) clientInfo),
-      infoMap =
-        Map.fromList
-          [ (info.clientId, key)
-          | info <- toList clientInfo,
-            key <- toList info.mlsSignatureKey
-          ]
-    }
-
--- | Get list of mls clients from Brig (local or remote).
-getClientData ::
+-- | Validate the clients added to a conversation in the mixed migration state.
+--
+-- Every added client must be registered for its user and its leaf node must
+-- use the registered signature key. Unlike 'checkClients', this does not
+-- require all MLS clients of a new user to be added: during the migration,
+-- membership is governed by Proteus and the MLS group catches up with it client
+-- by client. Users whose client data could not be fetched are returned, so that
+-- the caller can reject the commit as in 'checkClients'.
+checkAddedClients ::
   ( Member BrigAPIAccess r,
-    Member (FederationAPIAccess FederatorClient) r
+    Member (FederationAPIAccess FederatorClient) r,
+    Member (ErrorS MLSClientMismatch) r,
+    Member (ErrorS MLSIdentityMismatch) r
   ) =>
   Local x ->
   CipherSuiteTag ->
-  Qualified UserId ->
-  Sem r (Maybe ClientData)
-getClientData loc ciphersuite qtarget =
-  fmap mkClientData . hush
-    <$> runError @FederationError (getClientInfo loc qtarget ciphersuite)
+  ClientMap (LeafIndex, Maybe KeyPackage) ->
+  Sem r [Qualified UserId]
+checkAddedClients loc ciphersuite newCM =
+  fmap catMaybes . forM (Map.assocs (unClientMap newCM)) $
+    \(qtarget, newClients) ->
+      getClientData loc ciphersuite qtarget >>= \case
+        Nothing -> pure (Just qtarget)
+        Just clientData -> do
+          checkRegistered clientData newClients
+          checkSignatureKeys clientData newClients
+          pure Nothing
+
+-- | Check that all added clients are registered for their user.
+checkRegistered ::
+  (Member (ErrorS MLSClientMismatch) r) =>
+  ClientData ->
+  Map ClientId a ->
+  Sem r ()
+checkRegistered clientData newClients =
+  unless (Set.isSubsetOf (Map.keysSet newClients) clientData.allClients) $
+    throwS @'MLSClientMismatch
