@@ -1,0 +1,1 @@
+Add the foundation for audit logging (§76 BDSG): the versioned `AuditEvent` type, typed audit triggers with actor classification, and the `AuditLog` effect with a server-wide flag (off by default). No service emits audit events yet.

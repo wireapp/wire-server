@@ -112,6 +112,9 @@ instance ToSchema EventType where
           element "FAILED" EventFailed
         ]
 
+-- | Provisional decision (WPB-30966): FAILED events have outcome @failure@,
+-- all other event types have outcome @success@. To be confirmed before audit
+-- events are persisted; until then the parser does not enforce it.
 data Outcome = OutcomeSuccess | OutcomeFailure
   deriving stock (Eq, Ord, Show, Bounded, Enum, Generic)
   deriving (Arbitrary) via (GenericUniform Outcome)
