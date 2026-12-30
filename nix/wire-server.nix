@@ -399,21 +399,24 @@ let
     };
 
   # The compiled unit tests of the local packages, without running them:
-  # <package>/bin/<test-suite>
+  # bin/<test-suite> and the sources of the package in src/
   #
   # Nix runs the tests of a package while building it, but does not keep the test
   # binaries. So if a package is cached, there is no way to run its tests again
-  # or to get their output. With this, CI can compile the tests on a remote
-  # builder and run them itself.
-  #
-  # Run the test suites from the root directory of their package. Some of them
-  # also have the path of their sample files compiled in, which is below
-  # /build/source in the nix sandbox.
+  # or to get their output. Use runUnitTests to run them.
   unitTestBinaries =
     let
       hasTests = drv: drv.getCabalDeps.testHaskellDepends != [ ];
       testBinaries = name: drv: drv.overrideAttrs (_: {
         pname = "${name}-unit-test-binaries";
+
+        # Some tests have the path of their sample files compiled in. Compile
+        # them in the output, so that these paths still exist afterwards.
+        postUnpack = ''
+          mkdir -p "$out"
+          mv "$sourceRoot" "$out/src"
+          sourceRoot="$out/src"
+        '';
 
         # The tests are only compiled if doCheck is set, so keep it and skip the
         # check itself.
@@ -427,15 +430,62 @@ let
           for suite in $(sed -nE 's/^test-suite +([^ ]+).*/\1/p' ./*.cabal); do
             cp "dist/build/$suite/$suite" "$out/bin/"
           done
+          rm -rf dist Setup Setup.hi Setup.o
         '';
       });
-      binaries = attrsets.mapAttrs testBinaries
-        (attrsets.filterAttrs (_: hasTests)
-          (attrsets.genAttrs wireServerPackages (e: haskellPackagesUnoptimizedNoDocs.${e})));
     in
-    binaries // {
-      all = pkgs.linkFarm "all-unit-test-binaries" binaries;
-    };
+    attrsets.mapAttrs testBinaries
+      (attrsets.filterAttrs (_: hasTests)
+        (attrsets.genAttrs wireServerPackages (e: haskellPackagesUnoptimizedNoDocs.${e})));
+
+  # Runs the unit tests of all local packages, or only of the packages given as
+  # arguments. Does not need a checkout of this repository.
+  runUnitTests = pkgs.writeShellApplication {
+    name = "run-unit-tests";
+    runtimeInputs = [ pkgs.coreutils pkgs.diffutils pkgs.mls-test-cli ];
+    text = ''
+      export LANG=C.UTF-8
+
+      declare -A binaries=(
+        ${lib.concatStringsSep "\n  " (attrsets.mapAttrsToList (name: drv: "[${name}]=${drv}") unitTestBinaries)}
+      )
+
+      if (($# > 0)); then
+        packages=("$@")
+      else
+        mapfile -t packages < <(printf '%s\n' "''${!binaries[@]}" | sort)
+      fi
+
+      for package in "''${packages[@]}"; do
+        if [[ ! -v binaries[$package] ]]; then
+          echo "ERROR: no unit tests for package $package" >&2
+          exit 2
+        fi
+      done
+
+      workdir=$(mktemp -d)
+      trap 'rm -rf "$workdir"' EXIT
+
+      failed=()
+      for package in "''${packages[@]}"; do
+        # Tests expect to run in the root directory of their package, and some
+        # write files there.
+        cp -r "''${binaries[$package]}/src" "$workdir/$package"
+        chmod -R u+w "$workdir/$package"
+        for suite in "''${binaries[$package]}"/bin/*; do
+          name="$package:$(basename "$suite")"
+          echo "=== $name"
+          env -C "$workdir/$package" "$suite" || failed+=("$name")
+        done
+      done
+
+      if ((''${#failed[@]} > 0)); then
+        echo "=== FAILED: ''${failed[*]}"
+        exit 1
+      fi
+      echo "=== All unit tests passed"
+    '';
+  };
 
   localModsEnableAll = {
     enableOptimization = true;
@@ -615,7 +665,7 @@ let
   ];
 in
 {
-  inherit ciImage hoogleImage allImages haskellPackages haskellPackagesUnoptimizedNoDocs unitTestBinaries imagesList bomDependencies devEnvPkgs;
+  inherit ciImage hoogleImage allImages haskellPackages haskellPackagesUnoptimizedNoDocs unitTestBinaries runUnitTests imagesList bomDependencies devEnvPkgs;
 
   images = images localModsEnableAll;
   imagesUnoptimizedNoDocs = images localModsOnlyTests;

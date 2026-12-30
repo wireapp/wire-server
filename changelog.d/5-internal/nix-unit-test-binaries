@@ -1,1 +1,1 @@
-Add the nix attribute `wireServer.unitTestBinaries`, which provides the compiled unit tests of all packages without running them
+Add the nix attribute `wireServer.runUnitTests`, a script that runs the unit tests of all packages. The compiled tests are available as `wireServer.unitTestBinaries.<package>`
