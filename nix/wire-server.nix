@@ -431,6 +431,8 @@ let
             cp "dist/build/$suite/$suite" "$out/bin/"
           done
           rm -rf dist Setup Setup.hi Setup.o
+          # Links to files outside of the package, e.g. .ormolu
+          find . -xtype l -delete
         '';
       });
     in
