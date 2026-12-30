@@ -22,7 +22,6 @@ import Data.ByteString.Conversion
 import Data.Conduit
 import Data.Conduit.List qualified as C
 import Data.Id
-import Hasql.Pool (UsageError)
 import Hasql.Pool.Extended qualified as Hasql
 import Imports
 import Polysemy
@@ -36,7 +35,7 @@ import Polysemy.TinyLog
 import Prometheus qualified
 import System.Logger qualified as Log
 import Wire.API.Team.Feature
-import Wire.Migration hiding (handleErrors)
+import Wire.Migration
 import Wire.MigrationLock
 import Wire.Postgres
 import Wire.Sem.Logger (mapLogger)
@@ -62,7 +61,7 @@ migrateAllTeamFeatures migOpts migCounter migDuration = do
   lift $ info $ Log.msg (Log.val "migrateAllTeamFeatures  ")
   withCount (paginateSem Cql.selectAll (paramsP LocalQuorum () migOpts.pageSize) x5)
     .| logRetrievedPage migOpts.pageSize id
-    .| C.mapM_ (traverse_ (\row@(tid, feat, _, _, _) -> handleErrors (toByteString' (idToText tid <> " - " <> feat)) (migrateTeamFeature migOpts migCounter migDuration row)))
+    .| C.mapM_ (traverse_ (\row@(tid, feat, _, _, _) -> handleLockAndDBErrors (toByteString' (idToText tid <> " - " <> feat)) (migrateTeamFeature migOpts migCounter migDuration row)))
 
 type EffectStack =
   [ AtomicState Int,
@@ -132,27 +131,3 @@ migrateTeamFeature migOpts migCounter migDuration (tid, name, status, lockStatus
     unless isMigrated $ do
       runStatement (tid, name, status, lockStatus, dbConfig) Psql.upsertPatch
       liftIO $ Prometheus.incCounter migCounter
-
-handleErrors ::
-  ( Member (AtomicState Int) r,
-    Member TinyLog r
-  ) =>
-  ByteString ->
-  (Sem (Error MigrationLockError : Error UsageError : r) ()) ->
-  Sem r ()
-handleErrors key action = do
-  eithErr <- runError (runError action)
-  case eithErr of
-    Right (Right _) -> pure ()
-    Right (Left e) -> do
-      warn $
-        Log.msg (Log.val "error occurred during migration")
-          . Log.field "key" (show key)
-          . Log.field "error" (show e)
-      atomicModify (+ 1)
-    Left e -> do
-      warn $
-        Log.msg (Log.val "error occurred during migration")
-          . Log.field "key" (show key)
-          . Log.field "error" (show e)
-      atomicModify (+ 1)

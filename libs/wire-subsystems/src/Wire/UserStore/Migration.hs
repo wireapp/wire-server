@@ -24,6 +24,7 @@ import Cassandra hiding (Set)
 import Cassandra.Util
 import Conduit
 import Control.Monad.Extra (mapMaybeM)
+import Data.ByteString.Conversion (toByteString')
 import Data.Conduit.List qualified as C
 import Data.Handle
 import Data.Id
@@ -125,7 +126,7 @@ migrateAllUsers migOpts migCounter migDuration = do
   lift $ info $ Log.msg (Log.val "migrateAllUsers")
   withCount (paginateSem select (paramsP LocalQuorum () migOpts.pageSize) x5)
     .| logRetrievedPage migOpts.pageSize runIdentity
-    .| C.mapM_ (unsafePooledMapConcurrentlyN_ migOpts.parallelism (\uid -> handleLockAndDBErrors "user" (migrateUser migOpts.timeout migCounter migDuration uid)))
+    .| C.mapM_ (unsafePooledMapConcurrentlyN_ migOpts.parallelism (\uid -> handleLockAndDBErrors ("user " <> toByteString' uid) (migrateUser migOpts.timeout migCounter migDuration uid)))
   where
     select :: PrepQuery R () (Identity UserId)
     select = "select id from user"

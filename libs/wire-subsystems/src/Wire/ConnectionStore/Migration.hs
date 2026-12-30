@@ -178,7 +178,7 @@ migrateRow left migCounter _migFailed migDuration action = do
       warn $
         Log.msg (Log.val "connection row migration failed")
           . Log.field "left" (show left)
-          . Log.field "error" (show failure)
+          . Log.field "error" (redactUsageError failure)
       -- NOTE: unlike the Prometheus counter, the AtomicState count is what
       -- makes migrationLoop retry the failed rows; the counter is reserved for
       -- fatal errors (see Wire.Migration.migrationLoop).

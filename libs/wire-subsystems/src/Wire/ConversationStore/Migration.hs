@@ -30,6 +30,7 @@ import Data.IntMap qualified as IntMap
 import Data.Map qualified as Map
 import Data.Misc
 import Data.Qualified
+import Data.Text qualified as T
 import Data.Time
 import Data.Time.Calendar.OrdinalDate (fromOrdinalDate)
 import Data.Vector (Vector)
@@ -199,10 +200,10 @@ migrateAllUsers migOpts migCounter migDuration = do
 
 handleErrors :: (Member (AtomicState Int) r, Member TinyLog r) => (Id a -> Sem (Error MigrationLockError : Error UsageError : r) b) -> ByteString -> Id a -> Sem r (Maybe b)
 handleErrors action lockType id_ =
-  join <$> handleError (handleError action lockType) lockType id_
+  join <$> handleError redactUsageError (handleError (T.pack . show) action lockType) lockType id_
 
-handleError :: (Member (AtomicState Int) r, Member TinyLog r, Show e) => (Id a -> Sem (Error e : r) b) -> ByteString -> Id a -> Sem r (Maybe b)
-handleError action lockType id_ = do
+handleError :: (Member (AtomicState Int) r, Member TinyLog r) => (e -> Text) -> (Id a -> Sem (Error e : r) b) -> ByteString -> Id a -> Sem r (Maybe b)
+handleError render action lockType id_ = do
   eithErr <- runError (action id_)
   case eithErr of
     Right x -> pure $ Just x
@@ -210,7 +211,7 @@ handleError action lockType id_ = do
       warn $
         Log.msg (Log.val "error occurred during migration")
           . Log.field lockType (idToText id_)
-          . Log.field "error" (show e)
+          . Log.field "error" (render e)
       atomicModify (+ 1)
       pure Nothing
 
