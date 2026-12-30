@@ -32,6 +32,7 @@ module Brig.AWS
 
     -- * SQS
     listen,
+    listenInternal,
     enqueueFIFO,
     enqueueStandard,
     getQueueUrl,
@@ -49,15 +50,19 @@ import Amazonka.SES qualified as SES
 import Amazonka.SQS qualified as SQS
 import Amazonka.SQS.Lens qualified as SQS
 import Brig.Options qualified as Opt
+import Brig.Queue.Retry qualified as Retry
 import Control.Exception.Lens
 import Control.Lens hiding ((.=))
 import Control.Monad.Catch
+import Control.Monad.Random (randomRIO)
 import Control.Monad.Trans.Resource
 import Control.Retry
 import Data.Aeson hiding ((.=))
 import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
+import Data.Misc (Duration)
 import Data.Text.Encoding qualified as Text
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.UUID hiding (null)
 import Imports hiding (group)
 import Network.HTTP.Client (Manager)
@@ -65,7 +70,7 @@ import Polysemy (runM)
 import Polysemy.Input (runInputConst)
 import System.Logger qualified as Logger
 import System.Logger.Class
-import UnliftIO.Async
+import UnliftIO.Async (mapConcurrently_)
 import UnliftIO.Exception
 import Util.Options
 import Wire.AWS (canRetry, sendCatch)
@@ -165,16 +170,8 @@ instance Exception Error
 -- SQS
 
 listen :: (FromJSON a, Show a) => Int -> Text -> (a -> IO ()) -> Amazon ()
-listen throttleMillis url callback = forever . handleAny unexpectedError $ do
-  msgs <- fromMaybe [] . view SQS.receiveMessageResponse_messages <$> send receive
-  void $ mapConcurrently onMessage msgs
-  when (null msgs) $
-    threadDelay (1000 * throttleMillis)
+listen throttleMillis url callback = poll throttleMillis (receive url) onMessage unexpectedError
   where
-    receive =
-      SQS.newReceiveMessage url
-        & set SQS.receiveMessage_waitTimeSeconds (Just 20)
-          . set SQS.receiveMessage_maxNumberOfMessages (Just 10)
     onMessage m =
       case eitherDecodeStrict . Text.encodeUtf8 =<< maybe (Left "No message body received") Right (m ^. SQS.message_body) of
         Left e -> err $ msg (val "Failed to parse SQS event") . field "error" e . field "message" (show m)
@@ -185,6 +182,70 @@ listen throttleMillis url callback = forever . handleAny unexpectedError $ do
     unexpectedError x = do
       err $ "error" .= displayException x ~~ msg (val "Failed to read or process message from SQS")
       threadDelay 3000000
+
+receive :: Text -> SQS.ReceiveMessage
+receive url =
+  SQS.newReceiveMessage url
+    & set SQS.receiveMessage_waitTimeSeconds (Just 20)
+      . set SQS.receiveMessage_maxNumberOfMessages (Just 10)
+
+poll :: Int -> SQS.ReceiveMessage -> (SQS.Message -> Amazon ()) -> (SomeException -> Amazon ()) -> Amazon ()
+poll throttleMillis req onMessage onError = forever . handleAny onError $ do
+  msgs <- fromMaybe [] . view SQS.receiveMessageResponse_messages <$> send req
+  mapConcurrently_ onMessage msgs
+  when (null msgs) $
+    threadDelay (1000 * throttleMillis)
+
+-- | Only Brig's internal SQS queue has a retry budget. SES retains its
+-- existing failure handling. Never log the body, receipt or callback exception.
+listenInternal :: (FromJSON a) => Duration -> Int -> Text -> (a -> IO ()) -> Amazon ()
+listenInternal budget throttleMillis url callback =
+  poll throttleMillis req onMessage onReceiveError
+  where
+    firstReceive = SQS.MessageAttribute_ApproximateFirstReceiveTimestamp
+    receiveCount = SQS.MessageAttribute_ApproximateReceiveCount
+    req = receive url & SQS.receiveMessage_attributeNames ?~ [firstReceive, receiveCount]
+
+    onReceiveError _ = do
+      err $ msg (val "Failed to receive internal SQS events")
+      threadDelay 3000000
+
+    onMessage m = do
+      let messageContext = field "messageId" (fromMaybe "unknown" (m ^. SQS.message_messageId))
+          attribute key = m ^? SQS.message_attributes . _Just . ix key
+          -- A failed SQS operation must neither cancel siblings nor be
+          -- mistaken for a callback failure. Leave the delivery unacknowledged.
+          transportError _ = err $ msg (val "Failed to update internal SQS delivery") . messageContext
+      handleAny transportError $ case m ^. SQS.message_receiptHandle of
+        Nothing -> err $ msg (val "Missing internal SQS receipt handle") . messageContext
+        Just receipt -> do
+          let acknowledge = void $ send (SQS.newDeleteMessage url receipt)
+          outcome <- case m ^. SQS.message_body >>= decodeStrict . Text.encodeUtf8 of
+            Nothing -> pure Retry.DecodeFailure
+            Just event ->
+              -- UnliftIO's tryAny propagates asynchronous cancellation.
+              either (const Retry.CallbackFailure) (const Retry.Success) <$> liftIO (tryAny (callback event))
+          now <- liftIO $ floor . (* 1000) <$> getPOSIXTime
+          case Retry.decide budget now outcome (attribute firstReceive) (attribute receiveCount) of
+            Retry.Acknowledge -> acknowledge
+            Retry.InvalidMetadata ->
+              err $ msg (val "Invalid internal SQS retry metadata; not acknowledging") . messageContext
+            Retry.Failed elapsed count action -> do
+              let failure =
+                    messageContext
+                      . field "failure" (show outcome)
+                      . field "elapsedMillis" (show elapsed)
+                      . field "receiveCount" (show count)
+              case action of
+                Retry.RetryBetween lo hi -> do
+                  delay <- liftIO $ randomRIO (lo, hi)
+                  warn $ msg (val "Retrying internal SQS event") . failure . field "delaySeconds" delay
+                  void $ send (SQS.newChangeMessageVisibility url receipt delay)
+                Retry.Exhausted -> do
+                  -- WPB-30767: interim checkpoint only. Park before deleting
+                  -- once the dead-letter queue is available.
+                  err $ msg (val "Internal SQS retry budget exhausted; discarding event") . failure
+                  acknowledge
 
 enqueueStandard :: Text -> BL.ByteString -> Amazon SQS.SendMessageResponse
 enqueueStandard url m = retrying retry5x (const $ pure . canRetry) (const (sendCatchAmazon req)) >>= throwA

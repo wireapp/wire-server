@@ -29,7 +29,7 @@ import Brig.App
 import Brig.Calling qualified as Calling
 import Brig.CanonicalInterpreter
 import Brig.InternalEvent.Process qualified as Internal
-import Brig.Options hiding (internalEvents)
+import Brig.Options
 import Brig.Queue qualified as Queue
 import Brig.Version
 import Control.Concurrent.Async qualified as Async
@@ -91,7 +91,7 @@ run opts = withTracer \tracer -> do
     Async.async $
       runBrigToIO e $
         wrapHttpClient $
-          Queue.listen e.internalEvents $
+          Queue.listen opts.internalEvents.retryBudget e.internalEvents $
             liftIO . runBrigToIO e . liftSem . Internal.onEvent
   let throttleMillis = fromMaybe defSqsThrottleMillis opts.settings.sqsThrottleMillis
   emailListener <- for e.awsEnv._sesQueue $ \q ->

@@ -83,6 +83,7 @@ randomPrekeys: true
 internalEvents:
   queueType: sqs
   queueName: integration-brig-events-internal
+  retryBudget: "30m"
   # queueType: stomp
   # queueName: /queue/integration-brig-events-internal
 

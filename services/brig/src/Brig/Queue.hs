@@ -28,6 +28,7 @@ import Brig.Queue.Stomp qualified as Stomp
 import Brig.Queue.Types
 import Control.Monad.Catch
 import Data.Aeson
+import Data.Misc (Duration)
 import Imports
 import System.Logger.Class as Log hiding (settings)
 
@@ -43,10 +44,11 @@ listen ::
     MonadMask m,
     MonadUnliftIO m
   ) =>
+  Duration ->
   QueueEnv ->
   (a -> m ()) ->
   m ()
-listen (StompQueueEnv env queue) callback =
+listen _ (StompQueueEnv env queue) callback =
   Stomp.listen env queue callback
-listen (SqsQueueEnv env throttleMillis queue) callback = do
-  withRunInIO $ \lower -> AWS.execute env $ AWS.listen throttleMillis queue $ lower . callback
+listen budget (SqsQueueEnv env throttleMillis queue) callback = do
+  withRunInIO $ \lower -> AWS.execute env $ AWS.listenInternal budget throttleMillis queue $ lower . callback

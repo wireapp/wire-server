@@ -36,7 +36,7 @@ import Data.Domain (Domain (..), mkDomainFromBS)
 import Data.Id
 import Data.LanguageCodes (ISO639_1 (EN))
 import Data.Map.Strict qualified as Map
-import Data.Misc (HttpsUrl)
+import Data.Misc (Duration (..), HttpsUrl, unsafeParseDuration)
 import Data.Nonce
 import Data.Range
 import Data.Schema as Schema
@@ -119,13 +119,18 @@ data StompOpts = StompOpts
   deriving (Show, Generic)
 
 data InternalEventsOpts = InternalEventsOpts
-  { internalEventsQueue :: !QueueOpts
+  { internalEventsQueue :: !QueueOpts,
+    retryBudget :: !Duration
   }
   deriving (Show)
 
 instance FromJSON InternalEventsOpts where
-  parseJSON = withObject "InternalEventsOpts" $ \o ->
-    InternalEventsOpts <$> parseJSON (Object o)
+  parseJSON = withObject "InternalEventsOpts" $ \o -> do
+    queue <- parseJSON (Object o)
+    budget <- o .:? "retryBudget" .!= unsafeParseDuration "30m"
+    unless (duration budget >= 1 && duration budget <= 14 * 86400) $
+      fail "internalEvents.retryBudget must be between 1s and 14d"
+    pure (InternalEventsOpts queue budget)
 
 newtype StricterDomain = StricterDomain {unStricterDomain :: EmailAddress}
   deriving newtype (Show)

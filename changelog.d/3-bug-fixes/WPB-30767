@@ -1,0 +1,1 @@
+Bound retries of failed Brig internal SQS events to 30 minutes from first delivery by default. Configure the window with `brig.config.internalEventsRetryBudget` in Helm. Brig requires `sqs:ChangeMessageVisibility` on the internal queue.

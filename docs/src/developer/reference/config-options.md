@@ -1017,6 +1017,19 @@ Semantics:
 
 ## Settings in brig
 
+### Internal SQS event retries
+
+Set `brig.config.internalEventsRetryBudget` in Helm. The default is
+`"30m"`.  Use a duration from `"1s"` to `"14d"`.
+
+The window starts at first delivery, not enqueue. On failure, Brig uses
+`sqs:ChangeMessageVisibility` to delay retries with exponential backoff and
+jitter, up to five minutes. This does not change the processing lease.
+At this intermediate stage, Brig logs and discards events that still fail
+after the window expires. The setting does not affect SES or STOMP.
+
+### Personal account defaults
+
 Some features (as of the time of writing this: only
 `conferenceCalling`) allow to set defaults for personal accounts in
 brig. Those are taken into account in galley’s end-points `GET /feature-configs*`.

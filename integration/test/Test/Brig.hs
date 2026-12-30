@@ -57,7 +57,7 @@ testMalformedInternalEvent = SQS.withQueue $ \queue -> do
         def
           { brigCfg =
               setField "internalEvents.queueName" queue.queueName
-                >=> setField "internalEvents.retryBudgetSeconds" budgetSeconds
+                >=> setField "internalEvents.retryBudget" (show budgetSeconds <> "s")
           }
   sentId <- withModifiedBackend overrides $ \_ -> do
     messageId <- SQS.sendMessage queue body
@@ -66,7 +66,7 @@ testMalformedInternalEvent = SQS.withQueue $ \queue -> do
 
   -- Only inspect after Brig stops and the last visibility lease expires:
   -- receiving alongside Brig would steal deliveries and inflate the count.
-  threadDelay 1_000_000
+  threadDelay (budgetSeconds * 1_000_000)
   messages <- SQS.receiveMessages queue
   for_ messages $ \msg -> do
     receivedId <- asString (msg %. "MessageId")

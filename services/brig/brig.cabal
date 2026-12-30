@@ -125,6 +125,7 @@ library
     Brig.Provider.Tag
     Brig.Provider.Template
     Brig.Queue
+    Brig.Queue.Retry
     Brig.Queue.Stomp
     Brig.Queue.Types
     Brig.RPC
@@ -490,6 +491,7 @@ test-suite brig-tests
     Test.Brig.InternalNotification
     Test.Brig.MLS
     Test.Brig.Options
+    Test.Brig.Queue.Retry
 
   hs-source-dirs: test/unit
   ghc-options:

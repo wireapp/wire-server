@@ -26,6 +26,7 @@ import Test.Brig.Calling.Internal qualified
 import Test.Brig.InternalNotification qualified
 import Test.Brig.MLS qualified
 import Test.Brig.Options qualified
+import Test.Brig.Queue.Retry qualified
 import Test.Tasty
 
 main :: IO ()
@@ -37,5 +38,6 @@ main =
         Test.Brig.Calling.Internal.tests,
         Test.Brig.MLS.tests,
         Test.Brig.InternalNotification.tests,
-        Test.Brig.Options.tests
+        Test.Brig.Options.tests,
+        Test.Brig.Queue.Retry.tests
       ]
