@@ -1,0 +1,1 @@
+Add the nix attribute `wireServer.runUnitTests`, a script that runs the unit tests of all packages. The compiled tests are available as `wireServer.unitTestBinaries.<package>`
