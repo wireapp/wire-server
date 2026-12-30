@@ -126,6 +126,7 @@ data:
     internalEvents:
       queueType: sqs
       queueName: {{ .aws.internalQueue }}
+      retryBudget: {{ .internalEventsRetryBudget | quote }}
 
     emailSMS:
       email:

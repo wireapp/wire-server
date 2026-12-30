@@ -1272,6 +1272,8 @@ brig:
       # dynamoDBEndpoint: https://dynamodb.eu-west-1.amazonaws.com
     # -- If set to false,  'dynamoDBEndpoint' _must_ be set.
     randomPrekeys: true
+    # -- Retry window from first delivery of a failed internal SQS event (1s to 14d).
+    internalEventsRetryBudget: "30m"
     useSES: true
     multiSFT:
       enabled: false # keep multiSFT default in sync with sft chart's multiSFT.enabled
