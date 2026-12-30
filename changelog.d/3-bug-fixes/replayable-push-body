@@ -1,0 +1,1 @@
+Notifications are no longer lost when a reused connection to gundeck turns out to be closed: the request body is now resent in full instead of empty
