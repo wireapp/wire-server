@@ -477,7 +477,10 @@ let
         for suite in "''${binaries[$package]}"/bin/*; do
           name="$package:$(basename "$suite")"
           echo "=== $name"
-          env -C "$workdir/$package" "$suite" || failed+=("$name")
+          # Kill suites that hang, so that the others still run. The slowest
+          # suite takes about a minute.
+          timeout --verbose --kill-after=30s 10m \
+            env -C "$workdir/$package" "$suite" </dev/null || failed+=("$name")
         done
       done
 
