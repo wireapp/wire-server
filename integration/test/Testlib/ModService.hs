@@ -529,9 +529,8 @@ waitUntilServiceIsUp mDebug domain srv = do
 
 -- | Check if a service is up and running.
 checkServiceIsUp :: String -> Service -> App Bool
-checkServiceIsUp _ Nginz = pure True
 checkServiceIsUp domain srv = do
-  req <- baseRequest domain srv Unversioned "/i/status"
+  req <- baseRequest domain srv Unversioned statusPath
   mExtReq <- case srv of
     FederatorInternal -> do
       sMap <- getServiceMap domain
@@ -550,6 +549,10 @@ checkServiceIsUp domain srv = do
       else pure False
   eith <- liftIO (E.try checkStatus)
   pure $ either (\(_e :: HTTP.HttpException) -> False) id eith
+  where
+    statusPath = case srv of
+      Nginz -> "/status"
+      _ -> "/i/status"
 
 readAndUpdateConfig :: ServiceOverrides -> BackendResource -> Service -> App (IO Value)
 readAndUpdateConfig overrides resource service =
@@ -576,10 +579,11 @@ withProcess artifacts resource service = do
   stdErr <- liftIO $ newIORef []
   phRef <- liftIO $ newIORef Nothing
 
-  let prefix = "[" <> execName <> "@" <> domain <> maybe "" (":" <>) env.currentTestName <> "] "
+  let processDebug = ProcessDebug {phRef = phRef, stdOut = stdOut, stdErr = stdErr}
+      prefix = "[" <> execName <> "@" <> domain <> maybe "" (":" <>) env.currentTestName <> "] "
       initProcess = case (service, cwd) of
         (Nginz, _) ->
-          startNginz domain (lookupServiceConfig Nginz artifacts) artifacts.nginzWorkingDir
+          startNginz processDebug domain (lookupServiceConfig Nginz artifacts) artifacts.nginzWorkingDir
         (BackgroundWorker, _) -> do
           let backgroundWorkerConf = lookupServiceConfig BackgroundWorker artifacts
               galleyConf = lookupServiceConfig Galley artifacts
@@ -605,7 +609,7 @@ withProcess artifacts resource service = do
 
   lift $
     addFailureContext ("Waiting for service: " <> prefix) $ do
-      waitUntilServiceIsUp (Just $ ProcessDebug {phRef = phRef, stdOut = stdOut, stdErr = stdErr}) domain service
+      waitUntilServiceIsUp (Just processDebug) domain service
   where
     kill :: (HasCallStack) => ProcessInstance -> IO ()
     kill p = do
@@ -927,8 +931,8 @@ mkProcessInstance service ph = do
     Just pid -> pure $ ProcessInstance ph pid
     Nothing -> E.throw (AssertionFailure callStack Nothing Nothing (configName service <> " started without a pid"))
 
-startNginz :: String -> FilePath -> FilePath -> IO ProcessInstance
-startNginz domain conf workingDir = do
+startNginz :: ProcessDebug -> String -> FilePath -> FilePath -> IO ProcessInstance
+startNginz processDebug domain conf workingDir = do
   (_, Just stdoutHdl, Just stderrHdl, ph) <-
     createProcess
       (proc "nginx" ["-c", conf, "-g", "daemon off;", "-e", "/dev/stdout"])
@@ -940,6 +944,7 @@ startNginz domain conf workingDir = do
   let prefix = "[" <> "nginz" <> "@" <> domain <> "] "
   let colorize = fromMaybe id (lookup "nginx" processColors)
 
-  void $ forkIO $ logToConsole colorize prefix stdoutHdl
-  void $ forkIO $ logToConsole colorize prefix stderrHdl
+  void $ forkIO $ logToConsoleDebug (Just processDebug.stdOut) colorize prefix stdoutHdl
+  void $ forkIO $ logToConsoleDebug (Just processDebug.stdErr) colorize prefix stderrHdl
+  writeIORef processDebug.phRef (Just ph)
   mkProcessInstance Nginz ph
