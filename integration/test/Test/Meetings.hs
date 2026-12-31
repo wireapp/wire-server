@@ -37,7 +37,7 @@ import Data.Time.Clock
 import qualified Data.Time.Format as Time
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import MLS.Util
-import Notifications (isConvCreateMeetingNotif, isConvDeleteMeetingNotif, isConvLeaveNotif, isMeetingCreateNotif, isMeetingDeleteNotif, isMeetingMemberAddNotif, isMeetingUpdateNotif, isMemberJoinNotif, isWelcomeNotif)
+import Notifications (isConvCreateMeetingNotif, isConvDeleteMeetingNotif, isConvLeaveNotif, isMeetingCreateNotif, isMeetingDeleteNotif, isMeetingMemberAddNotif, isMeetingUpdateNotif, isMemberJoinNotif, isNewMLSMessageNotif, isWelcomeNotif)
 import SetupHelpers
 import System.Environment (lookupEnv)
 import System.Process (readProcess)
@@ -145,6 +145,27 @@ testMeetingMLSAddParticipant = do
     res.status `shouldMatchInt` 200
     (length <$> (res.json %. "members.others" & asList)) `shouldMatchInt` 1
     res.json %. "members.others.0.qualified_id" `shouldMatch` objQidObject bob
+
+-- | Members can chat in a meeting's conversation: an application message
+-- reaches the other members, whoever sends it.
+testMeetingMLSChat :: (HasCallStack) => App ()
+testMeetingMLSChat = do
+  (alice, _tid, [bob]) <- createTeam OwnDomain 2
+  aliceC <- createMLSClient def alice
+  bobC <- createMLSClient def bob
+  void $ uploadNewKeyPackage def bobC
+  meeting <- createDefaultMeeting alice
+  convQid <- meeting %. "qualified_conversation"
+  convId <- getConversation alice convQid >>= getJSON 200 >>= objConvId
+  createGroup def aliceC convId
+  void $ createAddCommit aliceC convId [bob] >>= sendAndConsumeCommitBundle
+
+  for_ [(aliceC, bob, "hello"), (bobC, alice, "hey")] $ \(sender, receiver, content) ->
+    withWebSocket receiver $ \ws -> do
+      response <- createApplicationMessage convId sender content >>= sendAndConsumeMessage
+      notif <- awaitMatch isNewMLSMessageNotif ws
+      notif %. "payload.0.qualified_conversation" `shouldMatch` convQid
+      notif %. "payload.0.time" `shouldMatch` (response %. "time")
 
 -- | Kicking a member from a meeting conversation must emit a
 -- @meeting.delete@ event targeted at the removed member so their clients drop
